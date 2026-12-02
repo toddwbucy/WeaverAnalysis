@@ -49,9 +49,10 @@ finished record from a truncated one could hold this shape and not use it.
     src/stream.rs     the drain, one road under every reader, section 5
     src/signals.rs    the per-position series, read on the drain, section 5
     src/deposit.rs    the explicitly named device and code identity, section 5
+    src/runs.rs       two serving runs compared, read on the drain, section 5
 
-Fourteen rows for the fourteen files the tree holds: `src/lib.rs` and the twelve
-modules it declares beside itself, thirteen library files in all, and `src/main.rs`
+Fifteen rows for the fifteen files the tree holds: `src/lib.rs` and the thirteen
+modules it declares beside itself, fourteen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1145,6 +1146,46 @@ from: weaver-analysis
 to: analysis-summary-reports-the-run-and-its-conditions
 ```
 
+**Two serving runs compare, as of 2026-12-02, in `src/runs.rs` under the verb
+`compare-runs`.** The two are two loads in one record, or one run from each of two
+records, and `--runs <left>,<right>` names them where a record holds others. It is the
+serving record's counterpart of the capture comparison above and keeps that
+comparison's discipline: **what was put in is read before what came out.**
+- Each run's `load` names its `composer`, the loop that composed its prompts. A run
+  with no `load`, or one naming no composer, refuses: its loop cannot be known.
+- Each run's measurements name one weights hash.
+- Each generation's `model.request` carries the declared sampling (the block less
+  its per-generation derived seed, per `weaver-spu-Spec` section 8.5) and the rendered
+  prompt.
+
+Runs that differ in any of these were asked different questions, so the comparison
+refuses, naming what differs, before it reads an entropy.
+
+**Then the entropies compare as the record spelled them**, generation by generation
+in landing order and position by position. Each value is held as its own JSON text and
+never parsed, so two spellings are equal only where they are the same bytes: a parse
+would fold two spellings of one value together, and a parse to `f32` would fold two
+`f64` values together. At each position the entropy compares before the token drawn
+there, since the draw follows the distribution. The first disagreement is named by
+generation, turn, position, member and both spellings. The derived seed is compared as
+an output, not an input: declared sampling that agrees and derived seeds that differ
+is a divergence named `sampling.generation_seed`.
+
+**Nothing is truncated and nothing is verdicted over no evidence.** Runs holding
+different counts of generations refuse, naming both counts and the agreeing prefix. A
+generation measured with entropies on one side only refuses, as do runs that measured
+no entropy at all. A diagnostic record refuses: it compares under `compare`, gated on
+its bracket. `compare-runs` answers as `compare` does: identical on the standard
+output with status 0, a divergence on the standard output with status 1, and a
+refusal on the standard error with status 1.
+
+**What it does not compare.** The prompt tuple and the deployment tuple of the
+operator's ruling of 2026-11-29 are not on the record whole: no system-prompt
+identity, Python version or runner digest is carried. So the comparison holds the
+inputs the record does carry, and the rendered prompt is the one that carries the
+system prompt into the model. It pairs no warm load with a cold one. The record does
+not mark either, and today every load is cold.
+
 **How this crate reaches the sink follows the operator's declaration and not this
 document.** The charter's section 3 assumes no discriminant, so this crate takes a
 byte stream from its invocation and reads records off it, and whether that stream
@@ -1229,6 +1270,22 @@ declared dependencies of every member.
 - The generation's text crosses as spelled: `emission` and `invalid_utf8` per entry,
   watched to fail when re-encoded, when a `null` crosses, and when a generation with
   no output borrows the previous entry's text (`tests/stream.rs`).
+- Two serving runs compare inputs first and entropies as spelled
+  (`tests/runs.rs`, on WeaverAgent's real two-load record copied byte for byte and
+  held by its sha256):
+  - an equal pair is identical, watched to fail when every pair refuses;
+  - a different composer, weights hash, declared sampling member or rendered prompt
+    refuses naming it, each watched to fail when its check is dropped;
+  - a changed entropy is a divergence naming its turn and position, watched to fail
+    when entropies compare as parsed floats, a second spelling of one value then
+    answering identical;
+  - a later generation's divergence, a token drawn differently and a longer vector
+    are each named where they fall, watched to fail when only the first generation
+    is compared, when the token check is dropped, and when the walk stops at the
+    shorter vector;
+  - unequal generation counts, a one-sided entropy absence and runs with no entropy
+    refuse, watched to fail when the walk truncates, when the absence is skipped and
+    when zero entropies verdict.
 - A closed reader ends the verb quietly: status 141 and an empty standard error,
   watched to fail when the summary is written with `println!` again, which panics
   with status 101 (`tests/stream.rs`).
