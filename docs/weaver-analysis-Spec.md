@@ -51,9 +51,10 @@ finished record from a truncated one could hold this shape and not use it.
     src/deposit.rs    the explicitly named device and code identity, section 5
     src/runs.rs       two serving runs compared, read on the drain, section 5
     src/inventory.rs  the runs a record holds, listed on the drain, section 5
+    src/header.rs     the header every reading's first line carries, section 5
 
-Sixteen rows for the sixteen files the tree holds: `src/lib.rs` and the fourteen
-modules it declares beside itself, fifteen library files in all, and `src/main.rs`
+Seventeen rows for the seventeen files the tree holds: `src/lib.rs` and the fifteen
+modules it declares beside itself, sixteen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1208,6 +1209,26 @@ see whole. **It refuses nothing a record can hold.** A record of several runs, a
 run and a run written before a member existed are each listed as they are. Only a
 record holding no run refuses.
 
+**Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
+per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
+`runs`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
+`preload` a preload's report, neither a reading, and neither carries it.
+
+The header is the member `header`, put first on the verb's own first line. It is spliced
+in front of the line's serialization, so every member the line carried crosses after it
+byte for byte. It names:
+- `verb`;
+- `emitter`, the crate and its version;
+- `records`, each input's sha256 and length;
+- `runs`, the runs the reading covers, where the verb names them.
+
+**`records` is present only where every input was read to its end before the first
+line.** The inputs drained from a stream pass through a counting reader that hashes what
+its reader consumes and knows whether the reader reached the end; inputs read whole are
+hashed whole. `field` answers as it drains, and `signals` over a diagnostic record stops
+at the bracket's close, so neither can name an input it has not seen whole, and neither
+does.
+
 **How this crate reaches the sink follows the operator's declaration and not this
 document.** The charter's section 3 assumes no discriminant, so this crate takes a
 byte stream from its invocation and reads records off it, and whether that stream
@@ -1318,6 +1339,16 @@ declared dependencies of every member.
     record's spelling, each watched to fail under its own change;
   - runs list in landing order and an empty record refuses, watched to fail when the
     entries are sorted and when an empty record lists as success.
+- Every reading's first line leads with its header (`tests/header.rs`):
+  - for `signals`, `runs`, `compare-runs`, `read` and `compare`, the header comes first,
+    the verb's own members ride the same line, and no later line carries one, watched to
+    fail when it is written as a line of its own, after the verb's members, or on every
+    line;
+  - the digests are the inputs' own, watched to fail when the counting reader hashes
+    nothing on consume, or hashes on `fill_buf` as well;
+  - only an input read to its end is named, watched to fail when every input is named,
+    which the diagnostic `signals` case refutes, and when `field` names a run it was
+    not asked for.
 - A closed reader ends the verb quietly: status 141 and an empty standard error,
   watched to fail when the summary is written with `println!` again, which panics
   with status 101 (`tests/stream.rs`).

@@ -412,6 +412,26 @@ series never changes what a summary entry says.
 which record it is and whether its bracket closed certified. Section 5
 states what the reader owes on them.
 
+### 2.4 The header rides every reading's first line
+
+Added 2026-12-02, optional at the read per section 7. **The first line of every reading
+the emitter writes carries one member more, `header`, first in its object.** No other
+line carries it. For `signals`, that line is the summary of section 2.2, so the series
+and the summary keep every member they had, and a reader built to the earlier wire reads
+them where they were. The header carries:
+
+- **`verb`**, the reading that wrote the lines.
+- **`emitter`**, `weaver-analysis/` and the crate's version.
+- **`records`**, one entry per input in invocation order, each its `sha256` and its length
+  in `bytes`. Present only where every input was read to its end before the first line:
+  a reading that writes as it drains, or stops before its input ends, cannot vouch for
+  bytes it had not seen. A reader that needs the copy's identity then takes it from the
+  copy it holds.
+- **`runs`**, the runs the reading covers, where it names them.
+
+Its absence means an emitter older than 2026-12-02. A reader may refuse an emitter it
+does not know by `emitter`; the contract does not require it to.
+
 ## 3. What the emitter owes
 
 **The series is addressed by the ordinal and the store by the position, and
@@ -561,6 +581,9 @@ sent empty.
 A member is never repurposed and never narrowed in place. A member whose
 meaning changes is a new member beside the old, and the old one's retirement
 is its own act.
+
+**The header of section 2.4 is an added member under this rule**, first on its line and
+beside every member the line already carried, never in place of one.
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction
