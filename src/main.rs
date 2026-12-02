@@ -78,6 +78,7 @@ fn main() -> std::process::ExitCode {
         Some(("field", rest)) => run_field(rest),
         Some(("compare-runs", rest)) => run_compare_runs(rest),
         Some(("runs", [record])) => run_runs(record),
+        Some(("transcript", rest)) => run_transcript(rest),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> --sink <path> \
              [--sink-kind file|pipe] [--readout] [--field-depth <n>] [--surprisal] \
@@ -89,7 +90,7 @@ fn main() -> std::process::ExitCode {
              [--min-top5 0.9] [--rms-epsilon 1e-6] \
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
-             | runs <record>",
+             | runs <record> | transcript <record> [--run <run>]",
         ),
     }
 }
@@ -475,6 +476,59 @@ fn run_runs(record: &str) -> std::process::ExitCode {
         .runs(entries.iter().map(|e| e.run.clone()).collect());
     for (index, entry) in entries.iter().enumerate() {
         let line = serde_json::to_string(entry).expect("an entry serializes");
+        if index == 0 {
+            outln!("{}", header.first(&line));
+        } else {
+            outln!("{line}");
+        }
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+/// One run's transcript, per `weaver-analysis-Spec` section 5 as of
+/// 2026-12-02: its turn boundaries, messages and generations in landing
+/// order. `--run` names the run; without it the record must hold one run.
+fn run_transcript(rest: &[String]) -> std::process::ExitCode {
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let (record, asked) = match rest {
+        [record] => (record, None),
+        [record, flag, run] if flag == "--run" => (record, Some(run.clone())),
+        _ => return refuse("transcript takes <record> [--run <run>]".into()),
+    };
+    let source = match weaver_analysis::stream::open(record) {
+        Ok(source) => source,
+        Err(error) => return refuse(format!("the record does not open: {error}")),
+    };
+    let mut source = weaver_analysis::header::Counted::new(source);
+    let mut transcript = weaver_analysis::transcript::Transcript::new(asked.clone());
+    if let weaver_analysis::Drained::Refused(why) =
+        weaver_analysis::drain(&mut source, &mut transcript)
+    {
+        return refuse(why);
+    }
+    if let Some(second) = &transcript.second {
+        return refuse(format!(
+            "the record holds more than one run ({} and {second}): name one with --run, and `runs` lists them",
+            transcript.run.as_deref().unwrap_or_default()
+        ));
+    }
+    let Some(run) = transcript.run.clone() else {
+        return refuse("the record holds no run".into());
+    };
+    if transcript.lines.is_empty() {
+        return refuse(match asked {
+            Some(_) => format!("the record holds no run {run}"),
+            None => format!("run {run} holds no turn, message or generation"),
+        });
+    }
+    let header = weaver_analysis::header::Header::new("transcript")
+        .records(vec![source.record()])
+        .runs(vec![run]);
+    for (index, line) in transcript.lines.iter().enumerate() {
+        let line = serde_json::to_string(line).expect("a line serializes");
         if index == 0 {
             outln!("{}", header.first(&line));
         } else {

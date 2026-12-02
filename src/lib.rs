@@ -54,6 +54,7 @@ pub mod runs;
 pub mod selection;
 pub mod signals;
 pub mod stream;
+pub mod transcript;
 
 pub use capture::{Capture, Comparison, Provenance, compare};
 pub use declare::{AnalystInputs, DeriveRefusal, SinkKind, derive};
