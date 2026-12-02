@@ -341,6 +341,23 @@ list moves with this act
   quotient**, as the record carries it, so no rounding enters between the record and
   the store, and a task that supplies no denominator sends no ratio
 
+Added 2026-12-02, each optional at the read per section 7 and spliced as the record
+spelled it:
+
+- **`engine`** and **`device`**, the generation's `model.measurement` members of those
+  names: the backend with its build and each library's sha256, and the devices the
+  generation ran on. **Where the record carries them they stand in place of the
+  deposit**: a recorded `device` stands the deposit's device model down, and recorded
+  `engine.build.libraries` stand the deposit's engine libraries down, each alone. Their
+  absence means the measurement did not carry them, which is every record written
+  before the SPU named them, and the deposit then answers as below.
+- **`emission`**, the generation's text as its `model.output` spelled it, and
+  **`invalid_utf8`**, that event's mark of the bytes the decode replaced, so a reader
+  without the tokenizer can show what the generation said (WeaverAnalysis#10). It is
+  per generation and is not the turn's `message.assistant`. Its absence means the
+  generation's `model.output` is not in the record, or the emitter predates
+  2026-12-02. No per-position text crosses: the record carries none.
+
 **What the record does not hold is read from a deposit the caller names**, on the
 operator's ruling of 2026-09-09. The device model is the deposit's whole, and the code
 identity is the deposit's but for the organ binaries the record carries. **The deposit

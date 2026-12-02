@@ -1100,6 +1100,36 @@ crosses carrying only what the record held.** This crate neither infers a device
 driver version nor a library set from a binary it did not see, and a deposit reaches
 these members alone.
 
+**What the record carries of its conditions crosses spliced and stands in place of the
+deposit, as of 2026-12-02.** A serving measurement now carries its `engine` (the backend,
+its build with each library's sha256, and what was set and read back) and its `device`.
+Each crosses on its generation's entry as the record spelled it, per generation because
+each is the measurement's own. **The record is the authority for what it carries**, the
+rule the organ binaries already cross under: where the measurement names a `device`, the
+deposit's device model stands down, and where it names `engine.build.libraries`, the
+deposit's engine libraries stand down. Each rule reaches its own member alone, so a
+record naming one and not the other gets the deposit's answer for the other. The
+deposit's commit, toolchain and driver, which no record carries, cross as before. A
+`null` is a member the record did not fill and crosses absent. Nothing is read out of
+either member: a device model is not picked from the device list, and a library map is
+not re-keyed from the engine's list.
+
+**The generation's text crosses as the record spelled it, as of 2026-12-02** (#10).
+Each generation's entry carries `emission`, `model.output`'s text for that generation,
+and `invalid_utf8`, its mark of the bytes the decode replaced, where the record holds
+them. It is the generation's own text from the SPU, at the summary's own grain, and not
+the turn's `message.assistant`: that is per turn and authored by the loop, which may
+compose more than one generation or other content into it. **No per-point text
+crosses**: the record carries no token's surface form, and recovering one needs the
+artifact's tokenizer, which this crate never holds. A generation whose `model.output`
+the record does not hold carries no text, absent rather than borrowed from another.
+
+**A reader that closes early ends every verb quietly, as of 2026-12-02** (#5). Every
+write to the standard output goes through one function. A write to a closed pipe ends
+the process with status 141, the one a shell reports for a filter SIGPIPE ended, and
+writes nothing to the standard error. The runtime ignores SIGPIPE, so without this the
+write fails, the print panics, and the process ends with status 101 and a panic message.
+
 **Nothing here is derived.** The sampling is spliced as the record spelled it, the depth
 and the lineage are the load event's own, and a verdict is the task's. A member this
 crate could compute and did not is the discipline section 2 states, applied to a wider
@@ -1191,6 +1221,17 @@ declared dependencies of every member.
   carrying only the load event's stack, watched to fail when either is inferred from a
   driver version or a library this crate did not see, and a sampling crosses spliced,
   watched to fail when a re-encoding changes what the record spelled.
+- The record's conditions stand in place of the deposit: a recorded `device` or
+  recorded library digests stand the deposit's device model or engine libraries down,
+  each alone, both crossing spliced, watched to fail when the deposit's member is kept
+  beside the record's, when one rule suppresses the other's member, and when a splice
+  is re-encoded (`tests/driver.rs`).
+- The generation's text crosses as spelled: `emission` and `invalid_utf8` per entry,
+  watched to fail when re-encoded, when a `null` crosses, and when a generation with
+  no output borrows the previous entry's text (`tests/stream.rs`).
+- A closed reader ends the verb quietly: status 141 and an empty standard error,
+  watched to fail when the summary is written with `println!` again, which panics
+  with status 101 (`tests/stream.rs`).
 - The summary carries the seated prefix's length only from a whole-from-the-start drain:
 a run whose first generation the drain saw crosses with the length derived from that
 generation, watched to fail when it is derived from a later generation or sent from a
