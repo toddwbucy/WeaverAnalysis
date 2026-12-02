@@ -1162,20 +1162,31 @@ comparison's discipline: **what was put in is read before what came out.**
   prompt.
 
 Runs that differ in any of these were asked different questions, so the comparison
-refuses, naming what differs, before it reads an entropy.
+refuses, naming what differs. **What no output can move is read for every generation
+before any output is**: the loop, the weights, each paired generation's request and
+measurement, its declared sampling, and whether it measured entropies on both sides,
+as of CodeRabbit's review of #19 on 2026-12-02. **The rendered prompt is read at its own
+generation**, after every earlier generation agreed. A later turn's delta can carry an
+earlier generation's output back in, through a tool result or the loop's own
+composition. A later prompt that differs after an earlier divergence is that
+divergence's consequence, and refusing on it would hide the divergence it follows.
 
 **Then the entropies compare as the record spelled them**, generation by generation
 in landing order and position by position. Each value is held as its own JSON text and
 never parsed, so two spellings are equal only where they are the same bytes: a parse
 would fold two spellings of one value together, and a parse to `f32` would fold two
 `f64` values together. At each position the entropy compares before the token drawn
-there, since the draw follows the distribution. The first disagreement is named by
+there, since the draw follows the distribution. **Every drawn token is accounted
+for**, those past the entropy vector too, so an identical verdict covers every token
+the record holds. The first disagreement is named by
 generation, turn, position, member and both spellings. The derived seed is compared as
 an output, not an input: declared sampling that agrees and derived seeds that differ
 is a divergence named `sampling.generation_seed`.
 
-**Nothing is truncated and nothing is verdicted over no evidence.** Runs holding
-different counts of generations refuse, naming both counts and the agreeing prefix. A
+**Nothing is truncated and nothing is verdicted over no evidence.** A count of
+generations is an output, so a divergence within the paired generations is named
+first. Runs whose paired generations all agree and whose counts differ refuse, naming
+both counts and the agreeing prefix. A
 generation measured with entropies on one side only refuses, as do runs that measured
 no entropy at all. A diagnostic record refuses: it compares under `compare`, gated on
 its bracket. `compare-runs` answers as `compare` does: identical on the standard
@@ -1232,7 +1243,8 @@ in its turn stands where it landed.
 
 **The run is named or is the record's only one.** `--run` names it. Without it, a record
 holding a second run refuses, naming both, and `runs` lists them. A `--run` the record
-does not hold refuses, naming it.
+does not hold refuses, naming it. A run the record holds with no turn, message or generation refuses
+saying so, not that the run is absent.
 
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
@@ -1353,7 +1365,14 @@ declared dependencies of every member.
     shorter vector;
   - unequal generation counts, a one-sided entropy absence and runs with no entropy
     refuse, watched to fail when the walk truncates, when the absence is skipped and
-    when zero entropies verdict.
+    when zero entropies verdict;
+  - what no output can move is read for every generation first, and the rendered
+    prompt at its own generation, watched to fail when the declared sampling, the
+    one-sided check or the no-entropy check leaves the first pass, and when the
+    rendered prompt joins it;
+  - every drawn token is compared, watched to fail when tokens are compared only
+    beside entropies; a divergence before a count difference is named, watched to
+    fail when the count refuses before the walk.
 - The index lists what the record holds (`tests/inventory.rs`):
   - both runs of the real two-load record are whole, each with its own lines' digest,
     watched to fail when every line is hashed into each digest, when the `lineage`
