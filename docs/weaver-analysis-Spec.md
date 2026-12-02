@@ -56,6 +56,17 @@ as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
 
+**The diagnostic half is dormant under Python loops, as of 2026-11-29.** A loop is a
+Python file since the operator's ruling of that date, and the harness refuses a loop
+file under a diagnostic binding. So no Python-loop run reaches the diagnostic
+declaration of `declare.rs`, the diagnostic projection of `project.rs`, the
+diagnostic-trace that `reading.rs` gates, or the captures that `capture.rs` and
+`lens.rs` read. They stay, with their claims, for the binding that still exists.
+**Ordinary preload is not dormant by that ruling**: WeaverAgent's copy of
+`weaver-analysis-state-contract` keeps the door for the operator's offline save-point
+builder as well, which this copy does not yet say (the copies' authority is unruled).
+The readers of a serving record, `signals.rs` and `field.rs`, are the live half.
+
 **Edition and toolchain.** Edition 2024 on the pinned nightly, no nightly feature
 used.
 
@@ -237,6 +248,10 @@ to: analysis-derives-no-absent-member
 
 ## 3. The election and the projection
 
+**The diagnostic election and the derived declaration are dormant under Python loops, as
+of 2026-11-29**, per section 1: both serve a diagnostic run, and a diagnostic binding
+admits no loop file. Ordinary reconstruction under the recorded election is not.
+
 **Ordinary preload reconstructs under the recorded election.** It reads each
 included run's governing `load.tee` under the representation defined by
 `weaver-trace-Spec` section 3 and independently applies that rule to the canonical
@@ -280,7 +295,7 @@ the holdings are what that rule produced, so recovering it from them would be
 reading a projection to learn what did the projecting. Since this crate's election
 decides what reaches the holdings at all, an election omitting `load` would land a
 session whose certification cannot check the rule that built it, which is the failure
-`weaver-agents-PRD` section 8 added the criterion to prevent. **The source's resident
+`weaver-agent-PRD` section 8 added the criterion to prevent. **The source's resident
 edits, a fault's case and the recall are elected too**, as of 2026-09-26: `flush` with
 `resident_before` and `resident_after`, and `elision` with `from`, `to` and both counts,
 because `diagnostic-replay-loop` section 2's walk reproduces each where it fell and
@@ -485,6 +500,10 @@ adds is only the reading side's rule, section 5's gate unchanged: a record
 is a capture exactly where its bracket closed certified.
 
 ## 4. The preload
+
+**Diagnostic preload is dormant under Python loops, as of 2026-11-29**, per section 1: it
+feeds a diagnostic binding, and a diagnostic binding admits no loop file. Ordinary
+preload is not dormant by that ruling.
 
 **Three things in one order, and the seam is owed nothing back.** The election
 opens the channel, a distillate per elected event follows in sequence order, and
@@ -1291,6 +1310,10 @@ section 4.
 
 ## 7. Open elections
 
+- **The diagnostic half under Python loops, opened 2026-11-29.** Section 1 names it
+  dormant: a diagnostic binding admits no loop file, so no Python-loop run reaches it.
+  Whether a Python-loop run gets a diagnostic replay, and in what form, is not settled
+  here.
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
