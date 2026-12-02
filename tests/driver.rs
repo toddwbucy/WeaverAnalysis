@@ -866,9 +866,13 @@ impl SignalsFiles {
     }
 
     fn run(&self, deposit: Option<&str>, pipe: bool) -> std::process::Output {
+        self.run_record(SIGNALS_RECORD, deposit, pipe)
+    }
+
+    fn run_record(&self, record: &str, deposit: Option<&str>, pipe: bool) -> std::process::Output {
         use std::process::{Command, Stdio};
         let path = self.0.join("a-path-that-is-not-the-record-run.ndjson");
-        std::fs::write(&path, SIGNALS_RECORD).unwrap();
+        std::fs::write(&path, record).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"));
         command.args(["signals", if pipe { "-" } else { path.to_str().unwrap() }]);
         if let Some(path) = deposit {
@@ -882,7 +886,7 @@ impl SignalsFiles {
             .unwrap();
         let input = child.stdin.take().unwrap();
         if pipe {
-            write_signals_input(input, SIGNALS_RECORD.as_bytes());
+            write_signals_input(input, record.as_bytes());
         } else {
             drop(input);
         }
@@ -992,4 +996,87 @@ fn named_missing_or_unreadable_deposits_refuse_instead_of_becoming_absent() {
         assert!(out.stdout.is_empty());
         assert!(String::from_utf8_lossy(&out.stderr).contains("deposit"));
     }
+}
+
+/// **What the record carries stands in place of the deposit**: a measurement
+/// naming its `device` crosses it spliced and the deposit's device model
+/// stands down, and one naming its engine's library digests crosses its
+/// `engine` spliced and the deposit's engine libraries stand down. Each rule
+/// reaches its own member alone: the deposit's commit, toolchain and driver,
+/// which no record carries, still cross, and a record lacking one of the two
+/// members gets the deposit's answer for that one. A `null` is a member the
+/// record did not fill.
+///
+/// Perturbations: keep the deposit's device model beside a recorded device,
+/// or its engine libraries beside recorded digests, and the first case
+/// fails; re-encode either splice and the spacing check fails; let a recorded
+/// device suppress the engine libraries, or the reverse, and the one-sided
+/// cases fail. Watched under each.
+#[test]
+fn the_record_s_engine_and_device_stand_in_place_of_the_deposit() {
+    let files = SignalsFiles::new();
+    let deposit = serde_json::json!({
+        "device_model":"deposited GPU", "commit":"commit-hash", "toolchain":"pinned-rust",
+        "driver":"pinned-driver", "engine_libraries":{"engine.so":"deposited-sha"}
+    });
+    let path = files.0.join("named.json");
+    std::fs::write(&path, deposit.to_string()).unwrap();
+    let engine = r#"{"backend":"gguf", "build":{"ggml_version":"0.9.11","libraries":[{"path":"libggml.so","sha256":"recorded-sha"}]}}"#;
+    let device = r#"{"n_threads":4, "devices":[{"name":"GPU0","description":"recorded GPU"}]}"#;
+    let record = |engine: &str, device: &str| {
+        SIGNALS_RECORD.replace(
+            r#""weights_hash":"""#,
+            &format!(r#""weights_hash":"","engine":{engine},"device":{device}"#),
+        )
+    };
+    let entry_and_line = |text: &str, pipe: bool| {
+        let out = files.run_record(text, Some(path.to_str().unwrap()), pipe);
+        let line = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        (signal_entry(out), line)
+    };
+    let both = record(engine, device);
+    for pipe in [false, true] {
+        let (entry, line) = entry_and_line(&both, pipe);
+        assert!(line.contains(&format!(r#""engine":{engine}"#)), "{line}");
+        assert!(line.contains(&format!(r#""device":{device}"#)), "{line}");
+        assert!(entry.get("device_model").is_none(), "{entry}");
+        assert_eq!(
+            entry["code_identity"],
+            serde_json::json!({
+                "stack":{"gate":"record-sha"}, "commit":"commit-hash",
+                "toolchain":"pinned-rust", "driver":"pinned-driver"
+            })
+        );
+    }
+
+    // A recorded device and no recorded libraries: the deposit's libraries cross.
+    let (entry, _) = entry_and_line(&record(r#"{"backend":"gguf"}"#, device), true);
+    assert!(entry.get("device_model").is_none());
+    assert_eq!(
+        entry["code_identity"]["engine_libraries"],
+        serde_json::json!({"engine.so":"deposited-sha"})
+    );
+    assert_eq!(entry["engine"], serde_json::json!({"backend":"gguf"}));
+
+    // Recorded libraries and a null device: the deposit's device model crosses.
+    let (entry, _) = entry_and_line(&record(engine, "null"), true);
+    assert_eq!(entry["device_model"], "deposited GPU");
+    assert!(
+        entry.get("device").is_none(),
+        "a null device is absent: {entry}"
+    );
+    assert!(entry["code_identity"].get("engine_libraries").is_none());
+
+    // Neither recorded: the deposit answers for both, as before this act.
+    let (entry, _) = entry_and_line(SIGNALS_RECORD, true);
+    assert_eq!(entry["device_model"], "deposited GPU");
+    assert_eq!(
+        entry["code_identity"]["engine_libraries"],
+        serde_json::json!({"engine.so":"deposited-sha"})
+    );
+    assert!(entry.get("engine").is_none() && entry.get("device").is_none());
 }

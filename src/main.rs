@@ -19,6 +19,49 @@ use std::io::Read;
 
 use weaver_analysis::{AnalystInputs, Gated, parse_record};
 
+/// Every write to the standard output goes through here, the line form
+/// adding the newline.
+macro_rules! outln {
+    ($($argument:tt)*) => { emit(format_args!($($argument)*), true) };
+}
+macro_rules! out {
+    ($($argument:tt)*) => { emit(format_args!($($argument)*), false) };
+}
+
+/// **A reader that closed early ends this process quietly**, as a Unix
+/// filter ends on SIGPIPE (#5): no panic and nothing on the standard error.
+/// The Rust runtime ignores SIGPIPE, so a write to a closed pipe returns an
+/// error instead of ending the process, and `println!` panics on that error.
+/// The status is 141, the one a shell reports for a filter SIGPIPE ended
+/// (128 and the signal's 13), because the output was not all delivered and
+/// an exit of 0 would say it was. Any other write failure refuses, naming it.
+fn emit(text: std::fmt::Arguments<'_>, newline: bool) {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    let written = stdout
+        .write_fmt(text)
+        .and_then(|()| {
+            if newline {
+                stdout.write_all(b"\n")
+            } else {
+                Ok(())
+            }
+        })
+        .and_then(|()| stdout.flush());
+    drop(stdout);
+    match written {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(141),
+        Err(error) => {
+            eprintln!(
+                "{}",
+                serde_json::json!({"analysis_refusal": format!("the standard output failed: {error}")})
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() -> std::process::ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let refused = |why: &str| {
@@ -192,7 +235,7 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
                 }
             },
             None => {
-                print!("{declaration}");
+                out!("{declaration}");
                 std::process::ExitCode::SUCCESS
             }
         },
@@ -283,7 +326,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     });
     match outcome {
         Ok(()) => {
-            println!(
+            outln!(
                 "{}",
                 serde_json::json!({
                     "preloaded": distillates.len(),
@@ -319,7 +362,7 @@ fn run_read(trace: &str) -> std::process::ExitCode {
     match weaver_analysis::gate(&events) {
         Gated::Produces { passes } => {
             for pass in &passes {
-                println!(
+                outln!(
                     "{}",
                     serde_json::json!({
                         "run": pass.run,
@@ -361,7 +404,7 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
     let right = weaver_analysis::Capture::of(&parse_record(&b));
     match weaver_analysis::compare(&left, &right) {
         weaver_analysis::Comparison::Identical { positions, values } => {
-            println!(
+            outln!(
                 "{}",
                 serde_json::json!({
                     "verdict": "identical", "positions": positions, "values": values,
@@ -376,7 +419,7 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
             left,
             right,
         } => {
-            println!(
+            outln!(
                 "{}",
                 serde_json::json!({
                     "verdict": "diverged", "turn": turn, "position": position,
@@ -644,7 +687,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
     let top1 = ranks.iter().filter(|r| **r == 0).count();
     let top5 = ranks.iter().filter(|r| **r < 5).count();
     let top5_rate = top5 as f64 / ranks.len() as f64;
-    println!(
+    outln!(
         "{}",
         serde_json::json!({
             "control": "unembed(h_final) vs the drawn token",
@@ -718,7 +761,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         if !skipped.is_empty() {
             line["skipped_layers"] = serde_json::json!(skipped);
         }
-        println!("{line}");
+        outln!("{line}");
     }
     std::process::ExitCode::SUCCESS
 }
@@ -827,7 +870,7 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
     }
     // Serialize the typed report directly: a JSON Value in between would
     // parse and re-encode the raw sampling and load members.
-    println!(
+    outln!(
         "{}",
         serde_json::to_string(&Summary {
             positions: series.points.len(),
@@ -838,7 +881,7 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
         .expect("summary serializes")
     );
     for point in &series.points {
-        println!("{}", render_point(point));
+        outln!("{}", render_point(point));
     }
     // **The spikes are named rather than left to the reader's eye**: the
     // bar is the caller's, stated in deviations, and what clears it is
@@ -921,7 +964,7 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
     // **Each answer leaves as it completes**, so what the read holds is
     // never more than the one position it was asked for.
     let mut emit = |answer: &weaver_analysis::Answer| {
-        println!(
+        outln!(
             "{}",
             serde_json::to_string(answer).expect("an answer renders")
         );

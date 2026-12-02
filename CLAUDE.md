@@ -40,7 +40,7 @@ that resolves; `fmt` takes no flag.
 
 ```sh
 cargo build --locked
-cargo test --locked                       # 85 tests across 9 binaries
+cargo test --locked                       # 88 tests across 9 binaries
 cargo test --locked --test manifest       # the three leaf pins
 cargo test --locked <name_fragment>       # one test by substring
 cargo clippy --all-targets --locked -- -D warnings

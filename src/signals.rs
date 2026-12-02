@@ -77,6 +77,21 @@ pub struct GenerationSummary {
     pub device_model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_identity: Option<CodeIdentity>,
+    /// The measurement's `engine` as the record spelled it: the backend, its
+    /// build with each library's digest, and what was set and read back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Box<RawValue>>,
+    /// The measurement's `device` as the record spelled it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<Box<RawValue>>,
+    /// The generation's text, `model.output`'s `emission` as the record
+    /// spelled it, so a reader without the tokenizer can show the turn (#10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emission: Option<Box<RawValue>>,
+    /// `model.output`'s mark of each byte the emission's decode replaced,
+    /// where it made any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invalid_utf8: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
 }
@@ -187,6 +202,8 @@ struct Generation {
     first: bool,
     closing: Option<u64>,
     sampling: Option<Box<RawValue>>,
+    emission: Option<Box<RawValue>>,
+    invalid_utf8: Option<Box<RawValue>>,
 }
 
 // This reader admits pre-session records; the reconstruction parser continues
@@ -209,6 +226,8 @@ impl Run {
             first: !self.first_started,
             closing: None,
             sampling: None,
+            emission: None,
+            invalid_utf8: None,
         });
         self.first_started = true;
     }
@@ -257,6 +276,13 @@ impl Signals {
         }
         let payload = event.payload.as_deref();
         let member = |key: &str| payload.and_then(|p| value_at(p, key));
+        // A member carried whole, as the record spelled it; a `null` is a
+        // member the record did not fill and crosses absent.
+        let spliced = |key: &str| {
+            member(key)
+                .filter(|v| v.get() != "null")
+                .map(RawValue::to_owned)
+        };
         if event.kind == "replay.closed" {
             if self.diagnostic_run.as_deref() != Some(event.run.as_str()) {
                 return Step::Continue;
@@ -353,8 +379,11 @@ impl Signals {
                 if run.pending.as_ref().is_none_or(|g| g.turn != event.turn) {
                     run.begin(event.turn);
                 }
-                run.pending.as_mut().unwrap().closing =
+                let generation = run.pending.as_mut().unwrap();
+                generation.closing =
                     member("resident").and_then(|v| serde_json::from_str(v.get()).ok());
+                generation.emission = spliced("emission");
+                generation.invalid_utf8 = spliced("invalid_utf8");
             }
             "model.measurement" => {
                 if run.pending.as_ref().is_none_or(|g| g.turn != event.turn) {
@@ -400,6 +429,19 @@ impl Signals {
                         surprisal: surprisals.as_ref().and_then(|v| v.get(ordinal).copied()),
                     });
                 }
+                // **The record is the authority for what it carries**, the rule
+                // the organ binaries already cross under: a measurement naming
+                // its device or its libraries' digests stands in place of the
+                // deposit's device model or engine libraries, and the deposit
+                // answers only for a record that does not.
+                let engine = spliced("engine");
+                let device = spliced("device");
+                let libraries_recorded = spliced("engine.build.libraries").is_some();
+                let device_model = if device.is_some() {
+                    None
+                } else {
+                    self.deposit.device_model.clone()
+                };
                 run.closing = Some((event.turn.clone(), Some(self.series.generations.len())));
                 run.entries.push(self.series.generations.len());
                 self.series.generations.push(GenerationSummary {
@@ -414,8 +456,14 @@ impl Signals {
                     effective_sampling: generation.sampling,
                     field_depth: run.depth,
                     lineage: run.lineage.clone(),
-                    device_model: self.deposit.device_model.clone(),
-                    code_identity: self.deposit.code_identity(run.stack.clone()),
+                    device_model,
+                    code_identity: self
+                        .deposit
+                        .code_identity(run.stack.clone(), libraries_recorded),
+                    engine,
+                    device,
+                    emission: generation.emission,
+                    invalid_utf8: generation.invalid_utf8,
                     ..GenerationSummary::default()
                 });
             }
