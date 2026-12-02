@@ -77,6 +77,7 @@ fn main() -> std::process::ExitCode {
         Some(("lens", rest)) => run_lens(rest),
         Some(("field", rest)) => run_field(rest),
         Some(("compare-runs", rest)) => run_compare_runs(rest),
+        Some(("runs", [record])) => run_runs(record),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> --sink <path> \
              [--sink-kind file|pipe] [--readout] [--field-depth <n>] [--surprisal] \
@@ -87,7 +88,8 @@ fn main() -> std::process::ExitCode {
              [--positions p,.. (a file defaults to a spread of eight)] [--topk 5] \
              [--min-top5 0.9] [--rms-epsilon 1e-6] \
              | field <record> --position <turn>:<position> [--run <run>] \
-             | compare-runs <record> [<record>] [--runs <left>,<right>]",
+             | compare-runs <record> [<record>] [--runs <left>,<right>] \
+             | runs <record>",
         ),
     }
 }
@@ -435,6 +437,35 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
             std::process::ExitCode::FAILURE
         }
     }
+}
+
+/// The runs a record holds, per `weaver-analysis-Spec` section 5 as of
+/// 2026-12-02: one JSON line per run, in the order each first landed. A
+/// record holding no run refuses; anything else lists.
+fn run_runs(record: &str) -> std::process::ExitCode {
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let source = match weaver_analysis::stream::open(record) {
+        Ok(source) => source,
+        Err(error) => return refuse(format!("the record does not open: {error}")),
+    };
+    let mut inventory = weaver_analysis::inventory::Inventory::default();
+    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(source, &mut inventory) {
+        return refuse(why);
+    }
+    let entries = inventory.finish();
+    if entries.is_empty() {
+        return refuse("the record holds no run".into());
+    }
+    for entry in &entries {
+        outln!(
+            "{}",
+            serde_json::to_string(entry).expect("an entry serializes")
+        );
+    }
+    std::process::ExitCode::SUCCESS
 }
 
 /// Two serving runs compared, per `weaver-analysis-Spec` section 5 as of
