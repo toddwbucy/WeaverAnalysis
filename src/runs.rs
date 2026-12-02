@@ -246,16 +246,32 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
         ));
     }
 
-    let mut entropies = 0;
-    for (index, (l, r)) in left.generations.iter().zip(&right.generations).enumerate() {
-        let at = || {
-            format!(
-                "generation {index} (turn {})",
-                l.turn.as_deref().unwrap_or("none")
-            )
-        };
+    let paired = || left.generations.iter().zip(&right.generations).enumerate();
+    let at = |index: usize, g: &Generation| {
+        format!(
+            "generation {index} (turn {})",
+            g.turn.as_deref().unwrap_or("none")
+        )
+    };
+
+    // **Inputs that no output can move are read for every generation first**:
+    // each paired generation's request and measurement, its declared
+    // sampling, and whether it measured entropies on both sides. A refusal
+    // here stands whatever a later walk would have found. The rendered prompt
+    // is not among them: a later turn's delta can carry an earlier
+    // generation's output back in, through a tool result or the loop's own
+    // composition, so it is read at its generation, after every earlier
+    // generation agreed.
+    let mut evidence = false;
+    for (index, (l, r)) in paired() {
         if !l.requested || !r.requested {
-            return refuse(format!("{} has no model.request on one side", at()));
+            return refuse(format!("{} has no model.request on one side", at(index, l)));
+        }
+        if !l.measured || !r.measured {
+            return refuse(format!(
+                "{} has no model.measurement on one side",
+                at(index, l)
+            ));
         }
         match (&l.sampling, &r.sampling) {
             (Some(ls), Some(rs)) => {
@@ -265,15 +281,34 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                 if let Some(key) = keys.into_iter().find(|k| ld.get(k) != rd.get(k)) {
                     return refuse(format!(
                         "{}: the sampling differs at sampling.{key}: {} on the left, {} on the right",
-                        at(),
+                        at(index, l),
                         spelled(ld.get(key).copied()),
                         spelled(rd.get(key).copied())
                     ));
                 }
             }
             (None, None) => {}
-            _ => return refuse(format!("{}: one side carries no sampling", at())),
+            _ => {
+                return refuse(format!("{}: one side carries no sampling", at(index, l)));
+            }
         }
+        match (&l.entropies, &r.entropies) {
+            (Some(le), Some(re)) => evidence |= !le.is_empty() && !re.is_empty(),
+            (None, None) => {}
+            _ => {
+                return refuse(format!(
+                    "{}: one side measured entropies and the other did not",
+                    at(index, l)
+                ));
+            }
+        }
+    }
+    if !evidence {
+        return refuse("neither run measured an entropy, so there is nothing to compare".into());
+    }
+
+    let mut entropies = 0;
+    for (index, (l, r)) in paired() {
         match (&l.rendered, &r.rendered) {
             (Some(lr), Some(rr)) if lr != rr => {
                 let offset = lr
@@ -283,14 +318,16 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                     .count();
                 return refuse(format!(
                     "{}: the rendered prompts differ from character {offset}",
-                    at()
+                    at(index, l)
                 ));
             }
             (Some(_), Some(_)) | (None, None) => {}
-            _ => return refuse(format!("{}: one side carries no rendered prompt", at())),
-        }
-        if !l.measured || !r.measured {
-            return refuse(format!("{} has no model.measurement on one side", at()));
+            _ => {
+                return refuse(format!(
+                    "{}: one side carries no rendered prompt",
+                    at(index, l)
+                ));
+            }
         }
         let diverged = |ordinal: Option<usize>, member: &str, left: String, right: String| {
             RunComparison::Diverged(Divergence {
@@ -315,18 +352,15 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                 spelled(rs.as_ref()),
             );
         }
-        let (le, re) = match (&l.entropies, &r.entropies) {
-            (Some(le), Some(re)) => (le, re),
-            (None, None) => continue,
-            _ => {
-                return refuse(format!(
-                    "{}: one side measured entropies and the other did not",
-                    at()
-                ));
-            }
-        };
+        let (le, re): (&[Box<RawValue>], &[Box<RawValue>]) = (
+            l.entropies.as_deref().unwrap_or(&[]),
+            r.entropies.as_deref().unwrap_or(&[]),
+        );
         let (lt, rt) = (l.tokens.as_deref(), r.tokens.as_deref());
-        for ordinal in 0..le.len().min(re.len()) {
+        let token = |t: Option<&[u32]>, ordinal: usize| t.and_then(|t| t.get(ordinal)).copied();
+        let show = |t: Option<u32>| t.map_or("absent".to_string(), |t| t.to_string());
+        let both = le.len().min(re.len());
+        for ordinal in 0..both {
             if le[ordinal].get() != re[ordinal].get() {
                 return diverged(
                     Some(ordinal),
@@ -336,24 +370,37 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                 );
             }
             entropies += 1;
-            let token = |t: Option<&[u32]>| t.and_then(|t| t.get(ordinal)).copied();
-            if token(lt) != token(rt) {
-                let show = |t: Option<u32>| t.map_or("absent".to_string(), |t| t.to_string());
+            if token(lt, ordinal) != token(rt, ordinal) {
                 return diverged(
                     Some(ordinal),
                     "output_tokens",
-                    show(token(lt)),
-                    show(token(rt)),
+                    show(token(lt, ordinal)),
+                    show(token(rt, ordinal)),
                 );
             }
         }
         if le.len() != re.len() {
             return diverged(
-                Some(le.len().min(re.len())),
+                Some(both),
                 "entropies.count",
                 le.len().to_string(),
                 re.len().to_string(),
             );
+        }
+        // **Every drawn token is accounted for**, those past the entropy
+        // vector too: a token with no entropy beside it is still evidence,
+        // and an identical verdict that skipped it would be over less than
+        // the record holds.
+        let drawn = lt.map_or(0, <[u32]>::len).max(rt.map_or(0, <[u32]>::len));
+        for ordinal in both..drawn {
+            if token(lt, ordinal) != token(rt, ordinal) {
+                return diverged(
+                    Some(ordinal),
+                    "output_tokens",
+                    show(token(lt, ordinal)),
+                    show(token(rt, ordinal)),
+                );
+            }
         }
     }
     if left.generations.len() != right.generations.len() {

@@ -518,11 +518,11 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
     let Some(run) = transcript.run.clone() else {
         return refuse("the record holds no run".into());
     };
+    if !transcript.seen {
+        return refuse(format!("the record holds no run {run}"));
+    }
     if transcript.lines.is_empty() {
-        return refuse(match asked {
-            Some(_) => format!("the record holds no run {run}"),
-            None => format!("run {run} holds no turn, message or generation"),
-        });
+        return refuse(format!("run {run} holds no turn, message or generation"));
     }
     let header = weaver_analysis::header::Header::new("transcript")
         .records(vec![source.record()])

@@ -248,3 +248,22 @@ fn the_run_is_named_or_the_only_one() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("the record holds no run"));
 }
+
+/// **A run the record holds with nothing to show is named as present**, per
+/// CodeRabbit's review of #19 (2026-12-02): `--run` naming a run of only a
+/// `load` and an `unload` refuses saying the run holds no turn, message or
+/// generation, not that the record holds no such run.
+///
+/// Perturbation: name every empty answer as a run the record does not hold
+/// and this case fails. Watched.
+#[test]
+fn a_present_run_with_nothing_to_show_is_named_as_present() {
+    let text = line("r", 0, "load", None, "{}") + &line("r", 1, "unload", None, "{}");
+    let out = verb(&["transcript", "-", "--run", "r"], &text);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("run r holds no turn, message or generation"),
+        "{stderr}"
+    );
+}

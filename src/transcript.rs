@@ -98,6 +98,9 @@ pub struct Transcript {
     entries: usize,
     /// A second run met where none was asked for.
     pub second: Option<String>,
+    /// Whether any line of the run was drained, so a run the record holds
+    /// with nothing to show is told from a run it does not hold.
+    pub seen: bool,
 }
 
 impl Transcript {
@@ -109,6 +112,7 @@ impl Transcript {
             open: None,
             entries: 0,
             second: None,
+            seen: false,
         }
     }
 
@@ -122,6 +126,7 @@ impl Transcript {
             }
             _ => {}
         }
+        self.seen = true;
         let payload = envelope.payload.as_deref();
         let spliced = |key: &str| {
             payload

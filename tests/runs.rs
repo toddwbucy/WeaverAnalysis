@@ -398,3 +398,131 @@ fn what_cannot_be_compared_refuses() {
     let stderr = refusal(&compare_runs(&[&path, "--runs", "a,z"]));
     assert!(stderr.contains("holds no run z"), "{stderr}");
 }
+
+/// Run `compare-runs` over run `a` as `two_turns` writes it beside run `b`
+/// with the given changes, each applied exactly once.
+fn changed_pair(changes: &[(&str, &str)]) -> Output {
+    let scratch = Scratch::new();
+    let mut right = two_turns("b", SECOND);
+    for (from, to) in changes {
+        assert_eq!(right.matches(from).count(), 1, "{from}");
+        right = right.replace(from, to);
+    }
+    let path = scratch.write("pair.ndjson", &(two_turns("a", SECOND) + &right));
+    compare_runs(&[&path])
+}
+
+const GEN0_ENTROPY: (&str, &str) = (r#""entropies":[1.5,2.5]"#, r#""entropies":[1.5,9.5]"#);
+const GEN0_SEED: (&str, &str) = (r#""generation_seed":11"#, r#""generation_seed":12"#);
+const GEN1_REQUEST: &str =
+    r#"{"rendered":"prompt","sampling":{"seed":7,"temperature":0.5,"generation_seed":22}}"#;
+
+/// **What no output can move is read for every generation before any output
+/// is**, per CodeRabbit's review of #19 (2026-12-02): a declared sampling
+/// member that differs in a later generation refuses, though an earlier
+/// generation's entropy differs too; so does an entropy measured on one side
+/// only, and so do runs that measured no entropy, though a derived seed
+/// differs. **The rendered prompt is read at its own generation**: a later
+/// turn's delta can carry an earlier output back in, so a later prompt that
+/// differs after an earlier divergence leaves that divergence named.
+///
+/// Perturbations: drop the declared sampling from the first pass and the
+/// first case answers the entropy divergence; drop the one-sided or the
+/// no-entropy check from it and its seed case answers a divergence; read the
+/// rendered prompts in the first pass and the last case refuses. Watched
+/// under each.
+#[test]
+fn inputs_are_read_before_outputs_and_a_later_prompt_follows_its_generation() {
+    let later_sampling = (GEN1_REQUEST, GEN1_REQUEST.replace("0.5", "0.75"));
+    let out = changed_pair(&[GEN0_ENTROPY, (later_sampling.0, &later_sampling.1)]);
+    assert!(
+        refusal(&out)
+            .contains("generation 1 (turn t-2): the sampling differs at sampling.temperature")
+    );
+
+    let one_sided = (r#""entropies":[0.5,0.25,0.125]"#, "\"entropies\":null");
+    let out = changed_pair(&[GEN0_SEED, (one_sided.0, one_sided.1)]);
+    assert!(refusal(&out).contains("generation 1 (turn t-2): one side measured entropies"));
+
+    let scratch = Scratch::new();
+    let strip = |text: String| {
+        text.replace(r#","entropies":[1.5,2.5]"#, "")
+            .replace(r#","entropies":[0.5,0.25,0.125]"#, "")
+    };
+    let text = strip(two_turns("a", SECOND))
+        + &strip(two_turns("b", SECOND)).replace(GEN0_SEED.0, GEN0_SEED.1);
+    let path = scratch.write("bare.ndjson", &text);
+    assert!(refusal(&compare_runs(&[&path])).contains("neither run measured an entropy"));
+
+    let later_prompt = GEN1_REQUEST.replace("\"prompt\"", "\"another prompt\"");
+    let out = changed_pair(&[GEN0_ENTROPY, (GEN1_REQUEST, &later_prompt)]);
+    let v = verdict(&out);
+    assert_eq!(v["verdict"], "diverged");
+    assert_eq!(
+        (v["generation"].as_u64(), v["member"].as_str()),
+        (Some(0), Some("entropies"))
+    );
+}
+
+/// **Every drawn token is accounted for**, per CodeRabbit's review of #19:
+/// a token past the entropy vector that differs is a divergence named at its
+/// ordinal, and so is one side drawing a token the other did not.
+///
+/// Perturbation: compare tokens only beside entropies and both cases answer
+/// identical. Watched.
+#[test]
+fn tokens_past_the_entropies_are_compared() {
+    for (to, ordinal, left, right) in [
+        (r#""output_tokens":[7,8,4]"#, 2, "9", "4"),
+        (r#""output_tokens":[7,8,9,1]"#, 3, "absent", "1"),
+    ] {
+        let short = r#""output_tokens":[7,8,9],"entropies":[0.5,0.25]"#;
+        let scratch = Scratch::new();
+        let left_text = two_turns("a", SECOND).replace(
+            r#""output_tokens":[7,8,9],"entropies":[0.5,0.25,0.125]"#,
+            short,
+        );
+        let right_text = two_turns("b", SECOND)
+            .replace(
+                r#""output_tokens":[7,8,9],"entropies":[0.5,0.25,0.125]"#,
+                short,
+            )
+            .replace(r#""output_tokens":[7,8,9]"#, to);
+        let path = scratch.write("tokens.ndjson", &(left_text + &right_text));
+        let v = verdict(&compare_runs(&[&path]));
+        assert_eq!(v["verdict"], "diverged", "{to}");
+        assert_eq!(v["member"], "output_tokens");
+        assert_eq!(v["generation"], 1);
+        assert_eq!(v["ordinal"], ordinal);
+        assert_eq!(
+            (v["left"].as_str(), v["right"].as_str()),
+            (Some(left), Some(right))
+        );
+    }
+}
+
+/// **A count of generations is an output, so a divergence before it is named
+/// first**, per CodeRabbit's review of #19: runs of two and one generations
+/// whose first generations already differ answer that divergence. Unequal
+/// counts refuse only where every paired generation agrees, which
+/// `what_cannot_be_compared_refuses` watches.
+///
+/// Perturbation: refuse on the count before the walk and this case refuses.
+/// Watched.
+#[test]
+fn a_divergence_before_a_count_difference_is_named() {
+    let scratch = Scratch::new();
+    let one_turn: String = two_turns("b", SECOND)
+        .replace(GEN0_ENTROPY.0, GEN0_ENTROPY.1)
+        .lines()
+        .filter(|l| !l.contains("t-2"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let path = scratch.write("short.ndjson", &(two_turns("a", SECOND) + &one_turn));
+    let v = verdict(&compare_runs(&[&path]));
+    assert_eq!(v["verdict"], "diverged");
+    assert_eq!(
+        (v["generation"].as_u64(), v["ordinal"].as_u64()),
+        (Some(0), Some(1))
+    );
+}
