@@ -8,13 +8,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 repository root, outside the agent's boundary. It reads the record the agent's admin
 custodies, derives and preloads a replay through the state member's second door, reads
 the diagnostic-trace that comes back, and emits finished records toward WeaverWeb.
-`README.md` has the verbs and the picture; `docs/weaver-analysis-PRD.md` is the charter
-and `docs/weaver-analysis-Spec.md` the Spec, and section 6 of the Spec is the table of
-what is enforced and by which instrument.
+The binary's usage line names the verbs (`README.md` is empty until release, on the
+operator's ruling of 2026-11-27); `docs/weaver-analysis-PRD.md` is the charter and
+`docs/weaver-analysis-Spec.md` the Spec, and section 6 of the Spec is the table of what
+is enforced and by which instrument.
+
+**The diagnostic half is dormant under Python loops.** Since the operator's ruling of
+2026-11-29 a loop is a Python file, and the agent refuses a loop file under a
+diagnostic binding, so `derive`, `preload --diagnostic`, `read`, `compare` and `lens`
+have no input a Python-loop run can produce. They are kept, not removed (Spec section
+1). The readers of a serving record (`signals`, `field`) are the live half.
 
 The tree was `crates/weaver-analysis` in the WeaverTools monorepo (now
 `toddwbucy/WeaverTools-old2`) until 2026-09-30, when the suite split into
-WeaverAgents, WeaverAnalysis, WeaverWeb and a suite repository. The split's 44 commits
+WeaverAgent (then named WeaverAgents, renamed 2026-10-02), WeaverAnalysis, WeaverWeb
+and a suite repository. The split's 44 commits
 are on the local `seed-history` branch, which is **never pushed**, and in the monorepo.
 This repository opens at its own root commit. The suite-level `CLAUDE.md` one directory
 up describes the four repositories together.
@@ -30,7 +38,7 @@ up describes the four repositories together.
 - **It never sees weights and never touches a device.** What reaches it is what the
   record carried.
 - **Do not edit the interior from here.** A gap in what the record or a contract carries
-  is an issue on `toddwbucy/WeaverAgents`, one per interface question: what was
+  is an issue on `toddwbucy/WeaverAgent`, one per interface question: what was
   measured, what is asked, which document would move.
 
 ## Commands
@@ -48,14 +56,16 @@ cargo fmt --check
 ```
 
 Fixtures under `tests/fixtures/` are pinned outputs: `derived-surrogate.toml` is what
-`derive` writes from `serving-source.ndjson`, held byte for byte by the driver test, and
-WeaverAgents' `weaver-types` config test and the suite's determinism-matrix grammar test
-both read it from this repository by path. Changing it changes three trees.
+`derive` writes from `serving-source.ndjson`, held byte for byte by the driver test.
+One other tree reads it by path: the suite repository's determinism-matrix grammar test,
+through `WEAVER_ANALYSIS_DIR`, else a sibling `../WeaverAnalysis` checkout. Changing it
+changes that test too. WeaverAgent keeps its own copy and reads nothing from here, on
+the operator's ruling of 2026-10-05.
 
 To exercise the binary rather than its tests, `target/debug/weaver-analysis` with no
 arguments prints the usage line; `read tests/fixtures/diagnostic-certified.ndjson`
 answers `certified`; `derive tests/fixtures/serving-source.ndjson --as s --devices 0
---sink /tmp/x` prints a declaration. A live serving trace from a WeaverAgents box is
+--sink /tmp/x` prints a declaration. A live serving trace from a WeaverAgent box is
 refused by `read` (not a diagnostic-trace) and, when it holds several runs, by `derive`
 (`MemberDisagrees` naming the two runs). Read a refusal before treating it as a defect:
 each names its ground.
@@ -78,13 +88,13 @@ Where code and the Spec disagree, the same act changes whichever is wrong.
 
 Issue and pull request numbers in inherited code and documents (`#628`, `#545`, ...)
 are `toddwbucy/WeaverTools-old2` numbers. Open issues were transferred to
-`toddwbucy/WeaverAgents` on 2026-09-30; #515, which straddles the harness and this
+`toddwbucy/WeaverAgent` on 2026-09-30; #515, which straddles the harness and this
 crate, is there too.
 
 ## Inherited documents, and what is unsettled
 
 - The four documents under `docs/` are byte-identical copies of files that also stand
-  in WeaverAgents under `docs/crates/weaver-analysis/` and `docs/crates/contracts/`.
+  in WeaverAgent under `docs/crates/weaver-analysis/` and `docs/crates/contracts/`.
   Which copy is authoritative is unruled. Say so in any act that edits one.
 - The Spec's `conforms:` headers and assertion records are kept and not maintained until
   release, per the suite's ruling of 2026-09-27. Files written to the Spec open with
@@ -92,6 +102,6 @@ crate, is there too.
 - House style: ASCII only, no em-dashes; absolute dates; each election's reasoning
   stated where it is made; superseded text removed, since git is the archive; commit
   subjects `code:`, `docs:`, `process:`. The canonical vocabulary is `trace` /
-  `reflection` / `substrate-state`.
+  `state management` / `memory`, on the operator's ruling of 2026-10-02.
 - The repository is public. No commercial or strategy material and no single-operator
   versus multi-tenant distinction enters it.
