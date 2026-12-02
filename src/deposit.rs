@@ -36,12 +36,26 @@ impl Deposit {
         serde_json::from_slice(&bytes).map_err(|e| format!("deposit {path} is unreadable: {e}"))
     }
 
-    pub fn code_identity(&self, stack: Option<Box<RawValue>>) -> Option<CodeIdentity> {
+    /// The code identity: the record's organ binaries beside the deposit's
+    /// members. Where the record names its engine libraries' digests, the
+    /// deposit's `engine_libraries` stands down, the record being the
+    /// authority for what it carries; those digests cross on the summary's
+    /// `engine` instead.
+    pub fn code_identity(
+        &self,
+        stack: Option<Box<RawValue>>,
+        libraries_recorded: bool,
+    ) -> Option<CodeIdentity> {
+        let engine_libraries = if libraries_recorded {
+            None
+        } else {
+            self.engine_libraries.clone()
+        };
         if stack.is_none()
             && self.commit.is_none()
             && self.toolchain.is_none()
             && self.driver.is_none()
-            && self.engine_libraries.is_none()
+            && engine_libraries.is_none()
         {
             return None;
         }
@@ -50,7 +64,7 @@ impl Deposit {
             commit: self.commit.clone(),
             toolchain: self.toolchain.clone(),
             driver: self.driver.clone(),
-            engine_libraries: self.engine_libraries.clone(),
+            engine_libraries,
         })
     }
 }

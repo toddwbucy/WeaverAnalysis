@@ -43,14 +43,18 @@ pub mod capture;
 pub mod declare;
 pub mod deposit;
 pub mod field;
+pub mod header;
+pub mod inventory;
 pub mod lens;
 pub mod preload;
 pub mod project;
 pub mod reading;
 pub mod record;
+pub mod runs;
 pub mod selection;
 pub mod signals;
 pub mod stream;
+pub mod transcript;
 
 pub use capture::{Capture, Comparison, Provenance, compare};
 pub use declare::{AnalystInputs, DeriveRefusal, SinkKind, derive};
@@ -64,5 +68,6 @@ pub use project::{
 };
 pub use reading::{Bracket, Gated, Outcome, RecordKind, brackets, gate, record_kind};
 pub use record::{Envelope, Event, parse_record, value_at};
+pub use runs::{Divergence, RunComparison, compare_runs};
 pub use signals::{Point, Series, Signals};
 pub use stream::{Drained, Reader, Step, drain};

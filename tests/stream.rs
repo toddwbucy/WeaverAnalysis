@@ -427,6 +427,7 @@ fn an_absent_member_is_omitted_at_the_wire_and_never_rendered_null() {
     assert_eq!(
         members,
         vec![
+            "emission",
             "output_count",
             "perplexity",
             "resident",
@@ -931,4 +932,124 @@ fn malformed_envelopes_cannot_close_a_whole_run() {
         assert!(entry.get("digest").is_none());
         assert!(entry.get("prefix_length").is_none());
     }
+}
+
+/// **A reader that closes early ends the verb quietly** (#5): status 141, the
+/// one a shell reports for a filter SIGPIPE ended, and nothing on the
+/// standard error. The pipe's read end is closed before the child starts, so
+/// the first write fails every time rather than when a race says so.
+///
+/// Perturbation: write the summary with `println!` again and this fails, the
+/// process panicking with status 101 and "Broken pipe" on its standard error,
+/// which is what `main` at a2e0694d does. Watched under exactly that change.
+#[test]
+fn a_reader_that_closed_early_ends_signals_quietly() {
+    use std::process::{Command, Stdio};
+    let (read_end, write_end) = std::io::pipe().expect("a pipe");
+    drop(read_end);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["signals", "-"])
+        .stdin(Stdio::piped())
+        .stdout(write_end)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    write_signals_input(
+        child.stdin.take().unwrap(),
+        record(Some("certified"), "").as_bytes(),
+    );
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(141),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.stderr.is_empty(),
+        "nothing on the standard error: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// **The generation's text crosses as `model.output` spelled it** (#10): the
+/// `emission` on each generation's entry, escapes and all, beside the mark of
+/// any bytes its decode replaced, and absent on a generation whose output
+/// never landed. The text is the SPU's, per generation, the summary's own
+/// grain, and not the loop-authored `message.assistant`, which is per turn.
+///
+/// Perturbations: re-encode the emission and the escaped spelling is lost;
+/// let a `null` cross and the null check fails; carry the previous entry's
+/// text to a generation with no output and the absence check fails. Watched
+/// under each.
+#[test]
+fn the_generation_text_crosses_as_the_record_spelled_it() {
+    let text = prefix_record()
+        .replace(
+            r#""payload":{"resident":107}"#,
+            r#""payload":{"emission":"café\nfirst","invalid_utf8":[{"at":3, "bytes":"ff"}],"resident":107}"#,
+        )
+        .replace(
+            r#""payload":{"resident":215}"#,
+            r#""payload":{"emission":"second","resident":215}"#,
+        );
+    let assistant = r#"{"session":"source","run":"r","turn":"t2","sequence":"7","kind":"message.assistant","payload":{"role":"assistant","content":[{"type":"text","text":"composed by the loop"}]}}"#;
+    let text = text.replace(
+        r#"{"session":"source","run":"r","sequence":"7","kind":"unload""#,
+        &format!("{assistant}\n{{\"session\":\"source\",\"run\":\"r\",\"sequence\":\"8\",\"kind\":\"unload\""),
+    );
+    let out = signals_from_pipe(&text, &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let raw = String::from_utf8(out.stdout).unwrap();
+    let first_line = raw.lines().next().unwrap();
+    assert!(
+        first_line.contains(r#""emission":"café\nfirst""#),
+        "{first_line}"
+    );
+    assert!(
+        first_line.contains(r#""invalid_utf8":[{"at":3, "bytes":"ff"}]"#),
+        "{first_line}"
+    );
+    let summary: serde_json::Value = serde_json::from_str(first_line).unwrap();
+    let entries = summary["generations"].as_array().unwrap();
+    assert_eq!(entries[0]["emission"], "caf\u{e9}\nfirst");
+    assert_eq!(entries[1]["emission"], "second");
+    assert!(entries[1].get("invalid_utf8").is_none());
+
+    let silent = prefix_record().replace(
+        r#""payload":{"resident":215}"#,
+        r#""payload":{"emission":null,"resident":215}"#,
+    );
+    let silent = silent.replace(
+        r#""payload":{"resident":107}"#,
+        r#""payload":{"emission":"only","resident":107}"#,
+    );
+    let summary = summary_value(&silent, &[]);
+    let entries = summary["generations"].as_array().unwrap();
+    assert_eq!(entries[0]["emission"], "only");
+    assert!(
+        entries[1].get("emission").is_none(),
+        "a null emission is absent"
+    );
+    let unlanded = prefix_record()
+        .replace(
+            r#""payload":{"resident":107}"#,
+            r#""payload":{"emission":"only","resident":107}"#,
+        )
+        .lines()
+        .filter(|l| !l.contains(r#""resident":215"#))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let summary = summary_value(&unlanded, &[]);
+    let entries = summary["generations"].as_array().unwrap();
+    assert!(
+        entries[1].get("emission").is_none(),
+        "a generation whose output never landed carries no text: {}",
+        entries[1]
+    );
 }

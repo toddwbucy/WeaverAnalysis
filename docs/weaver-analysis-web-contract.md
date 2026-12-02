@@ -341,6 +341,23 @@ list moves with this act
   quotient**, as the record carries it, so no rounding enters between the record and
   the store, and a task that supplies no denominator sends no ratio
 
+Added 2026-12-02, each optional at the read per section 7 and spliced as the record
+spelled it:
+
+- **`engine`** and **`device`**, the generation's `model.measurement` members of those
+  names: the backend with its build and each library's sha256, and the devices the
+  generation ran on. **Where the record carries them they stand in place of the
+  deposit**: a recorded `device` stands the deposit's device model down, and recorded
+  `engine.build.libraries` stand the deposit's engine libraries down, each alone. Their
+  absence means the measurement did not carry them, which is every record written
+  before the SPU named them, and the deposit then answers as below.
+- **`emission`**, the generation's text as its `model.output` spelled it, and
+  **`invalid_utf8`**, that event's mark of the bytes the decode replaced, so a reader
+  without the tokenizer can show what the generation said (WeaverAnalysis#10). It is
+  per generation and is not the turn's `message.assistant`. Its absence means the
+  generation's `model.output` is not in the record, or the emitter predates
+  2026-12-02. No per-position text crosses: the record carries none.
+
 **What the record does not hold is read from a deposit the caller names**, on the
 operator's ruling of 2026-09-09. The device model is the deposit's whole, and the code
 identity is the deposit's but for the organ binaries the record carries. **The deposit
@@ -394,6 +411,26 @@ series never changes what a summary entry says.
 **The opening kind and the bracket outcome**, which are how a record says
 which record it is and whether its bracket closed certified. Section 5
 states what the reader owes on them.
+
+### 2.4 The header rides every reading's first line
+
+Added 2026-12-02, optional at the read per section 7. **The first line of every reading
+the emitter writes carries one member more, `header`, first in its object.** No other
+line carries it. For `signals`, that line is the summary of section 2.2, so the series
+and the summary keep every member they had, and a reader built to the earlier wire reads
+them where they were. The header carries:
+
+- **`verb`**, the reading that wrote the lines.
+- **`emitter`**, `weaver-analysis/` and the crate's version.
+- **`records`**, one entry per input in invocation order, each its `sha256` and its length
+  in `bytes`. Present only where every input was read to its end before the first line:
+  a reading that writes as it drains, or stops before its input ends, cannot vouch for
+  bytes it had not seen. A reader that needs the copy's identity then takes it from the
+  copy it holds.
+- **`runs`**, the runs the reading covers, where it names them.
+
+Its absence means an emitter older than 2026-12-02. A reader may refuse an emitter it
+does not know by `emitter`; the contract does not require it to.
 
 ## 3. What the emitter owes
 
@@ -544,6 +581,9 @@ sent empty.
 A member is never repurposed and never narrowed in place. A member whose
 meaning changes is a new member beside the old, and the old one's retirement
 is its own act.
+
+**The header of section 2.4 is an added member under this rule**, first on its line and
+beside every member the line already carried, never in place of one.
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction

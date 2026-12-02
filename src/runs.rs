@@ -1,0 +1,421 @@
+//! Two serving runs compared, per `weaver-analysis-Spec` section 5 as of
+//! 2026-12-02: two loads in one record, or one run from each of two
+//! records.
+//!
+//! **What was put in is read before what came out.** Each run's `load`
+//! names the loop that composed it and each measurement the weights it ran
+//! on. Each generation's `model.request` carries the rendered prompt and the
+//! sampling it was drawn under. Two runs that differ in any of those were
+//! asked different questions, so the comparison refuses, naming what
+//! differs, before it reads a single entropy. That is `capture::compare`'s
+//! discipline carried to a serving record: a disagreement past the inputs
+//! is then the model's, and nothing else's.
+//!
+//! **The entropies compare as the record spelled them.** Each value is
+//! held as its own JSON text, never parsed to a float, so two spellings are
+//! equal only where they are the same bytes. A parse would fold two
+//! spellings of one float together, and a parse to `f32` would fold two
+//! `f64` values together. Either would let this comparison call equal what
+//! the record did not write equal.
+//!
+//! **Nothing is truncated.** Paired generations walk in landing order, and
+//! a run holding more generations than the other refuses, naming both
+//! counts. A run that measured no entropy refuses rather than comparing
+//! nothing and calling it equal.
+
+use std::collections::BTreeMap;
+
+use serde_json::value::RawValue;
+
+use crate::record::{Event, value_at};
+use crate::stream::{Reader, Step};
+
+/// One run as this comparison reads it: its loop, and its generations in
+/// landing order.
+#[derive(Debug, Default)]
+pub struct Held {
+    pub run: String,
+    pub loaded: bool,
+    /// The `load` event's `composer`, as the record spelled it.
+    pub composer: Option<Box<RawValue>>,
+    pub generations: Vec<Generation>,
+}
+
+/// One generation: the request it was asked under and what it measured.
+#[derive(Debug, Default)]
+pub struct Generation {
+    pub turn: Option<String>,
+    pub requested: bool,
+    pub rendered: Option<String>,
+    pub sampling: Option<serde_json::Map<String, serde_json::Value>>,
+    pub measured: bool,
+    pub weights_hash: Option<String>,
+    /// Each entropy's own JSON text, in position order.
+    pub entropies: Option<Vec<Box<RawValue>>>,
+    pub tokens: Option<Vec<u32>>,
+}
+
+/// A record's runs, gathered on the drain, in the order each first landed.
+#[derive(Debug, Default)]
+pub struct Collector {
+    pub runs: Vec<Held>,
+    index: BTreeMap<String, usize>,
+    opening: Option<String>,
+}
+
+impl Collector {
+    fn held(&mut self, run: &str) -> &mut Held {
+        let at = *self.index.entry(run.to_string()).or_insert_with(|| {
+            self.runs.push(Held {
+                run: run.to_string(),
+                ..Held::default()
+            });
+            self.runs.len() - 1
+        });
+        &mut self.runs[at]
+    }
+
+    /// The generation a request or a measurement in `turn` belongs to: the
+    /// run's last, where it is still open in the same turn, else a new one.
+    fn open<'a>(held: &'a mut Held, turn: &Option<String>, by_request: bool) -> &'a mut Generation {
+        let reuse = held
+            .generations
+            .last()
+            .is_some_and(|g| &g.turn == turn && !g.measured && !(by_request && g.requested));
+        if !reuse {
+            held.generations.push(Generation {
+                turn: turn.clone(),
+                ..Generation::default()
+            });
+        }
+        held.generations.last_mut().expect("a generation stands")
+    }
+}
+
+impl Reader for Collector {
+    fn event(&mut self, event: &Event) -> Step {
+        let envelope = &event.envelope;
+        if self.opening.is_none() {
+            self.opening = Some(envelope.kind.clone());
+            if envelope.kind == "replay.opened" {
+                return Step::Refuse(
+                    "compare-runs reads serving records; a diagnostic record compares with compare"
+                        .to_string(),
+                );
+            }
+        }
+        let payload = event.payload.as_deref();
+        let member = |key: &str| payload.and_then(|p| value_at(p, key));
+        let turn = envelope.turn.clone();
+        let held = self.held(&envelope.run);
+        match envelope.kind.as_str() {
+            "load" => {
+                if held.loaded {
+                    return Step::Refuse(format!("run {} has a repeated load", envelope.run));
+                }
+                held.loaded = true;
+                held.composer = member("composer")
+                    .filter(|v| v.get() != "null")
+                    .map(RawValue::to_owned);
+            }
+            "model.request" => {
+                let generation = Collector::open(held, &turn, true);
+                generation.requested = true;
+                generation.rendered =
+                    member("rendered").and_then(|v| serde_json::from_str(v.get()).ok());
+                generation.sampling =
+                    member("sampling").and_then(|v| serde_json::from_str(v.get()).ok());
+            }
+            "model.measurement" => {
+                let generation = Collector::open(held, &turn, false);
+                generation.measured = true;
+                generation.weights_hash =
+                    member("weights_hash").and_then(|v| serde_json::from_str(v.get()).ok());
+                generation.entropies =
+                    member("entropies").and_then(|v| serde_json::from_str(v.get()).ok());
+                generation.tokens =
+                    member("output_tokens").and_then(|v| serde_json::from_str(v.get()).ok());
+            }
+            _ => {}
+        }
+        Step::Continue
+    }
+}
+
+/// What a comparison of two runs answers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunComparison {
+    /// Every paired value equal as spelled, with the counts compared.
+    Identical {
+        generations: usize,
+        entropies: usize,
+    },
+    /// The first disagreement past identical inputs, named by where it sits.
+    Diverged(Divergence),
+    /// The two runs were asked different questions, or one holds nothing
+    /// to compare. Never a verdict.
+    Incomparable { detail: String },
+}
+
+/// Where two runs first part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Divergence {
+    /// The generation's index, zero-based, in each run's landing order.
+    pub generation: usize,
+    pub turn: Option<String>,
+    /// The right run's turn, where it names its generation otherwise.
+    pub right_turn: Option<String>,
+    /// The position within the generation, where the divergence is at one.
+    pub ordinal: Option<usize>,
+    /// What parted: `entropies`, `output_tokens`, `entropies.count`, or
+    /// `sampling.generation_seed`.
+    pub member: String,
+    /// Each side's value as the record spelled it.
+    pub left: String,
+    pub right: String,
+}
+
+fn refuse(detail: String) -> RunComparison {
+    RunComparison::Incomparable { detail }
+}
+
+/// The run's one weights hash, or why it has none.
+fn weights_of(held: &Held) -> Result<&str, String> {
+    let mut found: Option<&str> = None;
+    for generation in &held.generations {
+        if let Some(hash) = generation.weights_hash.as_deref() {
+            if found.is_some_and(|held| held != hash) {
+                return Err(format!("run {} disagrees on its weights hash", held.run));
+            }
+            found = Some(hash);
+        }
+    }
+    found.ok_or_else(|| format!("run {} names no weights hash", held.run))
+}
+
+/// The declared sampling: the block less its per-generation derived seed,
+/// which `weaver-spu-Spec` section 8.5 derives from the declared one.
+fn declared(
+    sampling: &serde_json::Map<String, serde_json::Value>,
+) -> BTreeMap<&str, &serde_json::Value> {
+    sampling
+        .iter()
+        .filter(|(key, _)| key.as_str() != "generation_seed")
+        .map(|(key, value)| (key.as_str(), value))
+        .collect()
+}
+
+fn spelled(value: Option<&serde_json::Value>) -> String {
+    value.map_or_else(|| "absent".to_string(), serde_json::Value::to_string)
+}
+
+/// Two runs compared: inputs first, then the entropies as spelled.
+pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
+    for held in [left, right] {
+        if !held.loaded {
+            return refuse(format!(
+                "run {} has no load, so the loop that composed it cannot be known",
+                held.run
+            ));
+        }
+        if held.composer.is_none() {
+            return refuse(format!(
+                "run {}'s load names no composer, so the loop that composed it cannot be known",
+                held.run
+            ));
+        }
+    }
+    let (a, b) = (left.composer.as_ref(), right.composer.as_ref());
+    let parsed = |raw: Option<&Box<RawValue>>| {
+        raw.and_then(|r| serde_json::from_str::<serde_json::Value>(r.get()).ok())
+    };
+    if parsed(a) != parsed(b) {
+        return refuse(format!(
+            "the composers differ: {} composed the left run and {} the right, so the prompts are two loops'",
+            a.map_or("", |r| r.get()),
+            b.map_or("", |r| r.get())
+        ));
+    }
+    let (weights_left, weights_right) = match (weights_of(left), weights_of(right)) {
+        (Ok(l), Ok(r)) => (l, r),
+        (Err(why), _) | (_, Err(why)) => return refuse(why),
+    };
+    if weights_left != weights_right {
+        return refuse(format!(
+            "the weights differ: {weights_left} on the left and {weights_right} on the right"
+        ));
+    }
+
+    let paired = || left.generations.iter().zip(&right.generations).enumerate();
+    let at = |index: usize, g: &Generation| {
+        format!(
+            "generation {index} (turn {})",
+            g.turn.as_deref().unwrap_or("none")
+        )
+    };
+
+    // **Inputs that no output can move are read for every generation first**:
+    // each paired generation's request and measurement, its declared
+    // sampling, and whether it measured entropies on both sides. A refusal
+    // here stands whatever a later walk would have found. The rendered prompt
+    // is not among them: a later turn's delta can carry an earlier
+    // generation's output back in, through a tool result or the loop's own
+    // composition, so it is read at its generation, after every earlier
+    // generation agreed.
+    let mut evidence = false;
+    for (index, (l, r)) in paired() {
+        if !l.requested || !r.requested {
+            return refuse(format!("{} has no model.request on one side", at(index, l)));
+        }
+        if !l.measured || !r.measured {
+            return refuse(format!(
+                "{} has no model.measurement on one side",
+                at(index, l)
+            ));
+        }
+        match (&l.sampling, &r.sampling) {
+            (Some(ls), Some(rs)) => {
+                let (ld, rd) = (declared(ls), declared(rs));
+                let keys: std::collections::BTreeSet<&str> =
+                    ld.keys().chain(rd.keys()).copied().collect();
+                if let Some(key) = keys.into_iter().find(|k| ld.get(k) != rd.get(k)) {
+                    return refuse(format!(
+                        "{}: the sampling differs at sampling.{key}: {} on the left, {} on the right",
+                        at(index, l),
+                        spelled(ld.get(key).copied()),
+                        spelled(rd.get(key).copied())
+                    ));
+                }
+            }
+            (None, None) => {}
+            _ => {
+                return refuse(format!("{}: one side carries no sampling", at(index, l)));
+            }
+        }
+        match (&l.entropies, &r.entropies) {
+            (Some(le), Some(re)) => evidence |= !le.is_empty() && !re.is_empty(),
+            (None, None) => {}
+            _ => {
+                return refuse(format!(
+                    "{}: one side measured entropies and the other did not",
+                    at(index, l)
+                ));
+            }
+        }
+    }
+    if !evidence {
+        return refuse("neither run measured an entropy, so there is nothing to compare".into());
+    }
+
+    let mut entropies = 0;
+    for (index, (l, r)) in paired() {
+        match (&l.rendered, &r.rendered) {
+            (Some(lr), Some(rr)) if lr != rr => {
+                let offset = lr
+                    .chars()
+                    .zip(rr.chars())
+                    .take_while(|(x, y)| x == y)
+                    .count();
+                return refuse(format!(
+                    "{}: the rendered prompts differ from character {offset}",
+                    at(index, l)
+                ));
+            }
+            (Some(_), Some(_)) | (None, None) => {}
+            _ => {
+                return refuse(format!(
+                    "{}: one side carries no rendered prompt",
+                    at(index, l)
+                ));
+            }
+        }
+        let diverged = |ordinal: Option<usize>, member: &str, left: String, right: String| {
+            RunComparison::Diverged(Divergence {
+                generation: index,
+                turn: l.turn.clone(),
+                right_turn: (r.turn != l.turn).then(|| r.turn.clone()).flatten(),
+                ordinal,
+                member: member.to_string(),
+                left,
+                right,
+            })
+        };
+        let seed = |s: &Option<serde_json::Map<String, serde_json::Value>>| {
+            s.as_ref().and_then(|m| m.get("generation_seed")).cloned()
+        };
+        let (ls, rs) = (seed(&l.sampling), seed(&r.sampling));
+        if ls != rs {
+            return diverged(
+                None,
+                "sampling.generation_seed",
+                spelled(ls.as_ref()),
+                spelled(rs.as_ref()),
+            );
+        }
+        let (le, re): (&[Box<RawValue>], &[Box<RawValue>]) = (
+            l.entropies.as_deref().unwrap_or(&[]),
+            r.entropies.as_deref().unwrap_or(&[]),
+        );
+        let (lt, rt) = (l.tokens.as_deref(), r.tokens.as_deref());
+        let token = |t: Option<&[u32]>, ordinal: usize| t.and_then(|t| t.get(ordinal)).copied();
+        let show = |t: Option<u32>| t.map_or("absent".to_string(), |t| t.to_string());
+        let both = le.len().min(re.len());
+        for ordinal in 0..both {
+            if le[ordinal].get() != re[ordinal].get() {
+                return diverged(
+                    Some(ordinal),
+                    "entropies",
+                    le[ordinal].get().to_string(),
+                    re[ordinal].get().to_string(),
+                );
+            }
+            entropies += 1;
+            if token(lt, ordinal) != token(rt, ordinal) {
+                return diverged(
+                    Some(ordinal),
+                    "output_tokens",
+                    show(token(lt, ordinal)),
+                    show(token(rt, ordinal)),
+                );
+            }
+        }
+        if le.len() != re.len() {
+            return diverged(
+                Some(both),
+                "entropies.count",
+                le.len().to_string(),
+                re.len().to_string(),
+            );
+        }
+        // **Every drawn token is accounted for**, those past the entropy
+        // vector too: a token with no entropy beside it is still evidence,
+        // and an identical verdict that skipped it would be over less than
+        // the record holds.
+        let drawn = lt.map_or(0, <[u32]>::len).max(rt.map_or(0, <[u32]>::len));
+        for ordinal in both..drawn {
+            if token(lt, ordinal) != token(rt, ordinal) {
+                return diverged(
+                    Some(ordinal),
+                    "output_tokens",
+                    show(token(lt, ordinal)),
+                    show(token(rt, ordinal)),
+                );
+            }
+        }
+    }
+    if left.generations.len() != right.generations.len() {
+        return refuse(format!(
+            "the runs hold {} and {} generations, and the first {} agree",
+            left.generations.len(),
+            right.generations.len(),
+            left.generations.len().min(right.generations.len())
+        ));
+    }
+    if entropies == 0 {
+        return refuse("neither run measured an entropy, so there is nothing to compare".into());
+    }
+    RunComparison::Identical {
+        generations: left.generations.len(),
+        entropies,
+    }
+}

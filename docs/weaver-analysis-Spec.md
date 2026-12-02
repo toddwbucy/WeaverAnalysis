@@ -55,9 +55,13 @@ crate, and no listener. The diagnostic half stands beside it as chartered.
     src/stream.rs     the drain, one road under every reader, section 5
     src/signals.rs    the per-position series, read on the drain, section 5
     src/deposit.rs    the explicitly named device and code identity, section 5
+    src/runs.rs       two serving runs compared, read on the drain, section 5
+    src/inventory.rs  the runs a record holds, listed on the drain, section 5
+    src/header.rs     the header every reading's first line carries, section 5
+    src/transcript.rs one run's turns, messages and generations in order, section 5
 
-Fourteen rows for the fourteen files the tree holds: `src/lib.rs` and the twelve
-modules it declares beside itself, thirteen library files in all, and `src/main.rs`
+Eighteen rows for the eighteen files the tree holds: `src/lib.rs` and the sixteen
+modules it declares beside itself, seventeen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1106,6 +1110,36 @@ crosses carrying only what the record held.** This crate neither infers a device
 driver version nor a library set from a binary it did not see, and a deposit reaches
 these members alone.
 
+**What the record carries of its conditions crosses spliced and stands in place of the
+deposit, as of 2026-12-02.** A serving measurement now carries its `engine` (the backend,
+its build with each library's sha256, and what was set and read back) and its `device`.
+Each crosses on its generation's entry as the record spelled it, per generation because
+each is the measurement's own. **The record is the authority for what it carries**, the
+rule the organ binaries already cross under: where the measurement names a `device`, the
+deposit's device model stands down, and where it names `engine.build.libraries`, the
+deposit's engine libraries stand down. Each rule reaches its own member alone, so a
+record naming one and not the other gets the deposit's answer for the other. The
+deposit's commit, toolchain and driver, which no record carries, cross as before. A
+`null` is a member the record did not fill and crosses absent. Nothing is read out of
+either member: a device model is not picked from the device list, and a library map is
+not re-keyed from the engine's list.
+
+**The generation's text crosses as the record spelled it, as of 2026-12-02** (#10).
+Each generation's entry carries `emission`, `model.output`'s text for that generation,
+and `invalid_utf8`, its mark of the bytes the decode replaced, where the record holds
+them. It is the generation's own text from the SPU, at the summary's own grain, and not
+the turn's `message.assistant`: that is per turn and authored by the loop, which may
+compose more than one generation or other content into it. **No per-point text
+crosses**: the record carries no token's surface form, and recovering one needs the
+artifact's tokenizer, which this crate never holds. A generation whose `model.output`
+the record does not hold carries no text, absent rather than borrowed from another.
+
+**A reader that closes early ends every verb quietly, as of 2026-12-02** (#5). Every
+write to the standard output goes through one function. A write to a closed pipe ends
+the process with status 141, the one a shell reports for a filter SIGPIPE ended, and
+writes nothing to the standard error. The runtime ignores SIGPIPE, so without this the
+write fails, the print panics, and the process ends with status 101 and a panic message.
+
 **Nothing here is derived.** The sampling is spliced as the record spelled it, the depth
 and the lineage are the load event's own, and a verdict is the task's. A member this
 crate could compute and did not is the discipline section 2 states, applied to a wider
@@ -1120,6 +1154,123 @@ edge: asserts
 from: weaver-analysis
 to: analysis-summary-reports-the-run-and-its-conditions
 ```
+
+**Two serving runs compare, as of 2026-12-02, in `src/runs.rs` under the verb
+`compare-runs`.** The two are two loads in one record, or one run from each of two
+records, and `--runs <left>,<right>` names them where a record holds others. It is the
+serving record's counterpart of the capture comparison above and keeps that
+comparison's discipline: **what was put in is read before what came out.**
+- Each run's `load` names its `composer`, the loop that composed its prompts. A run
+  with no `load`, or one naming no composer, refuses: its loop cannot be known.
+- Each run's measurements name one weights hash.
+- Each generation's `model.request` carries the declared sampling (the block less
+  its per-generation derived seed, per `weaver-spu-Spec` section 8.5) and the rendered
+  prompt.
+
+Runs that differ in any of these were asked different questions, so the comparison
+refuses, naming what differs. **What no output can move is read for every generation
+before any output is**: the loop, the weights, each paired generation's request and
+measurement, its declared sampling, and whether it measured entropies on both sides,
+as of CodeRabbit's review of #19 on 2026-12-02. **The rendered prompt is read at its own
+generation**, after every earlier generation agreed. A later turn's delta can carry an
+earlier generation's output back in, through a tool result or the loop's own
+composition. A later prompt that differs after an earlier divergence is that
+divergence's consequence, and refusing on it would hide the divergence it follows.
+
+**Then the entropies compare as the record spelled them**, generation by generation
+in landing order and position by position. Each value is held as its own JSON text and
+never parsed, so two spellings are equal only where they are the same bytes: a parse
+would fold two spellings of one value together, and a parse to `f32` would fold two
+`f64` values together. At each position the entropy compares before the token drawn
+there, since the draw follows the distribution. **Every drawn token is accounted
+for**, those past the entropy vector too, so an identical verdict covers every token
+the record holds. The first disagreement is named by
+generation, turn, position, member and both spellings. The derived seed is compared as
+an output, not an input: declared sampling that agrees and derived seeds that differ
+is a divergence named `sampling.generation_seed`.
+
+**Nothing is truncated and nothing is verdicted over no evidence.** A count of
+generations is an output, so a divergence within the paired generations is named
+first. Runs whose paired generations all agree and whose counts differ refuse, naming
+both counts and the agreeing prefix. A
+generation measured with entropies on one side only refuses, as do runs that measured
+no entropy at all. A diagnostic record refuses: it compares under `compare`, gated on
+its bracket. `compare-runs` answers as `compare` does: identical on the standard
+output with status 0, a divergence on the standard output with status 1, and a
+refusal on the standard error with status 1.
+
+**What it does not compare.** The prompt tuple and the deployment tuple of the
+operator's ruling of 2026-11-29 are not on the record whole: no system-prompt
+identity, Python version or runner digest is carried. So the comparison holds the
+inputs the record does carry, and the rendered prompt is the one that carries the
+system prompt into the model. It pairs no warm load with a cold one. The record does
+not mark either, and today every load is cold.
+
+**The runs a record holds are listed, as of 2026-12-02, in `src/inventory.rs` under the
+verb `runs`.** It is the index every per-run reading selects from, and a front end's run
+picker. One JSON line per run, in the order each run first landed:
+- the envelope's `run` and `session`;
+- the `load`'s `composer`, `declaration` digest and `lineage`, each spliced as the record
+  spelled it and absent where the record lacks it or wrote `null`;
+- `loaded` and `unloaded`;
+- `whole`, and the run's `digest` when whole;
+- the count of distinct `turns`;
+- the count of `generations`, each `model.measurement` whose drawn tokens read, which is
+  each entry `signals` writes for the run.
+
+**Whole means the drain holds the run from its `load` to its `unload`**: its first line
+is its `load`, its `unload` landed, and no line of it came after. The digest is sha256
+over the run's own lines as drained, each with its newline, the rule the `signals`
+summary's digest follows, so the two agree on one record. A run that is not whole has
+no digest, for the reason the summary's is absent: it cannot vouch for bytes it did not
+see whole. **It refuses nothing a record can hold.** A record of several runs, a partial
+run and a run written before a member existed are each listed as they are. Only a
+record holding no run refuses.
+
+**One run's transcript is read, as of 2026-12-02, in `src/transcript.rs` under the verb
+`transcript`.** It is the text a front end shows above the series: the run's turn
+boundaries, messages and generations, one JSON line each, in the order the record landed
+them, each with its envelope's `sequence`.
+- A message line (any `message.` kind) carries `role` and `content`.
+- A `turn.closed` line carries `close`.
+- A generation line carries its `model.output`'s `emission`, `invalid_utf8` and `finish`.
+
+All of these are spliced as the record spelled them. **The record carries no token's
+surface form, and none is derived.**
+
+**A generation line stands where its `model.output` landed**, and the measurement in the
+same turn that closes it fills in `measured`, its own sequence, and, where its drawn
+tokens read, `output_count` and `generation`. **`generation` is the index of the entry
+`signals` writes for the run, counted as `signals` counts**: a measurement whose tokens
+read is an entry and one whose tokens do not is not. So the transcript and the series
+join on the run and that index, with no alignment of tokens to characters. An output no
+measurement closed shows its text with no index. A measurement with no output before it
+in its turn stands where it landed.
+
+**The run is named or is the record's only one.** `--run` names it. Without it, a record
+holding a second run refuses, naming both, and `runs` lists them. A `--run` the record
+does not hold refuses, naming it. A run the record holds with no turn, message or generation refuses
+saying so, not that the run is absent.
+
+**Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
+per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
+`runs`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
+`preload` a preload's report, neither a reading, and neither carries it.
+
+The header is the member `header`, put first on the verb's own first line. It is spliced
+in front of the line's serialization, so every member the line carried crosses after it
+byte for byte. It names:
+- `verb`;
+- `emitter`, the crate and its version;
+- `records`, each input's sha256 and length;
+- `runs`, the runs the reading covers, where the verb names them.
+
+**`records` is present only where every input was read to its end before the first
+line.** The inputs drained from a stream pass through a counting reader that hashes what
+its reader consumes and knows whether the reader reached the end; inputs read whole are
+hashed whole. `field` answers as it drains, and `signals` over a diagnostic record stops
+at the bracket's close, so neither can name an input it has not seen whole, and neither
+does.
 
 **How this crate reaches the sink follows the operator's declaration and not this
 document.** The charter's section 3 assumes no discriminant, so this crate takes a
@@ -1197,6 +1348,72 @@ declared dependencies of every member.
   carrying only the load event's stack, watched to fail when either is inferred from a
   driver version or a library this crate did not see, and a sampling crosses spliced,
   watched to fail when a re-encoding changes what the record spelled.
+- The record's conditions stand in place of the deposit: a recorded `device` or
+  recorded library digests stand the deposit's device model or engine libraries down,
+  each alone, both crossing spliced, watched to fail when the deposit's member is kept
+  beside the record's, when one rule suppresses the other's member, and when a splice
+  is re-encoded (`tests/driver.rs`).
+- The generation's text crosses as spelled: `emission` and `invalid_utf8` per entry,
+  watched to fail when re-encoded, when a `null` crosses, and when a generation with
+  no output borrows the previous entry's text (`tests/stream.rs`).
+- Two serving runs compare inputs first and entropies as spelled
+  (`tests/runs.rs`, on WeaverAgent's real two-load record copied byte for byte and
+  held by its sha256):
+  - an equal pair is identical, watched to fail when every pair refuses;
+  - a different composer, weights hash, declared sampling member or rendered prompt
+    refuses naming it, each watched to fail when its check is dropped;
+  - a changed entropy is a divergence naming its turn and position, watched to fail
+    when entropies compare as parsed floats, a second spelling of one value then
+    answering identical;
+  - a later generation's divergence, a token drawn differently and a longer vector
+    are each named where they fall, watched to fail when only the first generation
+    is compared, when the token check is dropped, and when the walk stops at the
+    shorter vector;
+  - unequal generation counts, a one-sided entropy absence and runs with no entropy
+    refuse, watched to fail when the walk truncates, when the absence is skipped and
+    when zero entropies verdict;
+  - what no output can move is read for every generation first, and the rendered
+    prompt at its own generation, watched to fail when the declared sampling, the
+    one-sided check or the no-entropy check leaves the first pass, and when the
+    rendered prompt joins it;
+  - every drawn token is compared, watched to fail when tokens are compared only
+    beside entropies; a divergence before a count difference is named, watched to
+    fail when the count refuses before the walk.
+- The index lists what the record holds (`tests/inventory.rs`):
+  - both runs of the real two-load record are whole, each with its own lines' digest,
+    watched to fail when every line is hashed into each digest, when the `lineage`
+    splice is dropped, and when turns are counted per line;
+  - only a whole run has a digest, watched to fail when the first-line, the `unload` or
+    the after-`unload` check is dropped, and when every run gets one;
+  - generations count as `signals` entries, a `null` is absent and splices keep the
+    record's spelling, each watched to fail under its own change;
+  - runs list in landing order and an empty record refuses, watched to fail when the
+    entries are sorted and when an empty record lists as success.
+- One run's transcript reads in landing order and joins the series
+  (`tests/transcript.rs`):
+  - the real record's runs read as turn, messages, generation, message and close, with
+    content as spelled and the generation's index and text those of its `signals`
+    entry, watched to fail when the other run's lines are written, when the lines are
+    sorted, when the content is re-encoded, and when the emission is dropped;
+  - generations stand where they landed and index as `signals` counts, watched to fail
+    when every measurement is indexed, when an unmeasured output moves later, when a
+    `null` crosses, when an output is carried into another turn's measurement, and when
+    messages other than the three conversation roles are dropped;
+  - the run is never guessed, watched to fail when the first run is taken and when an
+    unknown run lists as an empty success.
+- Every reading's first line leads with its header (`tests/header.rs`):
+  - for `signals`, `runs`, `compare-runs`, `read` and `compare`, the header comes first,
+    the verb's own members ride the same line, and no later line carries one, watched to
+    fail when it is written as a line of its own, after the verb's members, or on every
+    line;
+  - the digests are the inputs' own, watched to fail when the counting reader hashes
+    nothing on consume, or hashes on `fill_buf` as well;
+  - only an input read to its end is named, watched to fail when every input is named,
+    which the diagnostic `signals` case refutes, and when `field` names a run it was
+    not asked for.
+- A closed reader ends the verb quietly: status 141 and an empty standard error,
+  watched to fail when the summary is written with `println!` again, which panics
+  with status 101 (`tests/stream.rs`).
 - The summary carries the seated prefix's length only from a whole-from-the-start drain:
 a run whose first generation the drain saw crosses with the length derived from that
 generation, watched to fail when it is derived from a later generation or sent from a
