@@ -40,7 +40,7 @@ that resolves; `fmt` takes no flag.
 
 ```sh
 cargo build --locked
-cargo test --locked                       # 88 tests across 9 binaries
+cargo test --locked                       # 94 tests across 10 binaries
 cargo test --locked --test manifest       # the three leaf pins
 cargo test --locked <name_fragment>       # one test by substring
 cargo clippy --all-targets --locked -- -D warnings
@@ -59,6 +59,8 @@ answers `certified`; `derive tests/fixtures/serving-source.ndjson --as s --devic
 refused by `read` (not a diagnostic-trace) and, when it holds several runs, by `derive`
 (`MemberDisagrees` naming the two runs). Read a refusal before treating it as a defect:
 each names its ground.
+`compare-runs tests/fixtures/two-loads.ndjson` answers `identical`: it is WeaverAgent's
+real two-load record, copied byte for byte and held by its sha256 in `tests/runs.rs`.
 
 Cargo writes diagnostics to stderr, so pipe with `2>&1`; a crate that fails to compile
 emits no `test result` line at all. Check the exit status where the answer matters.
