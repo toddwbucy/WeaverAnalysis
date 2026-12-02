@@ -50,9 +50,10 @@ finished record from a truncated one could hold this shape and not use it.
     src/signals.rs    the per-position series, read on the drain, section 5
     src/deposit.rs    the explicitly named device and code identity, section 5
     src/runs.rs       two serving runs compared, read on the drain, section 5
+    src/inventory.rs  the runs a record holds, listed on the drain, section 5
 
-Fifteen rows for the fifteen files the tree holds: `src/lib.rs` and the thirteen
-modules it declares beside itself, fourteen library files in all, and `src/main.rs`
+Sixteen rows for the sixteen files the tree holds: `src/lib.rs` and the fourteen
+modules it declares beside itself, fifteen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1186,6 +1187,27 @@ inputs the record does carry, and the rendered prompt is the one that carries th
 system prompt into the model. It pairs no warm load with a cold one. The record does
 not mark either, and today every load is cold.
 
+**The runs a record holds are listed, as of 2026-12-02, in `src/inventory.rs` under the
+verb `runs`.** It is the index every per-run reading selects from, and a front end's run
+picker. One JSON line per run, in the order each run first landed:
+- the envelope's `run` and `session`;
+- the `load`'s `composer`, `declaration` digest and `lineage`, each spliced as the record
+  spelled it and absent where the record lacks it or wrote `null`;
+- `loaded` and `unloaded`;
+- `whole`, and the run's `digest` when whole;
+- the count of distinct `turns`;
+- the count of `generations`, each `model.measurement` whose drawn tokens read, which is
+  each entry `signals` writes for the run.
+
+**Whole means the drain holds the run from its `load` to its `unload`**: its first line
+is its `load`, its `unload` landed, and no line of it came after. The digest is sha256
+over the run's own lines as drained, each with its newline, the rule the `signals`
+summary's digest follows, so the two agree on one record. A run that is not whole has
+no digest, for the reason the summary's is absent: it cannot vouch for bytes it did not
+see whole. **It refuses nothing a record can hold.** A record of several runs, a partial
+run and a run written before a member existed are each listed as they are. Only a
+record holding no run refuses.
+
 **How this crate reaches the sink follows the operator's declaration and not this
 document.** The charter's section 3 assumes no discriminant, so this crate takes a
 byte stream from its invocation and reads records off it, and whether that stream
@@ -1286,6 +1308,16 @@ declared dependencies of every member.
   - unequal generation counts, a one-sided entropy absence and runs with no entropy
     refuse, watched to fail when the walk truncates, when the absence is skipped and
     when zero entropies verdict.
+- The index lists what the record holds (`tests/inventory.rs`):
+  - both runs of the real two-load record are whole, each with its own lines' digest,
+    watched to fail when every line is hashed into each digest, when the `lineage`
+    splice is dropped, and when turns are counted per line;
+  - only a whole run has a digest, watched to fail when the first-line, the `unload` or
+    the after-`unload` check is dropped, and when every run gets one;
+  - generations count as `signals` entries, a `null` is absent and splices keep the
+    record's spelling, each watched to fail under its own change;
+  - runs list in landing order and an empty record refuses, watched to fail when the
+    entries are sorted and when an empty record lists as success.
 - A closed reader ends the verb quietly: status 141 and an empty standard error,
   watched to fail when the summary is written with `println!` again, which panics
   with status 101 (`tests/stream.rs`).
