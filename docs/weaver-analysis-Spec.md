@@ -52,9 +52,10 @@ finished record from a truncated one could hold this shape and not use it.
     src/runs.rs       two serving runs compared, read on the drain, section 5
     src/inventory.rs  the runs a record holds, listed on the drain, section 5
     src/header.rs     the header every reading's first line carries, section 5
+    src/transcript.rs one run's turns, messages and generations in order, section 5
 
-Seventeen rows for the seventeen files the tree holds: `src/lib.rs` and the fifteen
-modules it declares beside itself, sixteen library files in all, and `src/main.rs`
+Eighteen rows for the eighteen files the tree holds: `src/lib.rs` and the sixteen
+modules it declares beside itself, seventeen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1209,6 +1210,30 @@ see whole. **It refuses nothing a record can hold.** A record of several runs, a
 run and a run written before a member existed are each listed as they are. Only a
 record holding no run refuses.
 
+**One run's transcript is read, as of 2026-12-02, in `src/transcript.rs` under the verb
+`transcript`.** It is the text a front end shows above the series: the run's turn
+boundaries, messages and generations, one JSON line each, in the order the record landed
+them, each with its envelope's `sequence`.
+- A message line (any `message.` kind) carries `role` and `content`.
+- A `turn.closed` line carries `close`.
+- A generation line carries its `model.output`'s `emission`, `invalid_utf8` and `finish`.
+
+All of these are spliced as the record spelled them. **The record carries no token's
+surface form, and none is derived.**
+
+**A generation line stands where its `model.output` landed**, and the measurement in the
+same turn that closes it fills in `measured`, its own sequence, and, where its drawn
+tokens read, `output_count` and `generation`. **`generation` is the index of the entry
+`signals` writes for the run, counted as `signals` counts**: a measurement whose tokens
+read is an entry and one whose tokens do not is not. So the transcript and the series
+join on the run and that index, with no alignment of tokens to characters. An output no
+measurement closed shows its text with no index. A measurement with no output before it
+in its turn stands where it landed.
+
+**The run is named or is the record's only one.** `--run` names it. Without it, a record
+holding a second run refuses, naming both, and `runs` lists them. A `--run` the record
+does not hold refuses, naming it.
+
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
 `runs`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
@@ -1339,6 +1364,18 @@ declared dependencies of every member.
     record's spelling, each watched to fail under its own change;
   - runs list in landing order and an empty record refuses, watched to fail when the
     entries are sorted and when an empty record lists as success.
+- One run's transcript reads in landing order and joins the series
+  (`tests/transcript.rs`):
+  - the real record's runs read as turn, messages, generation, message and close, with
+    content as spelled and the generation's index and text those of its `signals`
+    entry, watched to fail when the other run's lines are written, when the lines are
+    sorted, when the content is re-encoded, and when the emission is dropped;
+  - generations stand where they landed and index as `signals` counts, watched to fail
+    when every measurement is indexed, when an unmeasured output moves later, when a
+    `null` crosses, when an output is carried into another turn's measurement, and when
+    messages other than the three conversation roles are dropped;
+  - the run is never guessed, watched to fail when the first run is taken and when an
+    unknown run lists as an empty success.
 - Every reading's first line leads with its header (`tests/header.rs`):
   - for `signals`, `runs`, `compare-runs`, `read` and `compare`, the header comes first,
     the verb's own members ride the same line, and no later line carries one, watched to
