@@ -76,6 +76,7 @@ fn main() -> std::process::ExitCode {
         Some(("signals", rest)) => signals_arguments(rest),
         Some(("lens", rest)) => run_lens(rest),
         Some(("field", rest)) => run_field(rest),
+        Some(("compare-runs", rest)) => run_compare_runs(rest),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> --sink <path> \
              [--sink-kind file|pipe] [--readout] [--field-depth <n>] [--surprisal] \
@@ -85,7 +86,8 @@ fn main() -> std::process::ExitCode {
              | lens <capture> --lens <path> --weights <path> [--layers 2,6,..] \
              [--positions p,.. (a file defaults to a spread of eight)] [--topk 5] \
              [--min-top5 0.9] [--rms-epsilon 1e-6] \
-             | field <record> --position <turn>:<position> [--run <run>]",
+             | field <record> --position <turn>:<position> [--run <run>] \
+             | compare-runs <record> [<record>] [--runs <left>,<right>]",
         ),
     }
 }
@@ -429,6 +431,164 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
             std::process::ExitCode::FAILURE
         }
         weaver_analysis::Comparison::Incomparable { detail } => {
+            eprintln!("{}", serde_json::json!({"incomparable": detail}));
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Two serving runs compared, per `weaver-analysis-Spec` section 5 as of
+/// 2026-12-02: two loads in one record, or one run from each of two
+/// records, chosen by `--runs <left>,<right>` where a record holds other
+/// runs. Identical answers on the standard output with status 0, a
+/// divergence on the standard output with status 1, and a refusal on the
+/// standard error with status 1, as `compare` answers.
+fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let mut records: Vec<&str> = Vec::new();
+    let mut named: Option<(String, String)> = None;
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        if argument == "--runs" {
+            let Some(pair) = arguments.next() else {
+                return refuse("--runs requires <left>,<right>".into());
+            };
+            let Some((left, right)) = pair.split_once(',') else {
+                return refuse(format!("--runs names two runs as <left>,<right>: {pair}"));
+            };
+            if named.is_some() {
+                return refuse("--runs was named twice".into());
+            }
+            named = Some((left.to_string(), right.to_string()));
+        } else {
+            records.push(argument);
+        }
+    }
+    let collect = |path: &str| -> Result<weaver_analysis::runs::Collector, String> {
+        let source = weaver_analysis::stream::open(path)
+            .map_err(|error| format!("the record {path} does not open: {error}"))?;
+        let mut collector = weaver_analysis::runs::Collector::default();
+        match weaver_analysis::drain(source, &mut collector) {
+            weaver_analysis::Drained::Refused(why) => Err(why),
+            _ => Ok(collector),
+        }
+    };
+    let names = |c: &weaver_analysis::runs::Collector| {
+        c.runs
+            .iter()
+            .map(|h| h.run.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let take = |c: weaver_analysis::runs::Collector, run: &str, path: &str| {
+        c.runs
+            .into_iter()
+            .find(|h| h.run == run)
+            .ok_or_else(|| format!("the record {path} holds no run {run}"))
+    };
+    let pair = match (records.as_slice(), named) {
+        ([one], named) => {
+            let collector = match collect(one) {
+                Ok(collector) => collector,
+                Err(why) => return refuse(why),
+            };
+            match named {
+                Some((left, right)) if left == right => {
+                    return refuse(format!("--runs names {left} twice"));
+                }
+                Some((left, right)) => {
+                    let mut runs = collector.runs;
+                    let mut pick = |run: &str| {
+                        runs.iter()
+                            .position(|h| h.run == run)
+                            .map(|at| runs.remove(at))
+                            .ok_or_else(|| format!("the record {one} holds no run {run}"))
+                    };
+                    match (pick(&left), pick(&right)) {
+                        (Ok(l), Ok(r)) => (l, r),
+                        (Err(why), _) | (_, Err(why)) => return refuse(why),
+                    }
+                }
+                None if collector.runs.len() == 2 => {
+                    let mut runs = collector.runs.into_iter();
+                    (runs.next().unwrap(), runs.next().unwrap())
+                }
+                None => {
+                    return refuse(format!(
+                        "the record {one} holds {} runs ({}), and compare-runs reads two: name them with --runs <left>,<right>",
+                        collector.runs.len(),
+                        names(&collector)
+                    ));
+                }
+            }
+        }
+        ([left_path, right_path], named) => {
+            let (left, right) = match (collect(left_path), collect(right_path)) {
+                (Ok(l), Ok(r)) => (l, r),
+                (Err(why), _) | (_, Err(why)) => return refuse(why),
+            };
+            match named {
+                Some((l, r)) => match (take(left, &l, left_path), take(right, &r, right_path)) {
+                    (Ok(l), Ok(r)) => (l, r),
+                    (Err(why), _) | (_, Err(why)) => return refuse(why),
+                },
+                None => {
+                    for (collector, path) in [(&left, left_path), (&right, right_path)] {
+                        if collector.runs.len() != 1 {
+                            return refuse(format!(
+                                "the record {path} holds {} runs ({}): name one from each record with --runs <left>,<right>",
+                                collector.runs.len(),
+                                names(collector)
+                            ));
+                        }
+                    }
+                    (
+                        left.runs.into_iter().next().unwrap(),
+                        right.runs.into_iter().next().unwrap(),
+                    )
+                }
+            }
+        }
+        _ => return refuse("compare-runs takes one record or two".into()),
+    };
+    let (left, right) = pair;
+    match weaver_analysis::compare_runs(&left, &right) {
+        weaver_analysis::RunComparison::Identical {
+            generations,
+            entropies,
+        } => {
+            outln!(
+                "{}",
+                serde_json::json!({
+                    "verdict": "identical", "left_run": left.run, "right_run": right.run,
+                    "generations": generations, "entropies": entropies,
+                })
+            );
+            std::process::ExitCode::SUCCESS
+        }
+        weaver_analysis::RunComparison::Diverged(d) => {
+            let mut verdict = serde_json::json!({
+                "verdict": "diverged", "left_run": left.run, "right_run": right.run,
+                "generation": d.generation, "member": d.member,
+                "left": d.left, "right": d.right,
+            });
+            let object = verdict.as_object_mut().expect("an object");
+            if let Some(turn) = d.turn {
+                object.insert("turn".into(), turn.into());
+            }
+            if let Some(turn) = d.right_turn {
+                object.insert("right_turn".into(), turn.into());
+            }
+            if let Some(ordinal) = d.ordinal {
+                object.insert("ordinal".into(), ordinal.into());
+            }
+            outln!("{verdict}");
+            std::process::ExitCode::FAILURE
+        }
+        weaver_analysis::RunComparison::Incomparable { detail } => {
             eprintln!("{}", serde_json::json!({"incomparable": detail}));
             std::process::ExitCode::FAILURE
         }
