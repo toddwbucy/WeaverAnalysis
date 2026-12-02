@@ -33,6 +33,12 @@ finished record from a truncated one could hold this shape and not use it.
 
 ## 1. The crate
 
+**The back end for every serving run, as of 2026-12-02**, per `weaver-analysis-PRD`
+section 1 and the operator's ruling of that date. Its readers of a serving record take a
+trace copy and write their readings as JSON lines for a Weaver Web front end to draw. The
+claims below hold for that half unchanged: no internal dependency, no runtime or socket
+crate, and no listener. The diagnostic half stands beside it as chartered.
+
 **Layout.** One module per obligation, re-exported at the root.
 
     src/main.rs       the invocation's composition root, and nothing else

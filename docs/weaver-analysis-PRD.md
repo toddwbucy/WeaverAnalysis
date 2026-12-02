@@ -17,6 +17,22 @@ same thing.
 
 ## 1. What this crate is
 
+**`weaver-analysis` is the back end for every serving run, as of 2026-12-02**, on the
+operator's ruling of that date: "Weaver analysis, it's just going to be the back end
+work for a Weaver web front end. So we have a lot of functionality there that needs to
+work on the back end before we can even create a front end for it." It reads a serving
+run's trace, on the copy Weaver Web receives (the operator's words of 2026-11-26: "Weaver
+Analysis never opens that file. It works on its own copy, received through Weaver Web"),
+and computes the readings of that run a Weaver Web front end shows. It computes, and the
+front end draws. It does so outside the agent boundary, with no weights, no device and
+no listener, as the rest of this charter holds. How Weaver Web invokes it is not settled
+here.
+
+**The diagnostic consumer is its other half**, chartered first and kept as it stands. It
+is dormant under Python loops, per `weaver-analysis-Spec` section 1: a diagnostic binding
+admits no loop file since the operator's ruling of 2026-11-29. The rest of this section
+and section 3 describe that half.
+
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
 and the agent holds neither: it reads a finished record the operator holds, preloads it
@@ -83,6 +99,13 @@ tag: socket
 ```
 
 ## 2. What it is not
+
+**Not the front end, and not a server.** As the back end of section 1 it computes a
+run's readings and writes them out. It draws nothing, holds no session and binds no
+port, per `weaver-analysis-Spec` section 1. A front end that needs a reading asks for it
+through Weaver Web, which holds the copy. **Not the owner of the trace**: the trace stays
+the agent's, append only on the appliance, owned by the admin service (the operator's
+ruling of 2026-11-26). This crate reads a copy and changes nothing it reads.
 
 **Not an organ.** An organ governs a domain and holds a duplex channel with
 the harness, both properties and neither alone. This crate has neither. It
