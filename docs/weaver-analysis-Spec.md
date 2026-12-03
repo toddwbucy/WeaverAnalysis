@@ -37,7 +37,8 @@ finished record from a truncated one could hold this shape and not use it.
 section 1 and the operator's ruling of that date. Its readers of a serving record take a
 trace copy and write their readings as JSON lines for a Weaver Web front end to draw. The
 claims below hold for that half unchanged: no internal dependency, no runtime or socket
-crate, and no listener. The diagnostic half stands beside it as chartered.
+crate, and no listener. The diagnostic half stands beside it as chartered and drives a
+diagnostic load, below.
 
 **Layout.** One module per obligation, re-exported at the root.
 
@@ -66,16 +67,30 @@ as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
 
-**The diagnostic half is dormant under Python loops, as of 2026-11-29.** A loop is a
-Python file since the operator's ruling of that date, and the harness refuses a loop
-file under a diagnostic binding. So no Python-loop run reaches the diagnostic
-declaration of `declare.rs`, the diagnostic projection of `project.rs`, the
-diagnostic-trace that `reading.rs` gates, or the captures that `capture.rs` and
-`lens.rs` read. They stay, with their claims, for the binding that still exists.
-**Ordinary preload is not dormant by that ruling**: WeaverAgent's copy of
-`weaver-analysis-state-contract` keeps the door for the operator's offline save-point
-builder as well, which this copy does not yet say (the copies' authority is unruled).
-The readers of a serving record, `signals.rs` and `field.rs`, are the live half.
+**The diagnostic half drives a diagnostic load.** Diagnostic mode is a mode of the same
+agent, chosen at load: the gate is shut, and the agent's only input is its previous
+trace, preloaded. The replay is what a diagnostic binding runs, re-executing a finished
+record by the record and needing no loop file, per WeaverAgent's
+`diagnostic-replay-loop` section 1. The harness refuses a loop file named under a
+diagnostic binding and nothing more, so a Python-loop serving run's trace can be
+replayed. The diagnostic declaration of `declare.rs`, the diagnostic projection of
+`project.rs`, the diagnostic-trace that `reading.rs` gates, and the captures that
+`capture.rs` reads all serve that load. **This crate drives the replay only, for now**,
+on the Loop page design the operator ratified on 2026-12-02; the cut at a turn into a
+new session of section 4 is a replay of a prefix and stays. WeaverAgent's copy of
+`weaver-analysis-state-contract` also keeps the door for the operator's offline
+save-point builder, which this copy does not yet say (the copies' authority is
+unruled).
+
+**Where it runs, ruled 2026-12-02 and reached in part.** On the same design, this crate
+runs as its own program on the Weaver Web host, started by Weaver Web, records in and
+readings out, and reaches the agent only through Weaver Web over admin-con. Every
+reading verb but two already accepts its record on standard input as `-`: `signals`,
+`runs`, `transcript`, `compare-runs`, `read` and `compare`. `field` does not yet, and
+`lens` does not, its reading running on the appliance by the same design (section 7).
+`preload` does not yet either: it dials the state member's door itself (`src/main.rs`),
+and act B is the change that moves its stream to standard output for Weaver Web to
+carry. Until act B lands, the claims below that name the dial describe what is built.
 
 **Edition and toolchain.** Edition 2024 on the pinned nightly, no nightly feature
 used.
@@ -137,7 +152,10 @@ floor's and `weaver-diagnostic-Spec` section 1's do.** Theirs hold because a soc
 crate would be a capability those crates must not have, and this crate has it and uses
 it, dialing the state port of section 3. What is left here is a dependency election over
 which client does the dialing, and an election between two ways of doing the same
-permitted thing reads the same under every invariant.
+permitted thing reads the same under every invariant. **The dial is what is built.**
+Under the program model stated above, ruled 2026-12-02, the crate dials
+nothing and Weaver Web carries the preload; act B makes that change, and this claim
+then reads as a crate that opens no socket at all.
 
 ```graph
 node: analysis-no-runtime-no-socket-crate
@@ -257,10 +275,6 @@ to: analysis-derives-no-absent-member
 ```
 
 ## 3. The election and the projection
-
-**The diagnostic election and the derived declaration are dormant under Python loops, as
-of 2026-11-29**, per section 1: both serve a diagnostic run, and a diagnostic binding
-admits no loop file. Ordinary reconstruction under the recorded election is not.
 
 **Ordinary preload reconstructs under the recorded election.** It reads each
 included run's governing `load.tee` under the representation defined by
@@ -511,10 +525,6 @@ is a capture exactly where its bracket closed certified.
 
 ## 4. The preload
 
-**Diagnostic preload is dormant under Python loops, as of 2026-11-29**, per section 1: it
-feeds a diagnostic binding, and a diagnostic binding admits no loop file. Ordinary
-preload is not dormant by that ruling.
-
 **Three things in one order, and the seam is owed nothing back.** The election
 opens the channel, a distillate per elected event follows in sequence order, and
 the seal ends it, per the contract's section 2. This crate asks nothing on this
@@ -654,6 +664,15 @@ edge: asserts
 from: weaver-analysis
 to: analysis-dials-as-invoked
 ```
+
+**That dial is the built path, and the ruled one is relayed.** Under the program model
+of section 1, ruled 2026-12-02, this crate writes the preload to the channel Weaver Web
+gives it, and Weaver Web carries it over admin-con to the admin service, which reaches
+the state member's door. WeaverAgent owns the door and that relay. **The crossing that
+would carry a preload or a diagnostic reload in does not exist yet**: WeaverAgent's
+admin-operator contract binds its command lines, the sink, the trace door and the
+service's socket, and no preload. The Loop page design proposes it as WeaverAgent's
+later act. Act B moves this crate's side; the claim above holds until it lands.
 
 **One preload per standing of this driver.** The owing is the contract's and this
 crate meets it by structure: a run of this crate opens one channel, sends one
@@ -1297,7 +1316,10 @@ byte stream from its invocation and reads records off it, and whether that strea
 is a finished file, a drained pipe, or a held connection is the operator's
 arrangement. **What this document refuses to do is elect per shape**, which would
 put back the assumption the charter withdrew and make a consumer's reading depend
-on how an operator declared a sink.
+on how an operator declared a sink. Under the program model of section 1, the stream is
+the one Weaver Web hands this crate on standard input, a serving copy or the
+diagnostic-trace relayed from the trace door. The readers that already accept it there
+are named in section 1; `field` does not yet.
 
 ## 6. What is enforced, and by which instrument
 
@@ -1533,10 +1555,11 @@ section 4.
 
 ## 7. Open elections
 
-- **The diagnostic half under Python loops, opened 2026-11-29.** Section 1 names it
-  dormant: a diagnostic binding admits no loop file, so no Python-loop run reaches it.
-  Whether a Python-loop run gets a diagnostic replay, and in what form, is not settled
-  here.
+- **Where the lens reading runs, opened 2026-12-02.** On the Loop page design the
+  operator ratified that day, the lens reading runs on the appliance, so the model's
+  head and final-norm tensors, which section 5's reading needs, never come to the
+  Weaver Web host. `src/lens.rs` stays as built and reads them from a path it is
+  given. Where and how its reading runs on the appliance is open.
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.

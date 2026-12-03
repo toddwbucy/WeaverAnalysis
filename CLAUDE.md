@@ -4,20 +4,28 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repository is
 
-**WeaverAnalysis is the diagnostic consumer of the WeaverTools suite**, one crate at the
-repository root, outside the agent's boundary. It reads the record the agent's admin
-custodies, derives and preloads a replay through the state member's second door, reads
-the diagnostic-trace that comes back, and emits finished records toward WeaverWeb.
+**WeaverAnalysis is the back end of the WeaverTools suite for a Weaver Web front end**
+(the operator's ruling of 2026-12-02), one crate at the repository root, outside the
+agent's boundary. It reads serving runs and drives diagnostic mode. It is ruled to run
+as its own program on the Weaver Web host, started by Weaver Web, records in and
+readings out, reaching the agent only through Weaver Web over admin-con. Its diagnostic
+half derives and preloads a replay through the state member's second door and reads the
+diagnostic-trace that comes back; both halves write their readings toward WeaverWeb.
 The binary's usage line names the verbs (`README.md` is empty until release, on the
 operator's ruling of 2026-11-27); `docs/weaver-analysis-PRD.md` is the charter and
 `docs/weaver-analysis-Spec.md` the Spec, and section 6 of the Spec is the table of what
 is enforced and by which instrument.
 
-**The diagnostic half is dormant under Python loops.** Since the operator's ruling of
-2026-11-29 a loop is a Python file, and the agent refuses a loop file under a
-diagnostic binding, so `derive`, `preload --diagnostic`, `read`, `compare` and `lens`
-have no input a Python-loop run can produce. They are kept, not removed (Spec section
-1). The readers of a serving record (`signals`, `field`) are the live half.
+**The diagnostic half drives a diagnostic load.** The replay is what a diagnostic
+binding runs: it re-executes a finished record by the record and needs no loop file, so
+a Python-loop serving run's trace can be replayed (`derive`, `preload --diagnostic`,
+then `read`, `compare` on its captures). It drives the replay only, for now. By the
+ruling, the `lens` reading runs on the appliance, so model weights never come to the
+Weaver Web host; `lens.rs` stays as built, and where its reading runs is open (Spec
+section 7). **What is built is not yet all that is ruled**: `preload` still dials the
+door's Unix socket itself (`src/main.rs`) until act B moves its stream to standard
+output for Weaver Web to carry, and the admin crossing that would carry a preload in is
+missing and WeaverAgent's (Spec section 4).
 
 The tree was `crates/weaver-analysis` in the WeaverTools monorepo (now
 `toddwbucy/WeaverTools-old2`) until 2026-09-30, when the suite split into
@@ -93,9 +101,10 @@ crate, is there too.
 
 ## Inherited documents, and what is unsettled
 
-- The four documents under `docs/` are byte-identical copies of files that also stand
-  in WeaverAgent under `docs/crates/weaver-analysis/` and `docs/crates/contracts/`.
-  Which copy is authoritative is unruled. Say so in any act that edits one.
+- The four documents under `docs/` began as byte-identical copies of files that also
+  stand in WeaverAgent under `docs/crates/weaver-analysis/` and `docs/crates/contracts/`.
+  They have diverged since (#9): acts here edit this repository's copies only. Which
+  copy is authoritative is unruled. Say so in any act that edits one.
 - The Spec's `conforms:` headers and assertion records are kept and not maintained until
   release, per the suite's ruling of 2026-09-27. Files written to the Spec open with
   `//! conforms: analysis-<assertion>` lines naming the claims they are held to.
