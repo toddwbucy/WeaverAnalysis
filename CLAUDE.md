@@ -22,10 +22,10 @@ a Python-loop serving run's trace can be replayed (`derive`, `preload --diagnost
 then `read`, `compare` on its captures). It drives the replay only, for now. By the
 ruling, the `lens` reading runs on the appliance, so model weights never come to the
 Weaver Web host; `lens.rs` stays as built, and where its reading runs is open (Spec
-section 7). **What is built is not yet all that is ruled**: `preload` still dials the
-door's Unix socket itself (`src/main.rs`) until act B moves its stream to standard
-output for Weaver Web to carry, and the admin crossing that would carry a preload in is
-missing and WeaverAgent's (Spec section 4).
+section 7). **The crate dials nothing**: `preload <trace> -` writes its stream to
+standard output for Weaver Web to carry, its report goes to standard error, and
+`tests/manifest.rs` refuses any socket type named in `src/`. The admin crossing that
+would carry a preload on to the door is missing and WeaverAgent's (Spec section 4).
 
 The tree was `crates/weaver-analysis` in the WeaverTools monorepo (now
 `toddwbucy/WeaverTools-old2`) until 2026-09-30, when the suite split into
@@ -56,7 +56,7 @@ that resolves; `fmt` takes no flag.
 
 ```sh
 cargo build --locked
-cargo test --locked                       # 107 tests across 13 binaries
+cargo test --locked                       # 110 tests across 13 binaries
 cargo test --locked --test manifest       # the three leaf pins
 cargo test --locked <name_fragment>       # one test by substring
 cargo clippy --all-targets --locked -- -D warnings

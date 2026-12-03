@@ -23,8 +23,8 @@
   speaks at no time on this seam. What it holds here is answered on the other
   door, to the harness, exactly as if a tee had landed it.
 
-No third party reaches this seam as built; the ruled relay is stated below. The agent
-holds no end of it: the harness never dials
+No third party reaches this seam's content; the relay that carries it is stated below.
+The agent holds no end of it: the harness never dials
 this door, the model has no path to it, and the door refuses the agent's own credential
 at the accept. The one ruled crossing into the agent that is not the two external
 contracts of 2026-08-01, per `weaver-agent-PRD` section 0 as amended 2026-08-24, and it
@@ -35,26 +35,25 @@ section 1.
 door since the first lost its name to the operator's ruling of 2026-08-26, stood under a
 diagnostic binding or a serving load that elects a restore, per section 1, and
 authenticated by credential per the first invariant's rule for a channel with a name.
-Its name stands in the member's own territory on the operator's side, per
-the same ruling: the driver is an operator principal and traverses, the worker's
-identity holds nothing there, and the squat an agent-writable directory invited is
-unrepresentable rather than defended. The door's absence under a serving load that
-elects no restore is the charter's cheap refusal made structural: a driver pointed at
-such an agent finds nothing to dial, and a serving load that elects a restore is
-distinct from one by that election alone, admin having named the door on the vector for
-it.
+Its name stands in the member's own territory on the operator's side, per the same
+ruling: the party at the door is the operator's side and traverses, the admin service
+under the relay stated below, the worker's identity holds nothing there, and the squat
+an agent-writable directory invited is unrepresentable rather than defended. The door's
+absence under a serving load that elects no restore is the charter's cheap refusal made
+structural: a preload carried to such an agent finds no door, and a serving load that
+elects a restore is distinct from one by that election alone, admin having named the
+door on the vector for it.
 
-**The wire is dialed directly as built, and relayed as ruled.** As built, the driver
-dials this socket itself, on the box. On the Loop page design the operator ratified on
-2026-12-02, the driver runs as its own program on the Weaver Web host and never touches
-the appliance: it writes the preload to the channel Weaver Web gives it, and Weaver Web
-carries it over admin-con to the admin service, which reaches this door. **WeaverAgent
-owns the door and the relay.** The crossing that would carry a preload in does not exist
-yet: WeaverAgent's admin-operator contract binds its command lines, the sink, the trace
-door and the service's socket, and no preload. The design proposes it as WeaverAgent's
-later act, and this contract changes with that act and with the driver's move, which is
-`weaver-analysis`'s act B. Until both land, what this section says of the dial
-describes what stands.
+**The wire is relayed, as of 2026-12-03.** On the Loop page design the operator ratified
+on 2026-12-02, the driver runs as its own program on the Weaver Web host and never
+touches the appliance: it writes the preload to its standard output, and Weaver Web
+carries it over admin-con to the admin service, which reaches this door. The driver
+dials nothing. **WeaverAgent owns the door and the relay.** The crossing that would
+carry a preload in does not exist yet: WeaverAgent's admin-operator contract binds its
+command lines, the sink, the trace door and the service's socket, and no preload. The
+design proposes it as WeaverAgent's later act, and this contract changes with that act.
+Until it lands, the door this section names stands as described and no preload reaches
+it from the driver's side.
 
 ```graph
 node: weaver-analysis-state-contract
@@ -219,11 +218,11 @@ direction still has exactly the two ends it had.
   drawn from trace Spec section 11. Other unelected kinds do not cross, and the
   declared session is the explicit destination or the source name retained by
   ordinary reconstruction. The receiving load names that same session.
-- **Its own credential.** As built, the driver dials as an operator principal
-  and never as the agent, and a driver that cannot present that credential has
-  no business this contract recognizes. Under the relay stated under Parties,
-  the credential at the door is the one the admin service presents, which is
-  WeaverAgent's to state with the crossing.
+- **No credential of its own at the door.** The driver writes to its standard
+  output and dials nothing, so it presents no credential and mints none. Under
+  the relay stated under Parties, the credential at the door is the one the
+  admin service presents, which is WeaverAgent's to state with the crossing.
+  The door still refuses the agent's own credential, per section 4.
 
 ## 4. What state owes
 
