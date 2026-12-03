@@ -387,3 +387,67 @@ fn the_verb_answers_one_line_and_refuses_typed() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// **The field reads its record from standard input as `-`**, as the other
+/// serving readers do, per `weaver-analysis-Spec` section 1 as of 2026-12-03:
+/// Weaver Web hands the copy on standard input. The answer is the one the
+/// same record gives from a file, byte for byte.
+///
+/// Perturbation: refuse `-` as an unknown argument again, as `field` did
+/// before this act, and the piped case fails. Watched.
+#[test]
+fn the_field_reads_its_record_from_standard_input() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = std::env::temp_dir().join(format!(
+        "weaver-analysis-field-stdin-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    struct Guard(std::path::PathBuf);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _guard = Guard(dir.clone());
+    let path = dir.join("record.ndjson");
+    std::fs::write(&path, record()).expect("the record writes");
+    let binary = env!("CARGO_BIN_EXE_weaver-analysis");
+    let from_file = Command::new(binary)
+        .args([
+            "field",
+            path.to_str().unwrap(),
+            "--position",
+            "t-2:31",
+            "--run",
+            "r-1",
+        ])
+        .output()
+        .expect("runs");
+    assert!(
+        from_file.status.success(),
+        "{}",
+        String::from_utf8_lossy(&from_file.stderr)
+    );
+    let mut child = Command::new(binary)
+        .args(["field", "-", "--position", "t-2:31", "--run", "r-1"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawns");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(record().as_bytes())
+        .unwrap();
+    let piped = child.wait_with_output().expect("runs");
+    assert!(
+        piped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&piped.stderr)
+    );
+    assert_eq!(piped.stdout, from_file.stdout);
+}

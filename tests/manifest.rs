@@ -6,8 +6,9 @@
 //! `weaver-*` dependency at all - this crate stands outside the agent and
 //! linking any interior crate would make an outside consumer a compile-time
 //! dependent of the interior - and no async runtime and no socket crate in
-//! the resolved tree, the standard library's own client being the whole of
-//! what one dialed Unix socket needs. And the other direction: no crate in
+//! the resolved tree, and no socket type named in the crate's own source:
+//! the crate dials nothing, its preload writing to standard output since
+//! 2026-12-03. And the other direction: no crate in
 //! the workspace depends on this one, the operator's condition of 2026-09-26
 //! for it staying in the repository.
 
@@ -47,6 +48,43 @@ fn no_weaver_dependency_at_all() {
             .any(|n| n.starts_with("weaver-") && n != "weaver-analysis"),
         "the boundary is the manifest: {names:?}"
     );
+}
+
+/// **The crate's own source names no socket type**, per `weaver-analysis-Spec`
+/// section 1 as of 2026-12-03: the preload writes its stream to standard
+/// output for Weaver Web to carry, and nothing here dials or listens. The
+/// manifest pin above refuses a socket crate; this one refuses the standard
+/// library's own socket types, which no crate pin can reach.
+///
+/// Perturbation: put `std::os::unix::net::UnixStream::connect` back in
+/// `run_preload` and this fails naming the file. Watched.
+#[test]
+fn the_source_names_no_socket_type() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut read = 0;
+    for entry in std::fs::read_dir(&source).expect("src reads") {
+        let path = entry.expect("an entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a source file reads");
+        read += 1;
+        for forbidden in [
+            "UnixStream",
+            "UnixListener",
+            "UnixDatagram",
+            "TcpStream",
+            "TcpListener",
+            "UdpSocket",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "{} names {forbidden}",
+                path.display()
+            );
+        }
+    }
+    assert!(read > 0, "no source was read");
 }
 
 #[test]
