@@ -56,19 +56,35 @@ fn no_weaver_dependency_at_all() {
 /// manifest pin above refuses a socket crate; this one refuses the standard
 /// library's own socket types, which no crate pin can reach.
 ///
-/// Perturbation: put `std::os::unix::net::UnixStream::connect` back in
-/// `run_preload` and this fails naming the file. Watched.
+/// The walk reaches every subfolder of `src`, so a module filed deeper is
+/// read as one beside `lib.rs` is.
+///
+/// Perturbations: put `std::os::unix::net::UnixStream::connect` back in
+/// `run_preload` and this fails naming the file; read only the top of `src`
+/// and a `UnixStream` named in a file under a subfolder passes. Watched under
+/// each.
 #[test]
 fn the_source_names_no_socket_type() {
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut read = 0;
-    for entry in std::fs::read_dir(&source).expect("src reads") {
-        let path = entry.expect("an entry").path();
-        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
+    // Every `.rs` file under `src`, however deep: a module in a later
+    // subfolder is as much this crate's source as one beside `lib.rs`.
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("a source folder reads") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                found.push(path);
+            }
         }
-        let text = std::fs::read_to_string(&path).expect("a source file reads");
-        read += 1;
+    }
+    let mut found = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut found,
+    );
+    assert!(!found.is_empty(), "no source was read");
+    for path in &found {
+        let text = std::fs::read_to_string(path).expect("a source file reads");
         for forbidden in [
             "UnixStream",
             "UnixListener",
@@ -84,7 +100,6 @@ fn the_source_names_no_socket_type() {
             );
         }
     }
-    assert!(read > 0, "no source was read");
 }
 
 #[test]
