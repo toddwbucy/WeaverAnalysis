@@ -85,10 +85,12 @@ unruled).
 **Where it runs, ruled 2026-12-02 and reached in part.** On the same design, this crate
 runs as its own program on the Weaver Web host, started by Weaver Web, records in and
 readings out, and reaches the agent only through Weaver Web over admin-con. Every
-reader already accepts its record on standard input. `preload` does not yet: it dials
-the state member's door itself (`src/main.rs`), and act B is the change that moves its
-stream to standard output for Weaver Web to carry. Until act B lands, the claims below
-that name the dial describe what is built.
+reading verb but two already accepts its record on standard input as `-`: `signals`,
+`runs`, `transcript`, `compare-runs`, `read` and `compare`. `field` does not yet, and
+`lens` does not, its reading running on the appliance by the same design (section 7).
+`preload` does not yet either: it dials the state member's door itself (`src/main.rs`),
+and act B is the change that moves its stream to standard output for Weaver Web to
+carry. Until act B lands, the claims below that name the dial describe what is built.
 
 **Edition and toolchain.** Edition 2024 on the pinned nightly, no nightly feature
 used.
@@ -1316,7 +1318,8 @@ arrangement. **What this document refuses to do is elect per shape**, which woul
 put back the assumption the charter withdrew and make a consumer's reading depend
 on how an operator declared a sink. Under the program model of section 1, the stream is
 the one Weaver Web hands this crate on standard input, a serving copy or the
-diagnostic-trace relayed from the trace door, and every reader already accepts it there.
+diagnostic-trace relayed from the trace door. The readers that already accept it there
+are named in section 1; `field` does not yet.
 
 ## 6. What is enforced, and by which instrument
 

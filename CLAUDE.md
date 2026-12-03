@@ -101,9 +101,10 @@ crate, is there too.
 
 ## Inherited documents, and what is unsettled
 
-- The four documents under `docs/` are byte-identical copies of files that also stand
-  in WeaverAgent under `docs/crates/weaver-analysis/` and `docs/crates/contracts/`.
-  Which copy is authoritative is unruled. Say so in any act that edits one.
+- The four documents under `docs/` began as byte-identical copies of files that also
+  stand in WeaverAgent under `docs/crates/weaver-analysis/` and `docs/crates/contracts/`.
+  They have diverged since (#9): acts here edit this repository's copies only. Which
+  copy is authoritative is unruled. Say so in any act that edits one.
 - The Spec's `conforms:` headers and assertion records are kept and not maintained until
   release, per the suite's ruling of 2026-09-27. Files written to the Spec open with
   `//! conforms: analysis-<assertion>` lines naming the claims they are held to.
