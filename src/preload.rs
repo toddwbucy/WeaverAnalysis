@@ -18,10 +18,9 @@
 //! here.
 //!
 //! **The sink is any writer and this module dials nothing.** [`open`]
-//! takes a `W: Write` and never names a socket, so the dial belongs to the
-//! composition root, which opens it under whatever identity the process
-//! was invoked with and mints none, the credential's rightness judged at
-//! the far end by the door.
+//! takes a `W: Write` and never names a socket. The composition root hands
+//! it the standard output, which Weaver Web carries toward the door, and
+//! mints no identity: the credential's rightness is judged at the far end.
 
 use std::io::Write;
 

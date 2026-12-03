@@ -6,8 +6,9 @@
 //! `weaver-*` dependency at all - this crate stands outside the agent and
 //! linking any interior crate would make an outside consumer a compile-time
 //! dependent of the interior - and no async runtime and no socket crate in
-//! the resolved tree, the standard library's own client being the whole of
-//! what one dialed Unix socket needs. And the other direction: no crate in
+//! the resolved tree, and no socket type named in the crate's own source:
+//! the crate dials nothing, its preload writing to standard output since
+//! 2026-12-03. And the other direction: no crate in
 //! the workspace depends on this one, the operator's condition of 2026-09-26
 //! for it staying in the repository.
 
@@ -47,6 +48,58 @@ fn no_weaver_dependency_at_all() {
             .any(|n| n.starts_with("weaver-") && n != "weaver-analysis"),
         "the boundary is the manifest: {names:?}"
     );
+}
+
+/// **The crate's own source names no socket type**, per `weaver-analysis-Spec`
+/// section 1 as of 2026-12-03: the preload writes its stream to standard
+/// output for Weaver Web to carry, and nothing here dials or listens. The
+/// manifest pin above refuses a socket crate; this one refuses the standard
+/// library's own socket types, which no crate pin can reach.
+///
+/// The walk reaches every subfolder of `src`, so a module filed deeper is
+/// read as one beside `lib.rs` is.
+///
+/// Perturbations: put `std::os::unix::net::UnixStream::connect` back in
+/// `run_preload` and this fails naming the file; read only the top of `src`
+/// and a `UnixStream` named in a file under a subfolder passes. Watched under
+/// each.
+#[test]
+fn the_source_names_no_socket_type() {
+    // Every `.rs` file under `src`, however deep: a module in a later
+    // subfolder is as much this crate's source as one beside `lib.rs`.
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("a source folder reads") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut found,
+    );
+    assert!(!found.is_empty(), "no source was read");
+    for path in &found {
+        let text = std::fs::read_to_string(path).expect("a source file reads");
+        for forbidden in [
+            "UnixStream",
+            "UnixListener",
+            "UnixDatagram",
+            "TcpStream",
+            "TcpListener",
+            "UdpSocket",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "{} names {forbidden}",
+                path.display()
+            );
+        }
+    }
 }
 
 #[test]

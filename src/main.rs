@@ -2,15 +2,15 @@
 //! conforms: analysis-summary-reports-the-record-digest
 //! conforms: analysis-summary-reports-the-prefix-length
 //! conforms: analysis-summary-reports-the-run-and-its-conditions
-//! conforms: analysis-dials-as-invoked
+//! conforms: analysis-preload-writes-to-standard-output
 //! conforms: analysis-summary-reports-the-record-identity
 //!
 //! The invocation's composition root, and nothing else, per
 //! `weaver-analysis-Spec` section 1: the loop's three acts and the four
 //! readings beside them, each a subcommand, each taking a byte stream from
-//! its invocation. The socket it dials is opened under whatever identity
-//! this process was invoked with, and none is minted, per Spec section 4,
-//! this root holding the one call that dials.
+//! its invocation and writing to standard output. It dials nothing: the
+//! preload's stream goes to standard output for Weaver Web to carry, and no
+//! identity is minted, per Spec section 4.
 //!
 //! The signals summary carries recorded run conditions and an explicitly
 //! named deposit, with absent members omitted and raw values spliced.
@@ -83,7 +83,7 @@ fn main() -> std::process::ExitCode {
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> --sink <path> \
              [--sink-kind file|pipe] [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
-             | preload <trace> <socket> [--through <run>:<turn>] [--as <session>] [--diagnostic] \
+             | preload <trace> - [--through <run>:<turn>] [--as <session>] [--diagnostic] \
              | signals <record> [spike-bar] [--deposit <path>] \
              | lens <capture> --lens <path> --weights <path> [--layers 2,6,..] \
              [--positions p,.. (a file defaults to a spread of eight)] [--topk 5] \
@@ -254,10 +254,11 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     }
 }
 
-/// The preload, per `weaver-analysis-Spec` section 4: `preload <trace>
-/// <socket> [--through <run>:<turn>] [--as <session>] [--diagnostic]`, the cut projecting
-/// the record through the named turn's close and the rename landing it
-/// under another session name, both refusing before anything is sent.
+/// The preload, per `weaver-analysis-Spec` section 4: `preload <trace> -
+/// [--through <run>:<turn>] [--as <session>] [--diagnostic]`, the stream on
+/// standard output and the report on standard error, the cut projecting the
+/// record through the named turn's close and the rename landing it under
+/// another session name, both refusing before anything is written.
 fn run_preload(rest: &[String]) -> std::process::ExitCode {
     let refused = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
@@ -297,9 +298,12 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             other => positionals.push(other),
         }
     }
-    let [trace, socket] = positionals[..] else {
+    // **The stream goes to standard output and nowhere else**, per
+    // `weaver-analysis-Spec` section 4 as of 2026-12-03: Weaver Web starts
+    // this program and carries what it writes, and the crate dials nothing.
+    let [trace, "-"] = positionals[..] else {
         return refused(
-            "preload takes <trace> <socket> [--through <run>:<turn>] [--as <session>] [--diagnostic]".to_string(),
+            "preload takes <trace> - [--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
         );
     };
     let Ok(text) = read_stream(trace) else {
@@ -321,17 +325,24 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     };
     let distillates =
         weaver_analysis::project::project_with(plan.events, Some(plan.destination), &plan.election);
-    let outcome = std::os::unix::net::UnixStream::connect(socket).and_then(|stream| {
-        let mut sender =
-            weaver_analysis::preload::open_with(stream, plan.destination, &plan.election)?;
+    let outcome = (|| {
+        let mut sender = weaver_analysis::preload::open_with(
+            std::io::stdout().lock(),
+            plan.destination,
+            &plan.election,
+        )?;
         for distillate in &distillates {
             sender.send(distillate)?;
         }
         sender.seal()
-    });
+    })();
     match outcome {
+        // **The report goes to standard error**, after the seal: standard
+        // output carries the stream and nothing else, so the bytes Weaver Web
+        // carries are exactly the opener, the distillates and the seal, and
+        // the report of what crossed still reaches whoever started the run.
         Ok(()) => {
-            outln!(
+            eprintln!(
                 "{}",
                 serde_json::json!({
                     "preloaded": distillates.len(),
@@ -345,6 +356,8 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             );
             std::process::ExitCode::SUCCESS
         }
+        // A reader that closed early ends this verb as it ends every verb.
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(141),
         Err(error) => {
             eprintln!(
                 "{}",
@@ -1226,7 +1239,7 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
                 Some(v) => run = Some(v.clone()),
                 None => return refused("--run takes a run".to_string()),
             },
-            other if record.is_none() && !other.starts_with('-') => {
+            other if record.is_none() && (other == "-" || !other.starts_with('-')) => {
                 record = Some(other.to_string())
             }
             other => return refused(format!("unknown argument {other}")),

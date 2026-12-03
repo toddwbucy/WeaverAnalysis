@@ -82,15 +82,15 @@ new session of section 4 is a replay of a prefix and stays. WeaverAgent's copy o
 save-point builder, which this copy does not yet say (the copies' authority is
 unruled).
 
-**Where it runs, ruled 2026-12-02 and reached in part.** On the same design, this crate
-runs as its own program on the Weaver Web host, started by Weaver Web, records in and
-readings out, and reaches the agent only through Weaver Web over admin-con. Every
-reading verb but two already accepts its record on standard input as `-`: `signals`,
-`runs`, `transcript`, `compare-runs`, `read` and `compare`. `field` does not yet, and
-`lens` does not, its reading running on the appliance by the same design (section 7).
-`preload` does not yet either: it dials the state member's door itself (`src/main.rs`),
-and act B is the change that moves its stream to standard output for Weaver Web to
-carry. Until act B lands, the claims below that name the dial describe what is built.
+**Where it runs, ruled 2026-12-02 and reached 2026-12-03.** On the same design, this
+crate runs as its own program on the Weaver Web host, started by Weaver Web, records in
+and readings out, and reaches the agent only through Weaver Web over admin-con. Every
+reading verb but one accepts its record on standard input as `-`: `signals`, `runs`,
+`transcript`, `compare-runs`, `read`, `compare` and `field`. `lens` does not, its
+reading running on the appliance by the same design (section 7). `preload` writes its
+stream to standard output for Weaver Web to carry, and **this crate dials nothing and
+listens nowhere**. The admin crossing that would carry the stream on to the state
+member's door does not exist yet and is WeaverAgent's (section 4).
 
 **Edition and toolchain.** Edition 2024 on the pinned nightly, no nightly feature
 used.
@@ -144,18 +144,22 @@ from: analysis-no-internal-dependency
 to: axiom-floor-is-vocabulary-behavior-is-socket
 ```
 
-**No async runtime and no socket crate in the resolved tree**, the floor Specs'
-build-time `cargo tree` assertion read here for a different reason: this crate dials one
-Unix socket and binds none, so the standard library's own client is the whole of what it
-needs. **The different reason is why this record carries no `grounds` edge where the
-floor's and `weaver-diagnostic-Spec` section 1's do.** Theirs hold because a socket
-crate would be a capability those crates must not have, and this crate has it and uses
-it, dialing the state port of section 3. What is left here is a dependency election over
-which client does the dialing, and an election between two ways of doing the same
-permitted thing reads the same under every invariant. **The dial is what is built.**
-Under the program model stated above, ruled 2026-12-02, the crate dials
-nothing and Weaver Web carries the preload; act B makes that change, and this claim
-then reads as a crate that opens no socket at all.
+**No async runtime and no socket crate in the resolved tree, and no socket type named in
+this crate's source**, the floor Specs' build-time `cargo tree` assertion read here for
+a different reason, with a second instrument beside it. This crate opens no socket at
+all, as of 2026-12-03: its preload writes to standard output and Weaver Web carries it,
+so it needs no client, the standard library's or any other. **The different reason is
+why this record carries no `grounds` edge where the floor's and `weaver-diagnostic-Spec`
+section 1's do.** Theirs hold because a socket crate would be a capability those crates
+must not have. This crate dialed the state port of section 3 itself until 2026-12-03, so
+the pin was a dependency election over which client did the dialing, and an election
+between two ways of doing the same permitted thing reads the same under every invariant.
+The dial has since moved to Weaver Web, and the pin stays an election: what it guards is
+that no socket capability returns by a dependency. `tests/manifest.rs` reads the
+resolved tree for the crates, and its `the_source_names_no_socket_type` reads this
+crate's own source for the standard library's socket types (`UnixStream`,
+`UnixListener`, `UnixDatagram`, `TcpStream`, `TcpListener`, `UdpSocket`), which no crate
+pin can reach.
 
 ```graph
 node: analysis-no-runtime-no-socket-crate
@@ -203,8 +207,11 @@ compile-fail doctest buys an absence from a crate's own surface,
 naming a call that crate does not offer, and binding a listener is `std`'s call
 rather than this crate's, so no doctest can refuse it. What the manifest reads is
 that no socket crate stands in the resolved tree, which is the same assertion above
-read for this claim's sake, and the residue - that this crate's own code calls
-`bind` nowhere - is review's, named here rather than claimed as bought.
+read for this claim's sake. **Since 2026-12-03 the residue is watched too**: binding a
+listener means naming `UnixListener`, `TcpListener` or `UdpSocket`, and
+`the_source_names_no_socket_type` refuses any of them in this crate's source. What stays
+review's is a listener reached by some other road than those names, named here rather
+than claimed as bought.
 
 ```graph
 node: analysis-binds-no-port
@@ -535,19 +542,18 @@ crate writes that spelling. A blank line is framing residue and not a seal, per 
 contract, so a driver that emitted one would have closed without sealing and the
 parked replay ask on the other door would never answer.
 
-**The command selects its mode before opening the door.** `preload <trace> <socket>`
-reconstructs under the recorded election. For a whole record, `--as <session>`
-optionally names a branch without changing that election. With `--through`,
-`--as` is required and must name a nonempty destination different from the source.
-The driver refuses a bare cut or a source-equal destination before connecting or
-sending an opener, even if admin has already checked its declaration. This is the
-resume/branch boundary of `weaver-state-PRD` section 4 and `weaver-admin-Spec`
-section 4: the whole record under its own name is a resume, never a rewind.
-`--diagnostic` instead selects section 3's diagnostic
-election and requires `--as <session>` naming a nonempty destination different from the
-source session. A selected prefix with multiple source sessions refuses rather than
-merging their identities. Mode, destination, cut, and election evidence are validated
-before connecting or sending any opener.
+**The command selects its mode before writing an opener.** `preload <trace> -`
+reconstructs under the recorded election, writing its stream to standard output. For a
+whole record, `--as <session>` optionally names a branch without changing that election.
+With `--through`, `--as` is required and must name a nonempty destination different from
+the source. The driver refuses a bare cut or a source-equal destination before writing
+an opener, even if admin has already checked its declaration. This is the resume/branch
+boundary of `weaver-state-PRD` section 4 and `weaver-admin-Spec` section 4: the whole
+record under its own name is a resume, never a rewind. `--diagnostic` instead selects
+section 3's diagnostic election and requires `--as <session>` naming a nonempty
+destination different from the source session. A selected prefix with multiple source
+sessions refuses rather than merging their identities. Mode, destination, cut, and
+election evidence are validated before connecting or sending any opener.
 
 ```graph
 node: analysis-diagnostic-requires-distinct-destination
@@ -647,32 +653,33 @@ from: weaver-analysis
 to: analysis-seal-ends-the-preload
 ```
 
-**It dials as an operator principal and never as the agent.** The door refuses the
-agent's credential before any byte is read, per the contract's section 4, so a
-driver running as the agent's uid has no business this contract recognises. The
-instrument is review: what this crate can assert of itself is that it opens the
-socket under whatever identity it was invoked with and mints none, and whether that
-identity is the operator's is the operator's arrangement rather than a property a
-test of this crate reaches.
+**The preload writes its stream to standard output and mints no identity**, as of
+2026-12-03. The claim is renamed from `analysis-dials-as-invoked`, whose name no longer
+says what is true. `preload <trace> -` writes the opener, one distillate per elected event
+and the seal to standard output, byte for byte what the sender writes to any writer, and
+nothing else there: its report of what crossed goes to standard error, after the seal. A
+target other than `-` refuses before a byte is written, and so does every preflight
+refusal, so a refusal leaves the channel empty. This crate opens no socket and presents no
+credential.
+
+**Weaver Web carries the stream, and the rest of the road is WeaverAgent's.** Under the
+program model of section 1, Weaver Web carries what `preload` writes over admin-con to the
+admin service, which reaches the state member's door, and the credential at the door is
+the one the admin service presents. WeaverAgent owns the door and that relay. **The
+crossing that would carry a preload or a diagnostic reload in does not exist yet**:
+WeaverAgent's admin-operator contract binds its command lines, the sink, the trace door
+and the service's socket, and no preload. The Loop page design proposes it as
+WeaverAgent's later act.
 
 ```graph
-node: analysis-dials-as-invoked
+node: analysis-preload-writes-to-standard-output
 kind: assertion
-tag: review
+tag: perturbation
 
 edge: asserts
 from: weaver-analysis
-to: analysis-dials-as-invoked
+to: analysis-preload-writes-to-standard-output
 ```
-
-**That dial is the built path, and the ruled one is relayed.** Under the program model
-of section 1, ruled 2026-12-02, this crate writes the preload to the channel Weaver Web
-gives it, and Weaver Web carries it over admin-con to the admin service, which reaches
-the state member's door. WeaverAgent owns the door and that relay. **The crossing that
-would carry a preload or a diagnostic reload in does not exist yet**: WeaverAgent's
-admin-operator contract binds its command lines, the sink, the trace door and the
-service's socket, and no preload. The Loop page design proposes it as WeaverAgent's
-later act. Act B moves this crate's side; the claim above holds until it lands.
 
 **One preload per standing of this driver.** The owing is the contract's and this
 crate meets it by structure: a run of this crate opens one channel, sends one
@@ -1318,8 +1325,8 @@ arrangement. **What this document refuses to do is elect per shape**, which woul
 put back the assumption the charter withdrew and make a consumer's reading depend
 on how an operator declared a sink. Under the program model of section 1, the stream is
 the one Weaver Web hands this crate on standard input, a serving copy or the
-diagnostic-trace relayed from the trace door. The readers that already accept it there
-are named in section 1; `field` does not yet.
+diagnostic-trace relayed from the trace door. The readers that accept it there are named
+in section 1.
 
 ## 6. What is enforced, and by which instrument
 
@@ -1329,11 +1336,11 @@ compile, and **the buyable half is the sender's shape**, which takes distillates
 and never events, the no-writer half being bought already by the absent dependency
 below. No second opener on one channel, the sender consumed by the seal.
 
-**Enforced by the manifest.** No `weaver-*` dependency at all, read against the
-graph under gate H2, this crate declaring two `seam` records, both tagged
-`socket`, and no `floor-link`. No async runtime and no socket crate in the
-resolved tree. No workspace crate depending on this one, read from cargo's
-declared dependencies of every member.
+**Enforced by the manifest.** No `weaver-*` dependency at all, read against the graph
+under gate H2, this crate declaring two `seam` records, both tagged `socket`, and no
+`floor-link`. No async runtime and no socket crate in the resolved tree, and no socket
+type named in this crate's source (`the_source_names_no_socket_type`). No workspace
+crate depending on this one, read from cargo's declared dependencies of every member.
 
 **Requiring a perturbation-verified test.**
 
@@ -1478,7 +1485,7 @@ trace dependency, rather than through a new link from this crate.
   exception, or merging or sorting duplicates before selection must fail.
 - Preflight: absent or conflicting evidence, mixed source sessions, invalid cuts,
   and source-named cuts refuse without an opener and leave existing holdings intact.
-  The CLI watch checks that the listening door receives no connection, rather than
+  The CLI watch checks that the preload's standard output receives no byte, rather than
   querying a store after refusal. Reversing conflicting duplicate-kind entries
   across runs refuses, while reordering
   distinct kinds or effective paths does not. Moving validation after the opener or
@@ -1491,16 +1498,22 @@ trace dependency, rather than through a new link from this crate.
   owed: the derive test reads its stdout alone.
 - Selection report: mode, source and destination, effective rule, count, and seal
   match the invocation and sent projection. Removing or falsifying any member must
-  fail its report comparison.
+  fail its report comparison. The report rides standard error since 2026-12-03.
+- The preload writes its stream to standard output and nothing else
+  (`tests/driver.rs`): the opener first, distillates between, the seal last, the report
+  on standard error, a piped trace writing the same bytes, and a target other than `-`
+  refusing with the channel empty, watched to fail when the report returns to standard
+  output and when a path is accepted as the target. Every preload watch above reads the
+  stream from standard output.
+- No socket type in the source (`tests/manifest.rs`), watched to fail when
+  `UnixStream::connect` returns to `run_preload`.
+- The field reads standard input (`tests/field.rs`): `field -` answers byte for byte
+  what the same record answers from a file, watched to fail when `-` is refused again.
 
-**Enforced by review, two claims.** That this crate dials as an operator principal
-is the operator's arrangement rather than a property a test of this crate reaches,
-per section 4: what a suite can confirm is that this crate mints no identity and
-opens the socket under the one it was invoked with, and the credential's rightness
-is judged at the far end by the door. That this crate's own code binds no listener
-is the residue section 1 names: the manifest reaches the dependency and no
-instrument here reaches the absence of a call `std` offers every crate, so the
-claim is review's and says so rather than borrowing the manifest's coverage.
+**Enforced by review, one residue.** That this crate's own code binds no listener is
+watched by `the_source_names_no_socket_type` as far as a listener must be named to be
+bound, per section 1. A listener reached by some other road is the residue, and it is
+review's and says so rather than borrowing the scan's coverage.
 
 **Enforcement inventory.** Rows name their declared instrument and citation
 locations. A citation locates a claim and does not establish the scope of its
@@ -1509,9 +1522,9 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | Claim | Instrument |
 | --- | --- |
 | `analysis-no-internal-dependency` | manifest: `Cargo.toml`, `tests/manifest.rs` |
-| `analysis-no-runtime-no-socket-crate` | manifest: `Cargo.toml`, `tests/manifest.rs` |
+| `analysis-no-runtime-no-socket-crate` | manifest and source scan: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
-| `analysis-binds-no-port` | review: section 1 review of binding calls |
+| `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `tests/driver.rs` |
@@ -1526,7 +1539,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-preload-reports-effective-selection` | perturbation: `tests/driver.rs` |
 | `analysis-preload-cuts-and-renames` | perturbation: `src/project.rs` |
 | `analysis-seal-ends-the-preload` | perturbation: `src/preload.rs`, `tests/driver.rs` |
-| `analysis-dials-as-invoked` | review: `src/main.rs` |
+| `analysis-preload-writes-to-standard-output` | perturbation: `src/main.rs`, `tests/driver.rs`, `tests/manifest.rs` |
 | `analysis-one-preload-per-run` | compile-fail: `src/lib.rs` |
 | `analysis-gates-on-the-stated-outcome` | perturbation: `src/reading.rs`, `tests/reading.rs` |
 | `analysis-null-replay-gates-the-rest` | perturbation: `src/reading.rs`, `tests/reading.rs` |

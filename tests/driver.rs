@@ -412,11 +412,11 @@ fn a_seed_past_the_declarations_integer_refuses() {
     }
 }
 
-// A real CLI process and a listening preload door. Refusals must not even
-// connect: a custodian's prior holdings therefore cannot meet a new opener.
+// A real CLI process whose standard output is the preload's channel, as
+// Weaver Web carries it. Refusals must write nothing there: a custodian's
+// prior holdings therefore cannot meet a new opener.
 struct Door {
     dir: std::path::PathBuf,
-    listener: std::os::unix::net::UnixListener,
 }
 
 impl Door {
@@ -428,9 +428,7 @@ impl Door {
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir(&dir).unwrap();
-        let listener = std::os::unix::net::UnixListener::bind(dir.join("door")).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        Self { dir, listener }
+        Self { dir }
     }
 
     fn invoke(&self, record: &str, args: &[&str]) -> std::process::Output {
@@ -438,14 +436,15 @@ impl Door {
         std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
             .arg("preload")
             .arg(self.dir.join("record"))
-            .arg(self.dir.join("door"))
+            .arg("-")
             .args(args)
             .output()
             .unwrap()
     }
 
+    /// The stream as the channel received it, and the report, which rides
+    /// standard error so the channel carries the stream and nothing else.
     fn loaded(record: &str, args: &[&str]) -> (Vec<String>, serde_json::Value) {
-        use std::io::Read;
         let door = Self::new();
         let result = door.invoke(record, args);
         assert!(
@@ -453,15 +452,12 @@ impl Door {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        let (mut stream, _) = door.listener.accept().expect("the validated driver dials");
-        stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
-            .unwrap();
-        let mut wire = String::new();
-        stream.read_to_string(&mut wire).unwrap();
+        let wire = String::from_utf8(result.stdout).expect("the stream is UTF-8");
+        let report = String::from_utf8(result.stderr).expect("the report is UTF-8");
+        assert_eq!(report.lines().count(), 1, "one report line: {report}");
         (
             wire.lines().map(str::to_string).collect(),
-            serde_json::from_slice(&result.stdout).unwrap(),
+            serde_json::from_str(&report).unwrap(),
         )
     }
 
@@ -475,8 +471,8 @@ impl Door {
             "{args:?}: {error}, expected {reason}"
         );
         assert!(
-            matches!(door.listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
-            "a refusal connected to the custodian; existing holdings could be retired: {args:?}"
+            result.stdout.is_empty(),
+            "a refusal wrote to the custodian's channel; existing holdings could be retired: {args:?}"
         );
     }
 }
@@ -1079,4 +1075,83 @@ fn the_record_s_engine_and_device_stand_in_place_of_the_deposit() {
         serde_json::json!({"engine.so":"deposited-sha"})
     );
     assert!(entry.get("engine").is_none() && entry.get("device").is_none());
+}
+
+/// **The preload writes its stream to standard output and nothing else**, per
+/// `weaver-analysis-Spec` section 4 as of 2026-12-03: the opener first, one
+/// distillate per elected event, the seal last, and the report of what
+/// crossed on standard error. A trace read from standard input writes the same
+/// bytes. A target other than `-` refuses and writes nothing, so no path or
+/// socket can stand in for the channel Weaver Web carries.
+///
+/// Perturbations: write the report to standard output again and the
+/// nothing-else check fails; accept a path as the target and the refusal
+/// check fails. Watched under each.
+#[test]
+fn the_preload_writes_its_stream_to_standard_output_and_nothing_else() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let door = Door::new();
+    let args = ["--diagnostic", "--as", "d"];
+    let result = door.invoke(SOURCE, &args);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let wire = String::from_utf8(result.stdout.clone()).unwrap();
+    let lines: Vec<&str> = wire.lines().collect();
+    let opener: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert!(
+        opener.get("election").is_some(),
+        "the opener leads: {}",
+        lines[0]
+    );
+    assert_eq!(*lines.last().unwrap(), "{}", "the seal ends the stream");
+    for line in &lines[1..lines.len() - 1] {
+        let distillate: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert!(
+            distillate.get("envelope").is_some(),
+            "only distillates between: {line}"
+        );
+    }
+    let report: serde_json::Value = serde_json::from_slice(&result.stderr).unwrap();
+    assert_eq!(report["preloaded"], lines.len() - 2);
+    assert_eq!(report["sealed"], true);
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["preload", "-", "-"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(SOURCE.as_bytes())
+        .unwrap();
+    let piped = child.wait_with_output().unwrap();
+    assert!(piped.status.success());
+    assert_eq!(
+        piped.stdout, result.stdout,
+        "a piped trace writes the same bytes"
+    );
+
+    let target = door.dir.join("door");
+    let refused = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("preload")
+        .arg(door.dir.join("record"))
+        .arg(&target)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("writes its stream to standard output")
+    );
+    assert!(!target.exists(), "nothing was written at the named path");
 }

@@ -30,11 +30,11 @@ no listener, as the rest of this charter holds.
 **It runs as its own program on the Weaver Web host, started by Weaver Web, records in
 and readings out**, per the Loop page design the operator ratified on 2026-12-02. It
 reaches the agent only through Weaver Web, over admin-con, and never touches the
-appliance. That is the ruled arrangement. The code reaches it in part: `signals`, `runs`,
-`transcript`, `compare-runs`, `read` and `compare` already accept their record on
-standard input, `field` does not yet, and `preload` still dials the state
-member's door itself until the act that moves its stream to standard output
-(`weaver-analysis-Spec` sections 1 and 4).
+appliance. The code reaches it as of 2026-12-03: every reading but `lens` accepts its
+record on standard input, `lens` reading on the appliance by the same design, and
+`preload` writes its stream to standard output for Weaver Web to carry. This crate dials
+nothing. The admin crossing that would carry a preload on to the state member's door
+does not exist yet and is WeaverAgent's (`weaver-analysis-Spec` sections 1 and 4).
 
 **The diagnostic consumer is its other half**, chartered first and kept as it stands,
 and it drives a diagnostic load. On the operator's words of 2026-12-02: "when we're in
