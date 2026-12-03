@@ -25,20 +25,33 @@ run's trace, on the copy Weaver Web receives (the operator's words of 2026-11-26
 Analysis never opens that file. It works on its own copy, received through Weaver Web"),
 and computes the readings of that run a Weaver Web front end shows. It computes, and the
 front end draws. It does so outside the agent boundary, with no weights, no device and
-no listener, as the rest of this charter holds. How Weaver Web invokes it is not settled
-here.
+no listener, as the rest of this charter holds.
 
-**The diagnostic consumer is its other half**, chartered first and kept as it stands. It
-is dormant under Python loops, per `weaver-analysis-Spec` section 1: a diagnostic binding
-admits no loop file since the operator's ruling of 2026-11-29. The rest of this section
-and section 3 describe that half.
+**It runs as its own program on the Weaver Web host, started by Weaver Web, records in
+and readings out**, per the Loop page design the operator ratified on 2026-12-02. It
+reaches the agent only through Weaver Web, over admin-con, and never touches the
+appliance. That is the ruled arrangement. The code reaches it in part: every reading
+already accepts its record on standard input, and `preload` still dials the state
+member's door itself until the act that moves its stream to standard output
+(`weaver-analysis-Spec` sections 1 and 4).
+
+**The diagnostic consumer is its other half**, chartered first and kept as it stands,
+and it drives a diagnostic load. On the operator's words of 2026-12-02: "when we're in
+diagnostic mode, Weaver Gate or GateCon is shut down. And the only input the agent gets
+is from its previous trace." Diagnostic mode is a mode of the same agent, chosen at
+load. The replay is what a diagnostic binding runs, re-executing a finished record by
+the record and needing no loop file, per WeaverAgent's `diagnostic-replay-loop`
+section 1, so a Python-loop serving run's trace can be replayed. This crate drives the
+replay only, for now; a cut at a turn into a new session is a replay of a prefix and
+stays. The rest of this section and section 3 describe that half.
 
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
-and the agent holds neither: it reads a finished record the operator holds, preloads it
+and the agent holds neither: it reads a finished record Weaver Web hands it, preloads it
 through the state member's second door, and reads the diagnostic-trace the run produces
-off the sink admin opened for the binding. Whether that reading trails the run or runs
-beside it follows the sink's declared shape and is not assumed here, per section 3.
+off the sink admin opened for the binding, as Weaver Web relays it. Whether that reading
+trails the run or runs beside it follows the sink's declared shape and is not assumed
+here, per section 3.
 Everything downstream of the record is here - the fitting, the projection, the layer
 trajectory, the artifact store, and the reading.
 
@@ -130,8 +143,8 @@ is a different product from a measurement of a run that happened.
 
 ## 3. What it does, in the order it does it
 
-**It reads the operator's record as an operator principal**, over the
-operator's own storage, and parses it. The parse is this crate's, sharing no
+**It reads the record Weaver Web hands it**, a copy of the operator's own, and
+parses it. The parse is this crate's, sharing no
 code with the writer, which is the boundary working as intended and is also
 two statements of one shape: `weaver-trace-Spec` section 3 is the authority
 and a divergence is a defect here, per G5. The reader rules of
@@ -208,8 +221,8 @@ requires, and the certification outcome in the record's own
 `replay.closed`. An uncertified record is an account and never a capture,
 per the no-second-instrument rule. **Custody**: the operator's, outside the
 agent, on the arrangement the sink already has - admin opens it, the
-operator contract governs what crosses out - and this crate reads it as an
-operator principal like every record. **Dataset shape**: the
+operator contract governs what crosses out - and this crate reads it as Weaver
+Web hands it, like every record. **Dataset shape**: the
 diagnostic-trace's own, per `weaver-diagnostic-Spec`, at whatever density
 the load elected. No second format exists, because a capture is a record
 kept rather than a record converted. **Quota**: the sink shape is the

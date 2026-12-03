@@ -18,9 +18,11 @@ is the operator's to say.
   surprisal where that election stands. It decides what to send from the
   record's content and the elections the record declares, and asks nothing
   of the reader.
-- **`weaver-web`, the reader and the only receiver.** The connector on the
-  agents' own box, per `weaver-web-PRD` section 5, which lands what crosses
-  in its own store and draws from the store rather than from the wire. The
+- **`weaver-web`, the reader and the only receiver.** It reaches each agent
+  over admin-con, and on the ruling of 2026-12-02 it starts the emitter on its
+  own host; it lands what crosses in its own store and draws from the store
+  rather than from the wire. (The citation of `weaver-web-PRD` section 5 below
+  placed it on the agents' own box, before the suite split.) The
   browser is a display engine and holds no end of this seam. Since 2026-09-26 the
   crate and its charter live outside this repository, at
   `WeaverTools_Project/weaver-web/` beside it, on the operator's ruling of that
@@ -31,12 +33,17 @@ is the operator's to say.
   `weaver-web-PRD.md` beside it.
 
 No third party reaches this seam. **The agent holds no end of it**: the
-emitter parses a finished record outside the agent as an operator principal,
-and nothing on this seam reaches the harness, the SPU, or the model.
+emitter parses a finished record Weaver Web hands it, outside the agent, and
+nothing on this seam reaches the harness, the SPU, or the model.
 
-**This seam is a socket.** The emitter drains a file or a stream and its
-emission leaves over a socket the reader consumes, per `weaver-web-Spec`
-section 3. It is the second of the reader's two seams, section 7.3's. What
+**This seam crosses a process boundary on the Weaver Web host**, on the Loop page
+design the operator ratified on 2026-12-02. Weaver Web starts the emitter as its own
+program on the Weaver Web host, **hands it its copies and invocations on standard
+input**, and **the emitter answers on standard output**. The emitter never touches the
+appliance. Earlier text had the emission leave over a socket the reader consumes, per
+`weaver-web-Spec` section 3; the seam record below keeps its `socket` tag, the graph
+vocabulary holding `socket` and `link` alone, until the graph is maintained again at
+release. It is the second of the reader's two seams, section 7.3's. What
 separates it from the gate is what crosses: the gate carries this crate's
 own turn out and the answer back, where this seam carries a finished
 record of work the crate did not run. **And what separates it from the gate
@@ -61,7 +68,7 @@ is where the corpus already puts the other seam this emitter holds, per
 `weaver-agent-PRD` section 6 and `weaver-diagnostic-PRD` section 6. So the
 record is `weaver-analysis-PRD` section 1's as of 2026-09-16, and the reader's
 charter carries none. Nothing about the boundary moves with it: the parties,
-the direction and the socket are what the sections below state.
+the direction and the process boundary are what the sections below state.
 
 ```graph
 node: weaver-analysis-web-contract
@@ -179,7 +186,10 @@ one. This contract names it.
 It governs one direction. The emitter sends and the reader receives, and
 the reader never asks the emitter for anything: what it wants more of, it
 gets by reading a different record or by an act on the emitter's own
-charter.
+charter. **Starting the program and handing it a copy is the invocation, not an
+ask**: the reader chooses which reading to start and on which copy, and what the
+emitter then writes is what this contract states, unchanged by anything the reader
+sends.
 
 **It asks the emitter for what it does not do today**, named in section 3 and nowhere
 else in this document, each on the summary stream: the two counts per generation, the
