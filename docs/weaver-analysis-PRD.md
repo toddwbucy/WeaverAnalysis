@@ -155,9 +155,9 @@ and a divergence is a defect here, per G5. The reader rules of
 **It derives the diagnostic declaration from the record it parsed, and the
 analyst declares only the diagnostic run's own facts.** Per the operator's
 direction of 2026-08-31 on issue #394. Every fact of the source run comes
-from the record - the artifact, the seated identity prefix, the declared
-seed and every tunable the effective sampling and its bounds name, the
-source session's own name - because every value an analyst re-types into a
+from the record - the artifact, the declared seed and every tunable the
+effective sampling and its bounds name, the source session's own name -
+because every value an analyst re-types into a
 declaration is a chance to be correct to memory instead of to the run,
 which is the record-silent-property defect class entering through the
 config file. Four facts stay the analyst's to declare, each for its own
@@ -175,7 +175,10 @@ later randomly drawn seed free: a value that lands in the record's
 sampling members is picked up by the derivation with no further act, where
 a re-typed declaration would be wrong by construction. The replay's own
 identity checks then guard the derivation itself - a drifted derivation
-fails certification rather than replaying a run that never was.
+fails certification rather than replaying a run that never was. The seated
+identity prefix is not in the declaration at all: a diagnostic declaration
+carries no identity, per `weaver-types-Spec` section 2, and the replay seats
+the preloaded record's own `message.system` events.
 
 **Reconstruction follows the recorded election, and diagnostic projection is an explicit
 different session**, per the operator's ruling of 2026-09-22 after PR #649's three-way
