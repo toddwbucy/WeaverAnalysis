@@ -273,3 +273,90 @@ fn the_counted_stream_hashes_what_was_consumed() {
     whole.read_to_end(&mut held).unwrap();
     assert_eq!(whole.record().unwrap().sha256, sha256(text));
 }
+
+const ABANDONED: &str = include_str!("fixtures/diagnostic-abandoned.ndjson");
+const SERVING: &str = include_str!("fixtures/serving-source.ndjson");
+const REPLAY: &str = "2026-09-01T01:29:13.421Z-karl-098198ee15c3580f";
+
+/// The header's `facts` member of a verb's first line, as written.
+fn facts_of(arguments: &[&str], stdin: Option<&str>) -> serde_json::Value {
+    let out = run(arguments, stdin);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let first = stdout.lines().next().unwrap_or_else(|| {
+        panic!(
+            "{arguments:?}: no line; {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    let line: serde_json::Value = serde_json::from_str(first).unwrap();
+    line["header"]["facts"].clone()
+}
+
+/// **The record's own facts ride the header once per run**, per
+/// `weaver-analysis-web-contract` section 2.3 as of 2026-12-10: each run's
+/// opening kind and, where its close landed, its bracket's outcome, each as
+/// the record spelled it. A serving run names `load` and no bracket; a
+/// certified replay names `replay.opened` and `certified`; an abandoned one
+/// `abandoned`; a replay whose close never landed names its opening alone,
+/// the unclosed answer; and a drain begun after a run's opening names no
+/// opening, since what it saw first opens nothing. Only the runs the header
+/// names are described.
+///
+/// Perturbations: drop `.facts(..)` from `signals` and its cases fail; take
+/// the opening from whatever event a run first drains and the mid-run case
+/// fails; take the outcome from the close's whole payload and the bracket
+/// cases fail; describe every drained run rather than the named ones and the
+/// transcript case fails. Watched under each.
+#[test]
+fn each_run_carries_the_records_own_facts() {
+    let scratch = Scratch::new();
+    let certified = scratch.write("certified.ndjson", CERTIFIED);
+    let abandoned = scratch.write("abandoned.ndjson", ABANDONED);
+    let two = scratch.write("two.ndjson", TWO_LOADS);
+    assert_eq!(
+        facts_of(&["signals", &certified], None),
+        serde_json::json!([{"run": REPLAY, "opening": "replay.opened", "bracket": "certified"}])
+    );
+    assert_eq!(
+        facts_of(&["read", &certified], None),
+        serde_json::json!([{"run": REPLAY, "opening": "replay.opened", "bracket": "certified"}])
+    );
+    assert_eq!(
+        facts_of(&["signals", &two], None),
+        serde_json::json!([{"run": LEFT, "opening": "load"}, {"run": RIGHT, "opening": "load"}])
+    );
+    assert_eq!(
+        facts_of(&["runs", &abandoned], None),
+        serde_json::json!([{
+            "run": "2026-09-01T01:18:54.615Z-karl-9107b1ec10790e22",
+            "opening": "replay.opened",
+            "bracket": "abandoned"
+        }])
+    );
+    let unclosed: String = CERTIFIED
+        .lines()
+        .filter(|l| !l.contains(r#""kind":"replay.closed""#))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(unclosed, CERTIFIED, "the close left the record");
+    assert_eq!(
+        facts_of(&["runs", "-"], Some(&unclosed)),
+        serde_json::json!([{"run": REPLAY, "opening": "replay.opened"}])
+    );
+    let serving_run = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046";
+    let mid_run: String = SERVING
+        .lines()
+        .filter(|l| !l.contains(r#""kind": "load""#) && !l.contains(r#""kind":"load""#))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(mid_run, SERVING, "the opening left the record");
+    assert_eq!(
+        facts_of(&["transcript", "-"], Some(&mid_run)),
+        serde_json::json!([{"run": serving_run}])
+    );
+    let both = format!("{SERVING}{TWO_LOADS}");
+    assert_eq!(
+        facts_of(&["transcript", "-", "--run", LEFT], Some(&both)),
+        serde_json::json!([{"run": LEFT, "opening": "load"}])
+    );
+}
