@@ -420,15 +420,16 @@ source-run fact**, per the charter's section 3 as amended on issue #394. The der
 reads members the record already spells and writes the declaration the operator loads,
 so the diagnostic run is correct to the run and never to the analyst's memory. Each
 derived member names its source: the source session from the envelope, the artifact from
-`model.measurement`'s `model`, the seated identity prefix from the turnless
-`message.system` events at the run's opening in landing order with each payload carried
-value for value, every string and number the value the record carries, decoded from its
-JSON and written by `toml` as the declaration's TOML, per `weaver-types-Spec` section 2,
-which since the ruling of 2026-09-04 is the seed the derived declaration carries while
-the preloaded store answers the replayed run's `identity` ask, the two agreeing by
-construction because both are the same record's events, the seed from `model.request`'s
-`sampling.seed`, the per-turn ceiling from that request's `stop.max_tokens`, and the
-context capacity from `model.output`'s `capacity`. **A member the record spells two ways
+`model.measurement`'s `model`, the seed from `model.request`'s `sampling.seed`, the
+per-turn ceiling from that request's `stop.max_tokens`, and the context capacity from
+`model.output`'s `capacity`, every string and number the value the record carries,
+decoded from its JSON and written by `toml` as the declaration's TOML, per
+`weaver-types-Spec` section 2. **The declaration carries no identity**, per that same
+section's ruling that a diagnostic declaration carries none: the replay's identity is
+the preloaded record's own, the open seating the record's `message.system` events from
+the state member, in order and byte for byte, and the agent's parse refuses an identity
+in the declaration by name. The seated prefix reaches the replay through the preload
+alone, so the declaration and the holdings cannot disagree about it. **A member the record spells two ways
 refuses the derivation naming the member**, disagreement being a question for the
 operator and never a pick, **a derived member the record does not carry refuses the same
 way** rather than defaulting, and **a member the record carries and the declaration
