@@ -115,9 +115,12 @@ fn one_value(
 /// The derived declaration, as the TOML the operator loads, per
 /// `weaver-types-Spec` section 2. It is built as a typed value and written by
 /// the `toml` crate, which does every string's escaping, so no member crosses
-/// as hand-written text. The identity messages cross from the record's own
-/// `message.system` payloads value for value: each string and number is the
-/// value the record carries, decoded from its JSON and written as TOML.
+/// as hand-written text: each string and number is the value the record
+/// carries, decoded from its JSON and written as TOML. **It carries no
+/// identity**, per `weaver-types-Spec` section 2: a diagnostic replay's
+/// identity is the preloaded record's own `message.system` events, which the
+/// agent's open seats from the state member, and the agent's parse refuses an
+/// identity in the declaration by name.
 pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, DeriveRefusal> {
     let session = events
         .first()
@@ -199,28 +202,6 @@ pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, Derive
         )?,
         "tunable-values.context-capacity",
     )?;
-    // The seated prefix: the turnless message.system events at the run's
-    // opening, in landing order, each payload carried value for value.
-    let prefix: Vec<&str> = events
-        .iter()
-        .filter(|e| e.envelope.kind == "message.system" && e.envelope.turn.is_none())
-        .filter_map(|e| e.payload.as_deref().map(|p| p.get()))
-        .collect();
-    if prefix.is_empty() {
-        return Err(DeriveRefusal::MemberAbsent { member: "identity" });
-    }
-    let identity = prefix
-        .iter()
-        .map(|payload| {
-            let value: serde_json::Value = serde_json::from_str(payload)
-                .map_err(|_| DeriveRefusal::MemberAbsent { member: "identity" })?;
-            carried(value).map_err(|met| DeriveRefusal::MemberUncarried {
-                member: "identity",
-                met,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
     let mut model_binding = toml::Table::new();
     model_binding.insert("artifact".into(), artifact.into());
     model_binding.insert(
@@ -246,7 +227,6 @@ pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, Derive
         decoder.insert("field-election".into(), field.into());
     }
     decoder.insert("surprisal-election".into(), inputs.surprisal.into());
-    decoder.insert("identity".into(), toml::Value::Array(identity));
     decoder.insert("tunable-values".into(), tunable.into());
     let mut spu = toml::Table::new();
     spu.insert("decoder".into(), decoder.into());
