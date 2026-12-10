@@ -391,6 +391,30 @@ fn a_surrogate_pair_crosses_as_its_character() {
     );
 }
 
+/// **The declaration carries no `permission-mode`**, per `weaver-analysis-Spec`
+/// section 3's fixed values: the agent retired the member on 2026-10-16 and its
+/// declaration parse refuses it by name, so a derivation that wrote it would be
+/// refused whole. `tool-set` remains the one fixed spelling.
+///
+/// Perturbation: restore the `permission-mode` insert in `src/declare.rs` and
+/// this fails, as does the pinned surrogate fixture. Watched under exactly that
+/// change.
+#[test]
+fn the_declaration_carries_no_retired_permission_mode() {
+    let declaration =
+        weaver_analysis::derive(&parse_record(SOURCE), &inputs()).expect("the record is whole");
+    let table = declared(&declaration);
+    assert!(
+        table.get("permission-mode").is_none(),
+        "the retired member is not written: {declaration}"
+    );
+    assert_eq!(
+        at(&table, "tool-set").as_array().map(Vec::len),
+        Some(0),
+        "{declaration}"
+    );
+}
+
 /// **A recorded seed the declaration's integer cannot hold refuses the
 /// derivation, naming the member**, per `determinism-matrix-Spec` section 4's
 /// declared-seed domain of 0 to `i64::MAX`: written as it stands it is a
