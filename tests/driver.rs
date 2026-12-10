@@ -336,11 +336,22 @@ fn the_declaration_derives_every_source_run_fact() {
         Some(1024)
     );
     assert_eq!(at(&d, "binding-kind").as_str(), Some("diagnostic"));
+    // **The declaration carries no identity**, per `weaver-types-Spec`
+    // section 2: the replay's identity is the preloaded record's own, and the
+    // agent's parse refuses an identity in the declaration by name, though the
+    // record holds a seated prefix to copy. Perturbation: restore the
+    // `identity` insert in `src/declare.rs` and this fails, as does the
+    // pinned surrogate fixture. Watched under exactly that change.
+    assert!(SOURCE.contains("You are Karl"), "the record holds a prefix");
     assert!(
-        at(&d, "spu-instruction.decoder.identity.0.content.0.text")
-            .as_str()
-            .is_some_and(|t| t.starts_with("You are Karl")),
-        "the seated prefix crosses value for value"
+        !at(&d, "spu-instruction.decoder")
+            .as_table()
+            .is_some_and(|decoder| decoder.contains_key("identity")),
+        "a diagnostic declaration carries no identity: {declaration}"
+    );
+    assert!(
+        !declaration.contains("You are Karl"),
+        "nothing of the prefix is written: {declaration}"
     );
     assert!(
         !d.contains_key("gate-instruction"),
@@ -365,17 +376,17 @@ fn the_declaration_derives_every_source_run_fact() {
 /// **A character the record escapes as a surrogate pair crosses as that
 /// character**, the declaration being written by the toml crate rather than
 /// respelled from the JSON: a respelling copied `\ud83d\ude00` as two escapes
-/// TOML refuses. The derived text is pinned byte for byte in
-/// `fixtures/derived-surrogate.toml`, and `weaver-types`'s config tests parse
-/// that same file with `weaver_types::parse`, this crate linking no
-/// `weaver-*` crate to do it itself.
+/// TOML refuses. The artifact path is the record's one free string the
+/// declaration carries, so the pair rides in it. The derived text is pinned
+/// byte for byte in `fixtures/derived-surrogate.toml`, which the suite
+/// repository's grammar test reads as TOML 1.0.
 ///
-/// Perturbation: carry each payload string as its JSON text rather than its
-/// decoded value and the pinned bytes and the character both fail. Watched
-/// under exactly that change.
+/// Perturbation: carry the artifact as its JSON text rather than its decoded
+/// value and the pinned bytes and the character both fail. Watched under
+/// exactly that change.
 #[test]
 fn a_surrogate_pair_crosses_as_its_character() {
-    let source = SOURCE.replace("You are Karl", "You are Karl \\ud83d\\ude00");
+    let source = SOURCE.replace("q8_0.gguf", "q8_0 \\ud83d\\ude00.gguf");
     assert_ne!(source, SOURCE, "the escape landed in the record");
     let declaration =
         weaver_analysis::derive(&parse_record(&source), &inputs()).expect("the record is whole");
@@ -383,10 +394,10 @@ fn a_surrogate_pair_crosses_as_its_character() {
     assert!(
         at(
             &declared(&declaration),
-            "spu-instruction.decoder.identity.0.content.0.text"
+            "spu-instruction.decoder.model-binding.artifact"
         )
         .as_str()
-        .is_some_and(|t| t.starts_with("You are Karl \u{1F600}")),
+        .is_some_and(|t| t.ends_with("q8_0 \u{1F600}.gguf")),
         "{declaration}"
     );
 }
