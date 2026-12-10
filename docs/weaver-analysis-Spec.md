@@ -262,6 +262,12 @@ crosses verbatim. This new obligation belongs to
 existing semantic-skip instrument. The charter's section 4 makes the same
 distinction.
 
+**`tool.return_rejected`'s `raw_envelope` may be a string or an object, and the two
+rules above cover both.** Since toddwbucy/WeaverAgent#312 the agent records it as an
+escaped JSON string, and an earlier record could hold it as an embedded value. No
+semantic reader here reads the event, so it is skipped, and raw reconstruction carries
+an elected payload as the record spelled it, whichever shape that is.
+
 **A member a record does not carry is absent and is never derived from the members
 beside it.** That is the harder direction of the same rule, per the charter's
 section 4 and `weaver-trace-PRD` section 6, and this crate is where it costs
@@ -449,7 +455,7 @@ from: weaver-analysis
 to: analysis-declaration-derives-from-the-record
 ```
 
-**Four members are the analyst's inputs and three take fixed values.**
+**Four members are the analyst's inputs and two take fixed values.**
 Device placement, the readers' elections, the diagnostic sink, and the distinct
 diagnostic destination arrive from the invocation, per the charter's four exceptions.
 **The sink's
@@ -459,10 +465,13 @@ that the run retains nothing and the reading is taken as the stream
 drains, and the analyst who elects a file is declining that licence and
 keeping a capture. A derivation that could only write one shape would
 make that election the crate's rather than the operator's. `binding-kind` is
-`diagnostic` by construction, `tool-set` takes the empty list, and
-`permission-mode` takes `ask` - the fixed values for members the record
-does not carry and a run under this binding never reads, stated here so
-the derivation writes a spelling rather than a guess.
+`diagnostic` by construction and `tool-set` takes the empty list - the fixed values
+for members the record does not carry and a run under this binding never reads,
+stated here so the derivation writes a spelling rather than a guess. **No
+`permission-mode` is written**: the agent retired the member on the operator's ruling
+of 2026-10-16 (toddwbucy/WeaverAgent#29), the elected command set becoming the
+permission, and its declaration parse refuses the key by name, so a derivation that
+wrote it would be refused whole.
 
 **`derive` requires `--as <session>` for the diagnostic destination.** The name is
 nonempty and differs from the one source session whose evidence is being derived. The
@@ -1471,9 +1480,11 @@ are not subtracted, which names the first draw and not the prefix.
 **Recorded-election instruments.** `tests/driver.rs` watches the CLI wire and
 refusals described below, with the remaining destination-agreement watch named
 beside its obligation. The three-way comparison with an independent tee is a
-separate live instrument in the state crate's in-file suite. It is ignored by
-default and requires scratch PostgreSQL, `unshare -Ur`, and a prebuilt analysis
-binary. It cites state claims, not `analysis-reconstruction-follows-recorded-election`,
+separate live instrument in the state crate's preload-door suite. It is ignored by
+default, stands on the embedded sqlite member and runs inside a user namespace, and
+it drives an in-tree client written to the door's wire rather than this crate's
+binary, since the operator's ruling of 2026-10-04 put this crate out of that
+repository's concern. It cites state claims, not `analysis-reconstruction-follows-recorded-election`,
 and is not that row's instrument. The tee is reached through state's test-only
 trace dependency, rather than through a new link from this crate.
 

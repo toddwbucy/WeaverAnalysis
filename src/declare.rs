@@ -5,9 +5,9 @@
 //! issue #394: every fact of the source run comes from the record, so the
 //! diagnostic run is correct to the run and never to the analyst's memory.
 //! Four members are the analyst's inputs - device placement, the readers'
-//! elections, the diagnostic sink, and destination - and two take the fixed spellings
-//! the Spec names for members the record does not carry and a run under
-//! this binding never reads.
+//! elections, the diagnostic sink, and destination - and one, the tool set,
+//! takes the fixed spelling the Spec names for a member the record does not
+//! carry and a run under this binding never reads.
 
 use crate::record::{Event, value_at};
 
@@ -258,11 +258,11 @@ pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, Derive
     let mut declaration = toml::Table::new();
     declaration.insert("session".into(), inputs.destination.clone().into());
     declaration.insert("binding-kind".into(), "diagnostic".into());
-    // The fixed spellings, per the Spec: members the record does not carry
-    // and a run under this binding never reads take a spelling rather than
-    // a guess.
+    // The fixed spelling, per the Spec: a member the record does not carry
+    // and a run under this binding never reads takes a spelling rather than
+    // a guess. `permission-mode` is not written: the agent retired it on
+    // 2026-10-16 and its parse refuses it by name.
     declaration.insert("tool-set".into(), toml::Value::Array(Vec::new()));
-    declaration.insert("permission-mode".into(), "ask".into());
     declaration.insert("spu-instruction".into(), spu.into());
     declaration.insert("trace-sink".into(), sink.into());
     Ok(toml::to_string(&declaration).expect("a table of strings, numbers and tables writes"))
