@@ -436,10 +436,11 @@ entry carries:
 - **`opening`**, the kind of the run's first event as the reading drained it, where that
   is an opening kind: `load` for a serving run and `replay.opened` for a diagnostic one.
   Absent where the drain began after the run's opening and so saw no opening;
-- **`bracket`**, the `outcome.kind` the run's `replay.closed` carried, as the record
-  spelled it, where that close was drained. Absent otherwise: a run opening with `load`
-  has no bracket, and a run opening with `replay.opened` and naming no `bracket` is a
-  bracket that did not close.
+- **`bracket`**, the `outcome.kind` the run's first `replay.closed` stating one carried,
+  as the record spelled it, where that close was drained. A later close for the run
+  neither replaces nor clears it, which is the close a reading of the run answers by.
+  Absent otherwise: a run opening with `load` has no bracket, and a run opening with
+  `replay.opened` and naming no `bracket` is a bracket that did not close.
 
 Section 5 states what the reader owes on them.
 

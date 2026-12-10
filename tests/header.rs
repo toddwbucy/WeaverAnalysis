@@ -297,7 +297,8 @@ fn facts_of(arguments: &[&str], stdin: Option<&str>) -> serde_json::Value {
 /// opening kind and, where its close landed, its bracket's outcome, each as
 /// the record spelled it. A serving run names `load` and no bracket; a
 /// certified replay names `replay.opened` and `certified`; an abandoned one
-/// `abandoned`; a replay whose close never landed names its opening alone,
+/// `abandoned`; a later close changes nothing; a replay whose close never
+/// landed names its opening alone,
 /// the unclosed answer; and a drain begun after a run's opening names no
 /// opening, since what it saw first opens nothing. Only the runs the header
 /// names are described.
@@ -305,7 +306,8 @@ fn facts_of(arguments: &[&str], stdin: Option<&str>) -> serde_json::Value {
 /// Perturbations: drop `.facts(..)` from `signals` and its cases fail; take
 /// the opening from whatever event a run first drains and the mid-run case
 /// fails; take the outcome from the close's whole payload and the bracket
-/// cases fail; describe every drained run rather than the named ones and the
+/// cases fail; let every close replace the bracket and the re-closed case
+/// fails; describe every drained run rather than the named ones and the
 /// transcript case fails. Watched under each.
 #[test]
 fn each_run_carries_the_records_own_facts() {
@@ -343,6 +345,20 @@ fn each_run_carries_the_records_own_facts() {
         facts_of(&["runs", "-"], Some(&unclosed)),
         serde_json::json!([{"run": REPLAY, "opening": "replay.opened"}])
     );
+    // A later close neither replaces nor clears the first stated outcome,
+    // which is the one the reading itself answers by.
+    let reclosed = format!(
+        "{CERTIFIED}{}\n{}\n",
+        r#"{"session":"s-karl-1","run":"2026-09-01T01:29:13.421Z-karl-098198ee15c3580f","sequence":"15","kind":"replay.closed","payload":{"outcome":{"kind":"abandoned"}}}"#,
+        r#"{"session":"s-karl-1","run":"2026-09-01T01:29:13.421Z-karl-098198ee15c3580f","sequence":"16","kind":"replay.closed","payload":{}}"#,
+    );
+    for verb in ["runs", "read"] {
+        assert_eq!(
+            facts_of(&[verb, "-"], Some(&reclosed)),
+            serde_json::json!([{"run": REPLAY, "opening": "replay.opened", "bracket": "certified"}]),
+            "{verb}"
+        );
+    }
     let serving_run = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046";
     let mid_run: String = SERVING
         .lines()

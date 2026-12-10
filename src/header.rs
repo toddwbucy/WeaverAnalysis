@@ -19,14 +19,15 @@
 //! `weaver-analysis-web-contract` section 2.3 as of 2026-12-10 (this
 //! repository's issue #11): each run's opening kind, `load` for a serving run
 //! and `replay.opened` for a diagnostic one, and its bracket's outcome where
-//! its `replay.closed` landed, so a reader tells a serving series from a
-//! certified diagnostic one by what the record said rather than by trusting
-//! that a gate ran upstream. Each is the record's own spelling and each is
-//! absent where the drain did not see it: a run whose first drained event is
-//! neither opening kind, as a drain begun mid-run sees it, names no opening,
-//! and a run whose close was not drained names no bracket, which for a
-//! `replay.opened` run is the unclosed answer. The facts are those of the
-//! runs the header names, and of every run drained where it names none.
+//! its first `replay.closed` stating one landed, so a reader tells a serving
+//! series from a certified diagnostic one by what the record said rather than
+//! by trusting that a gate ran upstream. Each is the record's own spelling
+//! and each is absent where the drain did not see it: a run whose first
+//! drained event is neither opening kind, as a drain begun mid-run sees it,
+//! names no opening, and a run whose close was not drained names no bracket,
+//! which for a `replay.opened` run is the unclosed answer. The facts are
+//! those of the runs the header names, and of every run drained where it
+//! names none.
 
 use std::io::{BufRead, Read};
 
@@ -132,7 +133,8 @@ pub struct RunFact {
     /// kind: `load` or `replay.opened`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opening: Option<String>,
-    /// The `outcome.kind` the run's `replay.closed` carried, where it landed.
+    /// The `outcome.kind` the run's first `replay.closed` stating one
+    /// carried, where it landed. A later close changes nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bracket: Option<String>,
 }
@@ -169,7 +171,11 @@ impl Reader for Facts {
                 self.seen.len() - 1
             }
         };
-        if kind == "replay.closed" {
+        // **The first close that states an outcome is the run's bracket**, and
+        // a later close neither replaces nor clears it: the rule `brackets`
+        // fills a reading by, and the one `signals` and `lens` meet by
+        // stopping at the run's first close.
+        if kind == "replay.closed" && self.seen[at].bracket.is_none() {
             self.seen[at].bracket = event
                 .payload
                 .as_deref()
