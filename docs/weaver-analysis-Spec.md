@@ -262,6 +262,12 @@ crosses verbatim. This new obligation belongs to
 existing semantic-skip instrument. The charter's section 4 makes the same
 distinction.
 
+**`tool.return_rejected`'s `raw_envelope` may be a string or an object, and the two
+rules above cover both.** Since toddwbucy/WeaverAgent#312 the agent records it as an
+escaped JSON string, and an earlier record could hold it as an embedded value. No
+semantic reader here reads the event, so it is skipped, and raw reconstruction carries
+an elected payload as the record spelled it, whichever shape that is.
+
 **A member a record does not carry is absent and is never derived from the members
 beside it.** That is the harder direction of the same rule, per the charter's
 section 4 and `weaver-trace-PRD` section 6, and this crate is where it costs
