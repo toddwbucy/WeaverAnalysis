@@ -1178,6 +1178,10 @@ compose more than one generation or other content into it. **No per-point text
 crosses**: the record carries no token's surface form, and recovering one needs the
 artifact's tokenizer, which this crate never holds. A generation whose `model.output`
 the record does not hold carries no text, absent rather than borrowed from another.
+**The run's text with its messages is the `transcript` reading's**, below, which joins
+the series on the run and the generation's index. `weaver-analysis-web-contract` section
+2.1 names both carriers, as of 2026-12-10 on #10, and keeps the rule that the token
+identifier crosses and its surface text does not.
 
 **A reader that closes early ends every verb quietly, as of 2026-12-02** (#5). Every
 write to the standard output goes through one function. A write to a closed pipe ends
@@ -1299,7 +1303,7 @@ saying so, not that the run is absent.
 
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
-`runs`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
+`runs`, `transcript`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
 `preload` a preload's report, neither a reading, and neither carries it.
 
 The header is the member `header`, put first on the verb's own first line. It is spliced
@@ -1308,7 +1312,8 @@ byte for byte. It names:
 - `verb`;
 - `emitter`, the crate and its version;
 - `records`, each input's sha256 and length;
-- `runs`, the runs the reading covers, where the verb names them.
+- `runs`, the runs the reading covers, where the verb names them;
+- `facts`, the record's own facts once per run, as of 2026-12-10 (#11).
 
 **`records` is present only where every input was read to its end before the first
 line.** The inputs drained from a stream pass through a counting reader that hashes what
@@ -1316,6 +1321,25 @@ its reader consumes and knows whether the reader reached the end; inputs read wh
 hashed whole. `field` answers as it drains, and `signals` over a diagnostic record stops
 at the bracket's close, so neither can name an input it has not seen whole, and neither
 does.
+
+**`facts` carries each run's opening kind and bracket outcome**, per
+`weaver-analysis-web-contract` section 2.3 as of 2026-12-10 (#11), so a reader tells a
+serving run from a certified diagnostic one by what the record said rather than by
+trusting that the gate above ran upstream. One entry per run the header names, in that
+order, or per run drained where it names none, each carrying `run`, `opening` and
+`bracket`:
+- `opening` is the kind of the run's first drained event where that is `load` or
+  `replay.opened`, and is absent where the drain began after the run's opening;
+- `bracket` is the `outcome.kind` the run's `replay.closed` carried, spelled as the
+  record spelled it, and is absent where no close for the run was drained. A
+  `replay.opened` run with no `bracket` is the unclosed answer, and a `load` run has
+  none.
+
+The facts are drained beside each verb's own reader, never deciding its answer, and are
+read from the record held whole where the verb holds it whole. `field` writes its first
+line before it has drained its input, so it carries none, on the same ground it names
+no record. The gate itself is unchanged: `signals` still refuses an uncertified
+diagnostic record before writing a line.
 
 **How this crate reaches the sink follows the operator's declaration and not this
 document.** The charter's section 3 assumes no discriminant, so this crate takes a
@@ -1458,7 +1482,13 @@ crate depending on this one, read from cargo's declared dependencies of every me
     nothing on consume, or hashes on `fill_buf` as well;
   - only an input read to its end is named, watched to fail when every input is named,
     which the diagnostic `signals` case refutes, and when `field` names a run it was
-    not asked for.
+    not asked for;
+  - each run carries the record's own facts, `load` and no bracket for a serving run,
+    `replay.opened` with `certified` or `abandoned` for a closed replay, the opening alone
+    for an unclosed one and no opening for a drain begun mid-run, watched to fail when
+    `signals` drops the member, when the opening is taken from any first event, when the
+    bracket is read from the close's whole outcome, and when every drained run is
+    described rather than the named ones.
 - A closed reader ends the verb quietly: status 141 and an empty standard error,
   watched to fail when the summary is written with `println!` again, which panics
   with status 101 (`tests/stream.rs`).
