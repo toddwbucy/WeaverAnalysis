@@ -223,7 +223,15 @@ rather than carried on the wire.
 **The token identifier crosses and its surface text does not.** Detokenizing
 is the reader's, because the tokenizer that answers it is the artifact's and
 this seam carries the artifact's identity, on the summary, and never the
-artifact.
+artifact. **The text crosses at the grain the record holds it instead**, as of
+2026-12-10 on this repository's issue #10. Each generation's text rides the summary as
+`emission`, per section 2.2, and **the run's text rides the `transcript` reading**: each
+message's `role` and `content` and each generation's `emission`, as the record spelled
+them, one line each in landing order, each generation line carrying `generation`, its
+index among the summary's entries for the run. A reader shows the turn's text above its
+series by joining on the run and that index, with no alignment of tokens to characters.
+The record carries the drawn tokens as identifiers and each generation's text whole, and
+no per-token text, so no reading derives one.
 
 ### 2.2 The summary
 
@@ -419,8 +427,23 @@ series never changes what a summary entry says.
 ### 2.3 The record's own facts ride beside both
 
 **The opening kind and the bracket outcome**, which are how a record says
-which record it is and whether its bracket closed certified. Section 5
-states what the reader owes on them.
+which record it is and whether its bracket closed certified. **They cross once per run,
+as the header's `facts` member of section 2.4**, as of 2026-12-10 on this repository's
+issue #11, so they ride the first line beside the summary and ahead of the series. Each
+entry carries:
+
+- **`run`**, the run it describes;
+- **`opening`**, the kind of the run's first event as the reading drained it, where that
+  is an opening kind: `load` for a serving run and `replay.opened` for a diagnostic one.
+  Absent where the drain began after the run's opening and so saw no opening;
+- **`bracket`**, the `outcome.kind` the run's first `replay.closed` stating a recognized
+  one carried, `certified`, `diverged` or `abandoned`, where that close was drained. A
+  later close for the run neither replaces nor clears it, which is the close a reading
+  of the run answers by. Absent otherwise: a run opening with `load` has no bracket, and
+  a run opening with `replay.opened` and naming no `bracket` either never closed or
+  closed stating no recognized outcome. The reader treats both as not certified.
+
+Section 5 states what the reader owes on them.
 
 ### 2.4 The header rides every reading's first line
 
@@ -438,6 +461,11 @@ them where they were. The header carries:
   bytes it had not seen. A reader that needs the copy's identity then takes it from the
   copy it holds.
 - **`runs`**, the runs the reading covers, where it names them.
+- **`facts`**, as of 2026-12-10, the record's own facts of section 2.3, one entry per run
+  the header names, in that order, or per run the reading drained where it names none.
+  Present on every reading but `field`, which writes its first line before it has
+  drained its input. Its absence means an emitter older than 2026-12-10, or a `field`
+  reading.
 
 Its absence means an emitter older than 2026-12-02. A reader may refuse an emitter it
 does not know by `emitter`; the contract does not require it to.
@@ -553,11 +581,13 @@ section 2.7, so nothing on a screen is computed from the wire.
 from an uncertified replay is a picture of an unknown run, exactly as a
 readout is, per `weaver-diagnostic-PRD` section 4.
 
-The emitter reports the record's opening kind and its bracket outcome and
-leaves the judgment to its caller, which is what it does today. **The reader
-is that caller and owes the judgment**: a diagnostic record whose bracket
-did not close certified is not drawn, and the refusal names the outcome
-rather than rendering an empty view.
+The emitter reports the record's opening kind and its bracket outcome on the header's
+`facts`, per section 2.3, and also applies the gate itself: `signals` over a diagnostic
+record whose bracket did not close certified writes no line and refuses naming the
+outcome. **The reader still owes the judgment**, reading it from `facts` rather than
+trusting that the gate ran upstream: a run whose `opening` is `replay.opened` and whose
+`bracket` is not `certified`, or is absent, is not drawn, and the refusal names the
+outcome rather than rendering an empty view.
 
 This gate is `weaver-analysis-Spec` section 5's and is not restated here.
 
@@ -593,7 +623,8 @@ meaning changes is a new member beside the old, and the old one's retirement
 is its own act.
 
 **The header of section 2.4 is an added member under this rule**, first on its line and
-beside every member the line already carried, never in place of one.
+beside every member the line already carried, never in place of one, and so is its
+`facts` member of 2026-12-10.
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction

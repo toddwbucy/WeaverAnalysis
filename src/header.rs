@@ -14,11 +14,29 @@
 //! answers as it drains, `field`, writes its first line before it has seen
 //! its input's end, and an input it has not seen whole has no digest it can
 //! vouch for. `runs` is present where the verb names the runs it read.
+//!
+//! **`facts` carries the record's own facts once per run**, per
+//! `weaver-analysis-web-contract` section 2.3 as of 2026-12-10 (this
+//! repository's issue #11): each run's opening kind, `load` for a serving run
+//! and `replay.opened` for a diagnostic one, and its bracket's outcome where
+//! its first `replay.closed` stating a recognized one landed, so a reader
+//! tells a serving series from a certified diagnostic one by what the record
+//! said rather than by trusting that a gate ran upstream. Each is the
+//! record's own spelling and each is absent where the drain did not see it: a
+//! run whose first drained event is neither opening kind, as a drain begun
+//! mid-run sees it, names no opening, and a run with no drained close stating
+//! a recognized outcome names no bracket, which a reader of a `replay.opened`
+//! run reads as not certified, whether the bracket never closed or closed
+//! stating no outcome it knows. The facts are those of the runs the header
+//! names, and of every run drained where it names none.
 
 use std::io::{BufRead, Read};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+
+use crate::record::{Event, value_at};
+use crate::stream::{Reader, Step};
 
 /// The emitter, named by the crate and its version.
 pub fn emitter() -> String {
@@ -51,6 +69,8 @@ pub struct Header {
     pub records: Option<Vec<RecordRead>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runs: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facts: Option<Vec<RunFact>>,
 }
 
 impl Header {
@@ -60,6 +80,7 @@ impl Header {
             emitter: emitter(),
             records: None,
             runs: None,
+            facts: None,
         }
     }
 
@@ -71,6 +92,21 @@ impl Header {
 
     pub fn runs(mut self, runs: Vec<String>) -> Self {
         self.runs = Some(runs);
+        self
+    }
+
+    /// The record's facts for the runs this header names, in the order it
+    /// names them, or for every run drained where it names none. Called
+    /// after `runs`. Absent where no run is covered.
+    pub fn facts(mut self, facts: &Facts) -> Self {
+        let chosen: Vec<RunFact> = match &self.runs {
+            Some(runs) => runs
+                .iter()
+                .filter_map(|run| facts.seen.iter().find(|f| &f.run == run).cloned())
+                .collect(),
+            None => facts.seen.clone(),
+        };
+        self.facts = (!chosen.is_empty()).then_some(chosen);
         self
     }
 
@@ -87,6 +123,96 @@ impl Header {
         } else {
             format!("{{\"header\":{header},{body}")
         }
+    }
+}
+
+/// One run's facts as the record stated them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunFact {
+    pub run: String,
+    /// The kind of the run's first drained event, where it is an opening
+    /// kind: `load` or `replay.opened`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening: Option<String>,
+    /// The `outcome.kind` the run's first `replay.closed` stating a
+    /// recognized one carried, `certified`, `diverged` or `abandoned`, where
+    /// it landed. A later close changes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bracket: Option<String>,
+}
+
+/// The facts of every run drained, in the order each run first landed. It
+/// rides beside a verb's own reader through [`Both`], or reads a record held
+/// whole through [`Facts::of`], and never refuses or stops a drain.
+#[derive(Debug, Clone, Default)]
+pub struct Facts {
+    seen: Vec<RunFact>,
+}
+
+impl Facts {
+    pub fn of(events: &[Event]) -> Self {
+        let mut facts = Self::default();
+        for event in events {
+            facts.event(event);
+        }
+        facts
+    }
+}
+
+impl Reader for Facts {
+    fn event(&mut self, event: &Event) -> Step {
+        let kind = event.envelope.kind.as_str();
+        let at = match self.seen.iter().position(|f| f.run == event.envelope.run) {
+            Some(at) => at,
+            None => {
+                self.seen.push(RunFact {
+                    run: event.envelope.run.clone(),
+                    opening: matches!(kind, "load" | "replay.opened").then(|| kind.to_string()),
+                    bracket: None,
+                });
+                self.seen.len() - 1
+            }
+        };
+        // **The first close that states a recognized outcome is the run's
+        // bracket**, and a later close neither replaces nor clears it: the rule
+        // `brackets` fills a reading by. `signals` and `lens` stop at the run's
+        // first close and refuse any but `certified`, so where they write a
+        // header the two agree.
+        if kind == "replay.closed" && self.seen[at].bracket.is_none() {
+            self.seen[at].bracket = event
+                .payload
+                .as_deref()
+                .and_then(|p| value_at(p, "outcome.kind"))
+                .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+                .filter(|k| matches!(k.as_str(), "certified" | "diverged" | "abandoned"));
+        }
+        Step::Continue
+    }
+}
+
+/// A verb's reader with the facts drained beside it: each line reaches both
+/// within the one call, so a close the reader stops on is a close the facts
+/// hold, and the reader's own answer is the drain's.
+pub struct Both<'a> {
+    pub facts: &'a mut Facts,
+    pub reader: &'a mut dyn Reader,
+}
+
+impl Reader for Both<'_> {
+    fn event(&mut self, event: &Event) -> Step {
+        self.facts.event(event);
+        self.reader.event(event)
+    }
+
+    fn line(&mut self, line: &str) -> Step {
+        if let Some(event) = Event::parse(line) {
+            self.facts.event(&event);
+        }
+        self.reader.line(line)
+    }
+
+    fn end(&mut self) -> Step {
+        self.reader.end()
     }
 }
 

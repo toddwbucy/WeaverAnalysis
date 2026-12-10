@@ -383,7 +383,8 @@ fn run_read(trace: &str) -> std::process::ExitCode {
                 .records(vec![Some(weaver_analysis::header::RecordRead::of_bytes(
                     text.as_bytes(),
                 ))])
-                .runs(passes.iter().map(|p| p.run.clone()).collect());
+                .runs(passes.iter().map(|p| p.run.clone()).collect())
+                .facts(&weaver_analysis::header::Facts::of(&events));
             for (index, pass) in passes.iter().enumerate() {
                 let line = serde_json::json!({
                         "run": pass.run,
@@ -426,12 +427,19 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         );
         return std::process::ExitCode::FAILURE;
     };
-    let header = weaver_analysis::header::Header::new("compare").records(vec![
-        Some(weaver_analysis::header::RecordRead::of_bytes(a.as_bytes())),
-        Some(weaver_analysis::header::RecordRead::of_bytes(b.as_bytes())),
-    ]);
-    let left = weaver_analysis::Capture::of(&parse_record(&a));
-    let right = weaver_analysis::Capture::of(&parse_record(&b));
+    let (a_events, b_events) = (parse_record(&a), parse_record(&b));
+    let mut facts = weaver_analysis::header::Facts::of(&a_events);
+    for event in &b_events {
+        weaver_analysis::stream::Reader::event(&mut facts, event);
+    }
+    let header = weaver_analysis::header::Header::new("compare")
+        .records(vec![
+            Some(weaver_analysis::header::RecordRead::of_bytes(a.as_bytes())),
+            Some(weaver_analysis::header::RecordRead::of_bytes(b.as_bytes())),
+        ])
+        .facts(&facts);
+    let left = weaver_analysis::Capture::of(&a_events);
+    let right = weaver_analysis::Capture::of(&b_events);
     match weaver_analysis::compare(&left, &right) {
         weaver_analysis::Comparison::Identical { positions, values } => {
             let verdict = serde_json::json!({
@@ -474,10 +482,13 @@ fn run_runs(record: &str) -> std::process::ExitCode {
         Err(error) => return refuse(format!("the record does not open: {error}")),
     };
     let mut inventory = weaver_analysis::inventory::Inventory::default();
+    let mut facts = weaver_analysis::header::Facts::default();
     let mut source = weaver_analysis::header::Counted::new(source);
-    if let weaver_analysis::Drained::Refused(why) =
-        weaver_analysis::drain(&mut source, &mut inventory)
-    {
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut inventory,
+    };
+    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
         return refuse(why);
     }
     let entries = inventory.finish();
@@ -486,7 +497,8 @@ fn run_runs(record: &str) -> std::process::ExitCode {
     }
     let header = weaver_analysis::header::Header::new("runs")
         .records(vec![source.record()])
-        .runs(entries.iter().map(|e| e.run.clone()).collect());
+        .runs(entries.iter().map(|e| e.run.clone()).collect())
+        .facts(&facts);
     for (index, entry) in entries.iter().enumerate() {
         let line = serde_json::to_string(entry).expect("an entry serializes");
         if index == 0 {
@@ -517,9 +529,12 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
     };
     let mut source = weaver_analysis::header::Counted::new(source);
     let mut transcript = weaver_analysis::transcript::Transcript::new(asked.clone());
-    if let weaver_analysis::Drained::Refused(why) =
-        weaver_analysis::drain(&mut source, &mut transcript)
-    {
+    let mut facts = weaver_analysis::header::Facts::default();
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut transcript,
+    };
+    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
         return refuse(why);
     }
     if let Some(second) = &transcript.second {
@@ -539,7 +554,8 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
     }
     let header = weaver_analysis::header::Header::new("transcript")
         .records(vec![source.record()])
-        .runs(vec![run]);
+        .runs(vec![run])
+        .facts(&facts);
     for (index, line) in transcript.lines.iter().enumerate() {
         let line = serde_json::to_string(line).expect("a line serializes");
         if index == 0 {
@@ -583,12 +599,18 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     }
     // Each input's read, in invocation order, for the header.
     let read = std::cell::RefCell::new(Vec::new());
+    let facts = std::cell::RefCell::new(weaver_analysis::header::Facts::default());
     let collect = |path: &str| -> Result<weaver_analysis::runs::Collector, String> {
         let source = weaver_analysis::stream::open(path)
             .map_err(|error| format!("the record {path} does not open: {error}"))?;
         let mut source = weaver_analysis::header::Counted::new(source);
         let mut collector = weaver_analysis::runs::Collector::default();
-        let drained = weaver_analysis::drain(&mut source, &mut collector);
+        let mut facts = facts.borrow_mut();
+        let mut both = weaver_analysis::header::Both {
+            facts: &mut facts,
+            reader: &mut collector,
+        };
+        let drained = weaver_analysis::drain(&mut source, &mut both);
         read.borrow_mut().push(source.record());
         match drained {
             weaver_analysis::Drained::Refused(why) => Err(why),
@@ -676,7 +698,8 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     let (left, right) = pair;
     let header = weaver_analysis::header::Header::new("compare-runs")
         .records(read.into_inner())
-        .runs(vec![left.run.clone(), right.run.clone()]);
+        .runs(vec![left.run.clone(), right.run.clone()])
+        .facts(&facts.borrow());
     match weaver_analysis::compare_runs(&left, &right) {
         weaver_analysis::RunComparison::Identical {
             generations,
@@ -907,6 +930,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         Err(error) => return refused(format!("the record does not open: {error}")),
     };
     let mut source = weaver_analysis::header::Counted::new(source);
+    let mut facts = weaver_analysis::header::Facts::default();
     let mut ranks: Vec<usize> = Vec::new();
     let mut faults: Vec<String> = Vec::new();
     let mut drawn: std::collections::BTreeMap<weaver_analysis::capture::Key, u32> =
@@ -930,8 +954,12 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
             positions.clone().unwrap_or_default(),
             &mut pair,
         );
+        let mut both = weaver_analysis::header::Both {
+            facts: &mut facts,
+            reader: &mut reader,
+        };
         if let weaver_analysis::Drained::Refused(why) =
-            weaver_analysis::drain(&mut source, &mut reader)
+            weaver_analysis::drain(&mut source, &mut both)
         {
             return refused(why);
         }
@@ -969,7 +997,9 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
     let top1 = ranks.iter().filter(|r| **r == 0).count();
     let top5 = ranks.iter().filter(|r| **r < 5).count();
     let top5_rate = top5 as f64 / ranks.len() as f64;
-    let header = weaver_analysis::header::Header::new("lens").records(vec![source.record()]);
+    let header = weaver_analysis::header::Header::new("lens")
+        .records(vec![source.record()])
+        .facts(&facts);
     outln!(
         "{}",
         header.first(
@@ -1111,9 +1141,13 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
         }
     };
     let mut reader = weaver_analysis::Signals::with_deposit(deposit);
+    let mut facts = weaver_analysis::header::Facts::default();
     let mut source = weaver_analysis::header::Counted::new(source);
-    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut reader)
-    {
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut reader,
+    };
+    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }
@@ -1173,7 +1207,8 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
     }
     let header = weaver_analysis::header::Header::new("signals")
         .records(vec![source.record()])
-        .runs(runs);
+        .runs(runs)
+        .facts(&facts);
     outln!("{}", header.first(&summary));
     for point in &series.points {
         outln!("{}", render_point(point));
