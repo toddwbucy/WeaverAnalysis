@@ -19,15 +19,16 @@
 //! `weaver-analysis-web-contract` section 2.3 as of 2026-12-10 (this
 //! repository's issue #11): each run's opening kind, `load` for a serving run
 //! and `replay.opened` for a diagnostic one, and its bracket's outcome where
-//! its first `replay.closed` stating one landed, so a reader tells a serving
-//! series from a certified diagnostic one by what the record said rather than
-//! by trusting that a gate ran upstream. Each is the record's own spelling
-//! and each is absent where the drain did not see it: a run whose first
-//! drained event is neither opening kind, as a drain begun mid-run sees it,
-//! names no opening, and a run whose close was not drained names no bracket,
-//! which for a `replay.opened` run is the unclosed answer. The facts are
-//! those of the runs the header names, and of every run drained where it
-//! names none.
+//! its first `replay.closed` stating a recognized one landed, so a reader
+//! tells a serving series from a certified diagnostic one by what the record
+//! said rather than by trusting that a gate ran upstream. Each is the
+//! record's own spelling and each is absent where the drain did not see it: a
+//! run whose first drained event is neither opening kind, as a drain begun
+//! mid-run sees it, names no opening, and a run with no drained close stating
+//! a recognized outcome names no bracket, which a reader of a `replay.opened`
+//! run reads as not certified, whether the bracket never closed or closed
+//! stating no outcome it knows. The facts are those of the runs the header
+//! names, and of every run drained where it names none.
 
 use std::io::{BufRead, Read};
 
@@ -133,8 +134,9 @@ pub struct RunFact {
     /// kind: `load` or `replay.opened`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opening: Option<String>,
-    /// The `outcome.kind` the run's first `replay.closed` stating one
-    /// carried, where it landed. A later close changes nothing.
+    /// The `outcome.kind` the run's first `replay.closed` stating a
+    /// recognized one carried, `certified`, `diverged` or `abandoned`, where
+    /// it landed. A later close changes nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bracket: Option<String>,
 }
@@ -171,16 +173,18 @@ impl Reader for Facts {
                 self.seen.len() - 1
             }
         };
-        // **The first close that states an outcome is the run's bracket**, and
-        // a later close neither replaces nor clears it: the rule `brackets`
-        // fills a reading by, and the one `signals` and `lens` meet by
-        // stopping at the run's first close.
+        // **The first close that states a recognized outcome is the run's
+        // bracket**, and a later close neither replaces nor clears it: the rule
+        // `brackets` fills a reading by. `signals` and `lens` stop at the run's
+        // first close and refuse any but `certified`, so where they write a
+        // header the two agree.
         if kind == "replay.closed" && self.seen[at].bracket.is_none() {
             self.seen[at].bracket = event
                 .payload
                 .as_deref()
                 .and_then(|p| value_at(p, "outcome.kind"))
-                .and_then(|v| serde_json::from_str(v.get()).ok());
+                .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+                .filter(|k| matches!(k.as_str(), "certified" | "diverged" | "abandoned"));
         }
         Step::Continue
     }

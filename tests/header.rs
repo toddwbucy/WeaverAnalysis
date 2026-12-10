@@ -297,8 +297,9 @@ fn facts_of(arguments: &[&str], stdin: Option<&str>) -> serde_json::Value {
 /// opening kind and, where its close landed, its bracket's outcome, each as
 /// the record spelled it. A serving run names `load` and no bracket; a
 /// certified replay names `replay.opened` and `certified`; an abandoned one
-/// `abandoned`; a later close changes nothing; a replay whose close never
-/// landed names its opening alone,
+/// `abandoned`; a later close changes nothing, and a close stating an outcome
+/// no reading recognizes is passed over; a replay whose close never landed,
+/// or landed stating no outcome, names its opening alone,
 /// the unclosed answer; and a drain begun after a run's opening names no
 /// opening, since what it saw first opens nothing. Only the runs the header
 /// names are described.
@@ -307,7 +308,7 @@ fn facts_of(arguments: &[&str], stdin: Option<&str>) -> serde_json::Value {
 /// the opening from whatever event a run first drains and the mid-run case
 /// fails; take the outcome from the close's whole payload and the bracket
 /// cases fail; let every close replace the bracket and the re-closed case
-/// fails; describe every drained run rather than the named ones and the
+/// fails; accept any outcome kind and the unrecognized-close case fails; describe every drained run rather than the named ones and the
 /// transcript case fails. Watched under each.
 #[test]
 fn each_run_carries_the_records_own_facts() {
@@ -359,6 +360,36 @@ fn each_run_carries_the_records_own_facts() {
             "{verb}"
         );
     }
+    // A close stating an outcome no reading recognizes is passed over, as
+    // `brackets` passes over it, and the later certified close is the bracket.
+    let close_line = CERTIFIED
+        .lines()
+        .find(|l| l.contains(r#""kind":"replay.closed""#))
+        .unwrap();
+    let unrecognized = close_line.replace(r#"{"kind":"certified"}"#, r#"{"kind":"unheard"}"#);
+    assert_ne!(unrecognized, close_line, "the outcome was replaced");
+    let preceded = CERTIFIED.replace(close_line, &format!("{unrecognized}\n{close_line}"));
+    for verb in ["runs", "read"] {
+        assert_eq!(
+            facts_of(&[verb, "-"], Some(&preceded)),
+            serde_json::json!([{"run": REPLAY, "opening": "replay.opened", "bracket": "certified"}]),
+            "{verb}"
+        );
+    }
+    // A close stating no outcome at all names no bracket, which reads as not
+    // certified, exactly as a close that never landed does.
+    let bare = CERTIFIED.replace(
+        close_line,
+        &close_line.replace(
+            r#""payload":{"outcome":{"kind":"certified"}}"#,
+            r#""payload":{}"#,
+        ),
+    );
+    assert_ne!(bare, CERTIFIED, "the outcome left the close");
+    assert_eq!(
+        facts_of(&["runs", "-"], Some(&bare)),
+        serde_json::json!([{"run": REPLAY, "opening": "replay.opened"}])
+    );
     let serving_run = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046";
     let mid_run: String = SERVING
         .lines()

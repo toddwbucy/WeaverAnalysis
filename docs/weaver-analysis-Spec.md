@@ -1330,13 +1330,14 @@ order, or per run drained where it names none, each carrying `run`, `opening` an
 `bracket`:
 - `opening` is the kind of the run's first drained event where that is `load` or
   `replay.opened`, and is absent where the drain began after the run's opening;
-- `bracket` is the `outcome.kind` the run's first `replay.closed` stating one carried,
-  spelled as the record spelled it, and is absent where no close for the run was
-  drained. A later close neither replaces nor clears it: `brackets` fills a reading
-  from the first close stating a recognized outcome, and `signals` and `lens` stop at
-  the run's first close, so the fact and the reading name one close. A
-  `replay.opened` run with no `bracket` is the unclosed answer, and a `load` run has
-  none.
+- `bracket` is the `outcome.kind` the run's first `replay.closed` stating a recognized
+  one carried, `certified`, `diverged` or `abandoned`, and is absent where no drained
+  close for the run stated one. A later close neither replaces nor clears it. That is
+  the rule `brackets` fills a reading by, and `signals` and `lens` stop at the run's
+  first close and refuse any but `certified`, so where a header is written the fact
+  and the reading name one close. A `replay.opened` run with no `bracket` either never
+  closed or closed stating no recognized outcome, and reads as not certified either way.
+  A `load` run has none.
 
 The facts are drained beside each verb's own reader, never deciding its answer, and are
 read from the record held whole where the verb holds it whole. `field` writes its first
@@ -1488,11 +1489,13 @@ crate depending on this one, read from cargo's declared dependencies of every me
     not asked for;
   - each run carries the record's own facts, `load` and no bracket for a serving run,
     `replay.opened` with `certified` or `abandoned` for a closed replay, the first stated
-    outcome where a later close follows, the opening alone for an unclosed one and no
-    opening for a drain begun mid-run, watched to fail when `signals` drops the member,
-    when the opening is taken from any first event, when the bracket is read from the
-    close's whole outcome, when every close replaces the bracket, and when every drained
-    run is described rather than the named ones.
+    outcome where a later close follows, a recognized outcome over an unrecognized one
+    before it, the opening alone for an unclosed replay or one closed stating no outcome,
+    and no opening for a drain begun mid-run, watched to fail when `signals` drops the
+    member, when the opening is taken from any first event, when the bracket is read
+    from the close's whole outcome, when every close replaces the bracket, when any
+    outcome kind is accepted, and when every drained run is described rather than the
+    named ones.
 - A closed reader ends the verb quietly: status 141 and an empty standard error,
   watched to fail when the summary is written with `println!` again, which panics
   with status 101 (`tests/stream.rs`).
