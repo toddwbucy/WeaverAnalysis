@@ -19,7 +19,9 @@ pub struct ElectedKind {
 }
 
 /// The election, composed from what `diagnostic-replay-loop` sections 2 and
-/// 3 read: `load` for the tee's election the state claim rests on,
+/// 3 read: `load` for the tee's election the state claim rests on and for
+/// the run's turn-context election, which tells the identity step that a
+/// flush under `independent` owes no recall (toddwbucy/WeaverAnalysis#16),
 /// `model.request` for each generation's rendered contribution and its
 /// identity, `model.measurement` for the recorded token path the
 /// certification compares against, the resident edits and a fault's case
@@ -28,7 +30,7 @@ pub struct ElectedKind {
 pub const ELECTION: &[ElectedKind] = &[
     ElectedKind {
         kind: "load",
-        paths: &["tee"],
+        paths: &["tee", "turn_context"],
     },
     ElectedKind {
         kind: "model.request",

@@ -717,7 +717,7 @@ fn effective_rules_ignore_only_irrelevant_order_and_the_cut_bounds_evidence() {
 fn the_report_names_the_selection_that_crossed() {
     let recorded: serde_json::Value = serde_json::from_str(RAW_RULE).unwrap();
     let diagnostic = serde_json::json!({"all_kinds":false,"keys":[
-        {"kind":"load","paths":["tee"]},
+        {"kind":"load","paths":["tee","turn_context"]},
         {"kind":"model.request","paths":["rendered","template","sampling"]},
         {"kind":"model.measurement","paths":["input_tokens","output_tokens","model","weights_hash"]},
         {"kind":"message.system","paths":["role","content"]},
@@ -756,6 +756,80 @@ fn the_report_names_the_selection_that_crossed() {
             assert_eq!(event["envelope"]["session"], destination);
         }
         assert_eq!(wire.last().unwrap(), "{}");
+    }
+}
+
+/// **A diagnostic preload carries the run's turn-context election on its
+/// `load`**, per `weaver-analysis-Spec` section 3: the replay's identity step
+/// reads `turn_context` from the `load` in the replay answer, and under
+/// `independent` a flush owes no recall, so a `load` landed without it refuses
+/// such a run at identity. A `load` written before the member existed
+/// projects as before, the elected path skipped where the event lacks it. Read
+/// on the CLI wire and against WeaverAgent's own two-load record, whose runs
+/// both name `independent`.
+///
+/// Perturbation: drop `turn_context` from the `load` entry of `ELECTION` and
+/// the member is gone from both frames. Watched under exactly that change.
+#[test]
+fn a_diagnostic_preload_carries_the_turn_context_election() {
+    let tee = r#"{"all_kinds":true,"keys":[]}"#;
+    let record = [
+        line(
+            "r-one",
+            0,
+            "load",
+            None,
+            &format!(r#"{{"tee":{tee},"turn_context":"independent"}}"#),
+        ),
+        line(
+            "r-one",
+            1,
+            "message.system",
+            None,
+            r#"{"role":"system","content":"identity"}"#,
+        ),
+        line(
+            "r-one",
+            2,
+            "flush",
+            None,
+            r#"{"resident_before":9,"resident_after":1}"#,
+        ),
+        line(
+            "r-one",
+            3,
+            "message.user",
+            Some("t-1"),
+            r#"{"role":"user","content":"hello"}"#,
+        ),
+        line("r-one", 4, "turn.closed", Some("t-1"), "{}"),
+    ]
+    .concat();
+    let older = record.replace(r#","turn_context":"independent""#, "");
+    assert_ne!(older, record, "the member left the older record");
+    for (source, expected) in [
+        (record, Some(serde_json::json!("independent"))),
+        (older, None),
+    ] {
+        let (wire, _) = Door::loaded(&source, &["--diagnostic", "--as", "diagnostic"]);
+        let load: serde_json::Value = serde_json::from_str(&wire[1]).unwrap();
+        assert_eq!(load["envelope"]["kind"], "load");
+        let pairs = load["pairs"].as_object().unwrap();
+        assert!(pairs.contains_key("tee"), "{load}");
+        assert_eq!(pairs.get("turn_context"), expected.as_ref(), "{load}");
+    }
+    let (wire, _) = Door::loaded(
+        include_str!("fixtures/two-loads.ndjson"),
+        &["--diagnostic", "--as", "diagnostic"],
+    );
+    let loads: Vec<serde_json::Value> = wire[1..wire.len() - 1]
+        .iter()
+        .map(|frame| serde_json::from_str::<serde_json::Value>(frame).unwrap())
+        .filter(|frame| frame["envelope"]["kind"] == "load")
+        .collect();
+    assert_eq!(loads.len(), 2, "one load per run of the real record");
+    for load in loads {
+        assert_eq!(load["pairs"]["turn_context"], "independent", "{load}");
     }
 }
 
