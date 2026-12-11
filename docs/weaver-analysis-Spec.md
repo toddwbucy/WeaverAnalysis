@@ -340,7 +340,14 @@ holds the reproduction to them. `fault` is elected with its `case`, because the 
 step refuses a source whose open recorded `identity_prefix_unrecorded`. `recall` is
 elected with `ask`, `returned` and `count`, bounded to identities, so the destination
 carries what the source's post-flush input was drawn from and the identity step can
-require a recall between each flush and the next request.
+require a recall between each flush and the next request. **`load` is elected with
+`turn_context` beside `tee`**, as of 2026-12-10 on this repository's issue #16, because
+the identity step reads the run's turn-context election from the same `load`: under
+`independent` the loop flushes the decode context to the identity prefix before every
+turn and composes no re-entry, so a flush in such a run owes no recall, and a `load`
+landed without the member would refuse that run at identity, naming its first flush. A
+`load` written before the member existed lacks the path, and the projection skips an
+elected path the source event lacks, so such a record projects as it did.
 
 **This document is authoritative for the election's content**, per G5, and
 `diagnostic-replay-loop` section 2's step 2 sketches it for a reader walking the
