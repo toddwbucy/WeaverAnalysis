@@ -1000,12 +1000,16 @@ fn a_save_point_never_crosses() {
 /// name. The rebuild at C's end holds A through sequence 3 and C: `x=1`, no
 /// `y`, no `z`, nothing of B. And WeaverAgent's real two-load record rebuilds
 /// its run 1 through the sequence its lineage names, 224, so run 1's `unload`
-/// at 226 stays home, as its `save_point` at 225 does. On main every run
-/// landed whole.
+/// at 226 stays home, as its `save_point` at 225 does. A chain of two hops
+/// is followed to its end, each hop under its own bound: B restores A through
+/// sequence 3 and C restores B through 6, so A through 3, B through 6 and C
+/// cross, and nothing of A past 3 or of B past 6. On main every run landed
+/// whole.
 ///
 /// Perturbations, each watched failing: land every run (main's rule); land
 /// from the newest seed's `load`; follow the lineage to its run but ignore its
-/// `sequence`.
+/// `sequence`; stop the walk after the first named run; carry the first hop's
+/// bound to the second.
 #[test]
 fn a_named_restore_after_a_seed_rebuilds_the_restored_holdings() {
     let save = |run: &str, sequence: u64, at: u64| {
@@ -1066,6 +1070,73 @@ fn a_named_restore_after_a_seed_rebuilds_the_restored_holdings() {
     assert_eq!(
         writes(&wire),
         vec![serde_json::json!({"key":"x","value":1})]
+    );
+
+    let restoring = |run: &str, sequence: u64| {
+        load_with(
+            EVERY_KIND,
+            Some(&format!(
+                r#"{{"save_point":"s-{run}-{sequence}","run":"{run}","sequence":{sequence},"turn":1,"named_at_restore":true}}"#
+            )),
+        )
+    };
+    let write = |key: &str| format!(r#"{{"key":"{key}","value":1}}"#);
+    let two_hops = [
+        line("r-a", 0, "load", None, &load_with(EVERY_KIND, None)),
+        line(
+            "r-a",
+            1,
+            "message.system",
+            None,
+            r#"{"role":"system","content":"identity"}"#,
+        ),
+        line("r-a", 2, "state.write", Some("t-1"), &write("x")),
+        line("r-a", 3, "turn.closed", Some("t-1"), "{}"),
+        line("r-a", 4, "state.write", Some("t-2"), &write("z")),
+        line("r-a", 5, "turn.closed", Some("t-2"), "{}"),
+        line("r-a", 6, "unload", None, "{}"),
+        line("r-b", 0, "load", None, &restoring("r-a", 3)),
+        line("r-b", 1, "state.write", Some("t-1"), &write("w")),
+        line("r-b", 2, "turn.closed", Some("t-1"), "{}"),
+        line("r-b", 3, "state.write", Some("t-2"), &write("v")),
+        line("r-b", 4, "turn.closed", Some("t-2"), "{}"),
+        line(
+            "r-b",
+            5,
+            "message.user",
+            Some("t-3"),
+            r#"{"role":"user","content":"hi"}"#,
+        ),
+        line("r-b", 6, "turn.closed", Some("t-3"), "{}"),
+        line("r-b", 7, "state.write", Some("t-4"), &write("u")),
+        line("r-b", 8, "turn.closed", Some("t-4"), "{}"),
+        line("r-c", 0, "load", None, &restoring("r-b", 6)),
+        line(
+            "r-c",
+            1,
+            "message.user",
+            Some("t-1"),
+            r#"{"role":"user","content":"hello"}"#,
+        ),
+        line("r-c", 2, "turn.closed", Some("t-1"), "{}"),
+    ]
+    .concat();
+    let (wire, _) = Door::loaded(&two_hops, &[]);
+    let expected: Vec<(String, u64)> = (0..=3)
+        .map(|sequence| ("r-a".to_string(), sequence))
+        .chain((0..=6).map(|sequence| ("r-b".to_string(), sequence)))
+        .chain((0..=2).map(|sequence| ("r-c".to_string(), sequence)))
+        .collect();
+    let got: Vec<(String, u64)> = crossed(&wire)
+        .into_iter()
+        .map(|(run, sequence, _)| (run, sequence))
+        .collect();
+    assert_eq!(got, expected, "A through 3, B through 6, C whole");
+    assert_eq!(
+        writes(&wire),
+        ["x", "w", "v"]
+            .map(|key| serde_json::json!({"key":key,"value":1}))
+            .to_vec()
     );
 
     let (wire, _) = Door::loaded(include_str!("fixtures/two-loads.ndjson"), &[]);
