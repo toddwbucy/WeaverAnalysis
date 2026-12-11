@@ -556,6 +556,20 @@ fn selection_record(rule: &str, run: &str) -> String {
 
 const RAW_RULE: &str = r#"{"all_kinds":false,"keys":[{"kind":"future.kind","paths":["future.raw","future.null","future.empty","future.absent"]},{"kind":"future.kind","paths":["other"]}]}"#;
 
+/// The record's next run restoring the previous run's save point at its last
+/// event, sequence 4, as a serving load does: the rebuild follows the lineage,
+/// so a run that names none would stand empty and leave the previous run off
+/// the chain (Spec section 4).
+fn following(record: String, previous: &str) -> String {
+    record.replacen(
+        "{\"tee\":",
+        &format!(
+            "{{\"lineage\":{{\"save_point\":\"sp\",\"run\":{previous:?},\"sequence\":4,\"turn\":1,\"named_at_restore\":false}},\"tee\":"
+        ),
+        1,
+    )
+}
+
 /// Perturbations: restore the fixed default, drop unknown elected material,
 /// suppress the system exception, or merge/sort duplicate-kind entries.
 /// Each changes a separately asserted reading of the actual CLI wire.
@@ -678,7 +692,11 @@ fn every_preflight_refusal_leaves_the_door_untouched() {
         "lacks tee",
     );
     let changed = selection_record(r#"{"all_kinds":true,"keys":[]}"#, "r-two");
-    Door::refuses(&format!("{good}{changed}"), &[], "different effective");
+    Door::refuses(
+        &format!("{good}{}", following(changed.clone(), "r-one")),
+        &[],
+        "different effective",
+    );
     Door::refuses(
         &format!("{good}{}", changed.replace("r-two", "r-one")),
         &[],
@@ -686,7 +704,10 @@ fn every_preflight_refusal_leaves_the_door_untouched() {
     );
     let reversed = r#"{"all_kinds":false,"keys":[{"kind":"future.kind","paths":["other"]},{"kind":"future.kind","paths":["future.raw","future.null","future.empty","future.absent"]}]}"#;
     Door::refuses(
-        &format!("{good}{}", selection_record(reversed, "r-two")),
+        &format!(
+            "{good}{}",
+            following(selection_record(reversed, "r-two"), "r-one")
+        ),
         &[],
         "different effective",
     );
@@ -698,7 +719,10 @@ fn effective_rules_ignore_only_irrelevant_order_and_the_cut_bounds_evidence() {
     let equivalent = r#"{"all_kinds":false,"keys":[{"kind":"message.user","paths":["role","content","role"]},{"kind":"future.kind","paths":["future.null","future.raw"]},{"kind":"future.kind","paths":["shadow"]}]}"#;
     let first = selection_record(rule, "r-one");
     let (wire, _) = Door::loaded(
-        &format!("{first}{}", selection_record(equivalent, "r-two")),
+        &format!(
+            "{first}{}",
+            following(selection_record(equivalent, "r-two"), "r-one")
+        ),
         &[],
     );
     assert_eq!(wire.len(), 8, "three events per run");
@@ -966,6 +990,235 @@ fn a_save_point_never_crosses() {
             .iter()
             .all(|(_, _, kind)| kind != "save_point"),
         "the real record's save points stay home"
+    );
+}
+
+/// **A named restore after a seed rebuilds what the restore holds**, per
+/// `weaver-analysis-Spec` section 4 and `weaver-state-Spec` section 3 as of
+/// WeaverAgent #758. Run A writes `x=1`, takes save point SA at sequence 3,
+/// then writes `z`; run B is a seed writing `y` and `x=2`; run C restores SA by
+/// name. The rebuild at C's end holds A through sequence 3 and C: `x=1`, no
+/// `y`, no `z`, nothing of B. And WeaverAgent's real two-load record rebuilds
+/// its run 1 through the sequence its lineage names, 224, so run 1's `unload`
+/// at 226 stays home, as its `save_point` at 225 does. On main every run
+/// landed whole.
+///
+/// Perturbations, each watched failing: land every run (main's rule); land
+/// from the newest seed's `load`; follow the lineage to its run but ignore its
+/// `sequence`.
+#[test]
+fn a_named_restore_after_a_seed_rebuilds_the_restored_holdings() {
+    let save = |run: &str, sequence: u64, at: u64| {
+        line(
+            run,
+            at,
+            "save_point",
+            None,
+            &format!(
+                r#"{{"save_point":"s-{run}-{sequence}","run":"{run}","sequence":{sequence},"turn":1,"name":"n"}}"#
+            ),
+        )
+    };
+    let record = [
+        line("r-a", 0, "load", None, &load_with(EVERY_KIND, None)),
+        line("r-a", 1, "message.system", None, r#"{"role":"system","content":"identity"}"#),
+        line("r-a", 2, "state.write", Some("t-1"), r#"{"key":"x","value":1}"#),
+        line("r-a", 3, "turn.closed", Some("t-1"), "{}"),
+        save("r-a", 3, 4),
+        line("r-a", 5, "state.write", Some("t-2"), r#"{"key":"z","value":1}"#),
+        line("r-a", 6, "turn.closed", Some("t-2"), "{}"),
+        save("r-a", 6, 7),
+        line("r-a", 8, "unload", None, "{}"),
+        line("r-b", 0, "load", None, &load_with(EVERY_KIND, None)),
+        line("r-b", 1, "message.system", None, r#"{"role":"system","content":"seeded"}"#),
+        line("r-b", 2, "state.write", None, r#"{"key":"y","value":1}"#),
+        line("r-b", 3, "state.write", None, r#"{"key":"x","value":2}"#),
+        save("r-b", 3, 4),
+        line("r-b", 5, "unload", None, "{}"),
+        line(
+            "r-c",
+            0,
+            "load",
+            None,
+            &load_with(
+                EVERY_KIND,
+                Some(r#"{"save_point":"s-r-a-3","run":"r-a","sequence":3,"turn":1,"named_at_restore":true}"#),
+            ),
+        ),
+        line("r-c", 1, "message.user", Some("t-1"), r#"{"role":"user","content":"hello"}"#),
+        line("r-c", 2, "turn.closed", Some("t-1"), "{}"),
+    ]
+    .concat();
+    let (wire, _) = Door::loaded(&record, &[]);
+    let expected: Vec<(String, u64, String)> = [
+        ("r-a", 0, "load"),
+        ("r-a", 1, "message.system"),
+        ("r-a", 2, "state.write"),
+        ("r-a", 3, "turn.closed"),
+        ("r-c", 0, "load"),
+        ("r-c", 1, "message.user"),
+        ("r-c", 2, "turn.closed"),
+    ]
+    .into_iter()
+    .map(|(run, sequence, kind)| (run.to_string(), sequence, kind.to_string()))
+    .collect();
+    assert_eq!(crossed(&wire), expected);
+    assert_eq!(
+        writes(&wire),
+        vec![serde_json::json!({"key":"x","value":1})]
+    );
+
+    let (wire, _) = Door::loaded(include_str!("fixtures/two-loads.ndjson"), &[]);
+    let crossed = crossed(&wire);
+    let first = "2026-11-18T20:46:33.019Z-a1-c7d00f68c4fd6cff";
+    assert!(
+        crossed
+            .iter()
+            .filter(|(run, _, _)| run == first)
+            .all(|(_, sequence, _)| *sequence <= 224),
+        "run 1 through its save point's sequence: {crossed:?}"
+    );
+    assert_eq!(
+        crossed.iter().filter(|(run, _, _)| run == first).count(),
+        10,
+        "run 1's ten events at or below 224"
+    );
+    assert_eq!(crossed.len(), 21, "and run 2 whole, its save point aside");
+}
+
+/// **A refused seed lands nothing**, per `weaver-analysis-Spec` section 4 and
+/// `weaver-state-Spec` section 3 as of WeaverAgent #758. Seed A completes and
+/// saves at sequence 2; seed B writes `x=2` and fails its read-back, publishing
+/// nothing; the next load restores A's save point, its `reset` naming B. No
+/// load's chain passes through B, so none of B crosses though its write is on
+/// the record. On main B's write landed and `x` read 2.
+///
+/// Perturbation: land every run (main's rule). Watched failing.
+#[test]
+fn a_refused_seed_lands_nothing() {
+    let record = [
+        line("r-a", 0, "load", None, &load_with(EVERY_KIND, None)),
+        line("r-a", 1, "message.system", None, r#"{"role":"system","content":"seeded"}"#),
+        line("r-a", 2, "state.write", None, r#"{"key":"x","value":1}"#),
+        line(
+            "r-a",
+            3,
+            "save_point",
+            None,
+            r#"{"save_point":"sa","run":"r-a","sequence":2,"turn":0,"name":"n"}"#,
+        ),
+        line("r-a", 4, "unload", None, "{}"),
+        line("r-b", 0, "load", None, &load_with(EVERY_KIND, None)),
+        line("r-b", 1, "message.system", None, r#"{"role":"system","content":"reseeded"}"#),
+        line("r-b", 2, "state.write", None, r#"{"key":"x","value":2}"#),
+        line(
+            "r-c",
+            0,
+            "load",
+            None,
+            &format!(
+                r#"{{"lineage":{{"save_point":"sa","run":"r-a","sequence":2,"turn":0,"named_at_restore":false}},"reset":{{"prior_run":"r-b","reason":"no-clean-unload"}},"tee":{EVERY_KIND}}}"#
+            ),
+        ),
+        line("r-c", 1, "message.user", Some("t-1"), r#"{"role":"user","content":"hello"}"#),
+        line("r-c", 2, "turn.closed", Some("t-1"), "{}"),
+    ]
+    .concat();
+    let (wire, _) = Door::loaded(&record, &[]);
+    let crossed = crossed(&wire);
+    assert!(
+        crossed.iter().all(|(run, _, _)| run != "r-b"),
+        "nothing of the refused seed: {crossed:?}"
+    );
+    assert_eq!(crossed.len(), 6, "A through 2, and C: {crossed:?}");
+    assert_eq!(
+        writes(&wire),
+        vec![serde_json::json!({"key":"x","value":1})]
+    );
+}
+
+/// **A chain the record cannot follow refuses before any opener**, per
+/// `weaver-analysis-Spec` section 4: a lineage naming a run the record does not
+/// hold (a save point built from another record among them, the current bound
+/// and not a rule for all time), a run on the chain with no load, a lineage
+/// whose run's load does not stand before the load naming it, a malformed
+/// lineage, and a bound run whose sequence is not a number. Each refusal names
+/// its ground and writes nothing on the channel.
+///
+/// Perturbation: drop the not-held check from `lineage::chain` and the first
+/// case writes a stream. Watched under exactly that change.
+#[test]
+fn the_rebuild_refuses_a_lineage_the_record_does_not_hold() {
+    let tail = |lineage: &str| {
+        [
+            line(
+                "r-b",
+                0,
+                "load",
+                None,
+                &load_with(EVERY_KIND, Some(lineage)),
+            ),
+            line("r-b", 1, "turn.closed", Some("t-1"), "{}"),
+        ]
+        .concat()
+    };
+    let head = [
+        line("r-a", 0, "load", None, &load_with(EVERY_KIND, None)),
+        line("r-a", 1, "turn.closed", Some("t-1"), "{}"),
+    ]
+    .concat();
+    Door::refuses(
+        &format!(
+            "{head}{}",
+            tail(
+                r#"{"save_point":"sp","run":"elsewhere","sequence":1,"turn":1,"named_at_restore":false,"built_from":{"parent":"other","run":"elsewhere","through":1}}"#
+            )
+        ),
+        &[],
+        "does not hold",
+    );
+    Door::refuses(
+        &format!(
+            "{}{}",
+            head.lines()
+                .skip(1)
+                .map(|l| format!("{l}\n"))
+                .collect::<String>(),
+            tail(
+                r#"{"save_point":"sp","run":"r-a","sequence":1,"turn":1,"named_at_restore":false}"#
+            )
+        ),
+        &[],
+        "holds no governing load",
+    );
+    Door::refuses(
+        &format!(
+            "{head}{}",
+            tail(
+                r#"{"save_point":"sp","run":"r-b","sequence":1,"turn":1,"named_at_restore":false}"#
+            )
+        ),
+        &[],
+        "does not stand before",
+    );
+    Door::refuses(
+        &format!(
+            "{head}{}",
+            tail(r#"{"save_point":"sp","run":"r-a","turn":1,"named_at_restore":false}"#)
+        ),
+        &[],
+        "malformed",
+    );
+    Door::refuses(
+        &format!(
+            "{}{}",
+            head.replacen(r#""sequence":"1""#, r#""sequence":"one""#, 1),
+            tail(
+                r#"{"save_point":"sp","run":"r-a","sequence":1,"turn":1,"named_at_restore":false}"#
+            )
+        ),
+        &[],
+        "not a number",
     );
 }
 

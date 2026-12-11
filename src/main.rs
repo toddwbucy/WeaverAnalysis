@@ -324,7 +324,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         Err(why) => return refused(why),
     };
     let distillates = weaver_analysis::project::project_with(
-        plan.events,
+        plan.events.iter().copied(),
         Some(plan.destination),
         &plan.election,
         plan.mode,
