@@ -47,6 +47,7 @@ diagnostic load, below.
     src/record.rs     the parse of a serving record, section 2
     src/project.rs    the election and the projection, section 3
     src/selection.rs  the recorded rule and preflight, sections 3 and 4
+    src/lineage.rs    the lineage chain an ordinary preload rebuilds along, section 4
     src/declare.rs    the declaration derived from the record, section 3
     src/preload.rs    the preload seam's sender, section 4
     src/reading.rs    the diagnostic-trace's parse and the gate, section 5
@@ -61,8 +62,8 @@ diagnostic load, below.
     src/header.rs     the header every reading's first line carries, section 5
     src/transcript.rs one run's turns, messages and generations in order, section 5
 
-Eighteen rows for the eighteen files the tree holds: `src/lib.rs` and the sixteen
-modules it declares beside itself, seventeen library files in all, and `src/main.rs`
+Nineteen rows for the nineteen files the tree holds: `src/lib.rs` and the seventeen
+modules it declares beside itself, eighteen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -77,10 +78,13 @@ replayed. The diagnostic declaration of `declare.rs`, the diagnostic projection 
 `project.rs`, the diagnostic-trace that `reading.rs` gates, and the captures that
 `capture.rs` reads all serve that load. **This crate drives the replay only, for now**,
 on the Loop page design the operator ratified on 2026-12-02; the cut at a turn into a
-new session of section 4 is a replay of a prefix and stays. WeaverAgent's copy of
-`weaver-analysis-state-contract` also keeps the door for the operator's offline
-save-point builder, which this copy does not yet say (the copies' authority is
-unruled).
+new session of section 4 is a replay of a prefix and stays. **The ordinary preload is
+the driver half of the operator's offline save-point builder**, which rebuilds state from
+a record through the same door and writes a save point a load restores, per
+`weaver-state-Spec` section 3. It lands what a restore to the same position holds,
+following the lineage the record names (section 4). WeaverAgent's copy of
+`weaver-analysis-state-contract` names that builder and this copy does not yet (the
+copies' authority is unruled).
 
 **Where it runs, ruled 2026-12-02 and reached 2026-12-03.** On the same design, this
 crate runs as its own program on the Weaver Web host, started by Weaver Web, records in
@@ -295,7 +299,16 @@ included run's governing `load.tee` under the representation defined by
 record. Required members are not supplied by defaults. Missing or malformed
 evidence refuses before the opener, as section 4 requires. Projection includes
 unknown elected kinds and paths and the standing turnless-system exception from
-`weaver-trace-Spec` section 11, independently of the tee implementation. No new
+`weaver-trace-Spec` section 11, independently of the tee implementation. **The tee's
+other two rules from that section hold here too, as of 2026-12-11.** A `state.write`
+crosses whole under every recorded election, its `key` and `value` each spelled as the
+record spelled them, because a value a loop or a seed put into state is the holding a
+rebuild exists to land. A `save_point` never crosses, under any election in either mode,
+because it is provenance about holdings, authored after them, and a rebuild that landed
+it would hold what no restore holds. Before that date an election naming no
+`state.write` preloaded none (a report of `"preloaded":0` for a record holding one write),
+and WeaverAgent's real two-load record sent both its `save_point` events. The diagnostic
+election keeps its own ceiling and carries no `state.write`. No new
 writer dependency is introduced. Recorded-rule selection, including the effective
 rule comparison of section 4, is watched by `tests/driver.rs`, separately from the
 fixed-election instrument below.
@@ -582,12 +595,14 @@ from: weaver-analysis
 to: analysis-diagnostic-requires-distinct-destination
 ```
 
-**The cut bounds the evidence used to choose the rule.** In ordinary mode, each included
-run needs a valid governing `load.tee` before its projected events. An absent rule,
+**The cut bounds the evidence used to choose the rule.** In ordinary mode, each run on
+the lineage chain below needs a valid governing `load.tee` before its projected events.
+An absent rule,
 malformed rule, conflicting duplicate load, or event without its run's governing load
 refuses naming the missing or conflicting evidence. A false `all_kinds` with no named
-kinds is an explicit rule, not missing evidence. One preload has one opener, so included
-runs with different effective rules refuse. The recorded list retains the tee's
+kinds is an explicit rule, not missing evidence. One preload has one opener, so runs on
+the chain with different effective rules refuse, and a run off the chain neither lands nor
+refuses. The recorded list retains the tee's
 first-matching-kind semantics: for repeated
 `keys` entries naming one kind, only the first entry elects that kind's paths.
 Later entries are shadowed, never merged into a union. Resolve that precedence
@@ -608,6 +623,39 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-preload-validates-before-opener
+```
+
+**An ordinary preload rebuilds along the lineage the record names, as of 2026-12-11**,
+per `weaver-state-Spec` section 3 (WeaverAgent #758), so it lands what a restore to the
+same position holds. The position is the selected prefix's last event: the cut's
+`turn.closed`, or the record's last event without a cut. The holdings at a position are
+those the `load` opening its run held, then that run's own events up to the position. A
+`load` whose `lineage` names a save point held what the record holds at that save point's
+`run` and `sequence`, found the same way, and a `load` with no `lineage` held nothing, a
+seed's among them. So a run on no load's chain lands nothing: a run before a seed's
+`load`, a seed refused before its save point, and the named run's events past the
+sequence its save point covers. **The named position is bounded by sequence, not found as
+an event**: the named run contributes every event at or below that `sequence`, because a
+record need not carry an event at that number, and WeaverAgent's real two-load record
+names 224 and jumps from 9 to 225. The chain's events cross in the record's landing order.
+**The chain refuses before any opener where this record cannot follow it**, naming its
+ground: a `lineage` naming a run the record does not hold, a run on the chain with no
+`load`, a `lineage` whose run's `load` does not stand before the `load` naming it (which
+also ends every walk), a malformed `lineage`, and a bound run whose sequence is not a
+number. **A save point built from another record (`built_from`) is refused by the first of
+these when its run is not here.** That is the current bound, because the merged text
+carries no chain across records, and not a rule for all time. A diagnostic preload does
+not follow the lineage: it is the replay's input, and the replay reads the record as
+recorded.
+
+```graph
+node: analysis-rebuild-follows-the-lineage
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-rebuild-follows-the-lineage
 ```
 
 **The completed preload reports what it selected.** The report names mode, source
@@ -1539,6 +1587,24 @@ trace dependency, rather than through a new link from this crate.
   ordinary event. Preserve first-match precedence for duplicate-kind entries.
   Restoring the fixed default, dropping unknown material, suppressing the system
   exception, or merging or sorting duplicates before selection must fail.
+- The tee's floors (`a_state_write_crosses_whole_under_every_election`,
+  `a_save_point_never_crosses`): a `state.write` crosses with both pairs, spelled as
+  recorded, under an election naming nothing, one naming the kind with one path, and
+  `all_kinds`, and none crosses a diagnostic preload. A `save_point` crosses under
+  neither `all_kinds` nor an election naming it, nor from the real two-load record.
+  Removing the write floor or letting the save point through must fail.
+- The lineage rebuild (`a_named_restore_after_a_seed_rebuilds_the_restored_holdings`,
+  `a_refused_seed_lands_nothing`, `the_rebuild_refuses_a_lineage_the_record_does_not_hold`):
+  a restore by name after a seed lands the named run through its sequence and the
+  restoring run, nothing of the seed or of the named run past its sequence. A refused
+  seed's run lands nothing. A chain of two hops is followed to its end, each hop under
+  its own bound. The real two-load record rebuilds run 1 through 224, so its
+  `unload` stays home. Each refusal of the chain writes nothing. Landing every run,
+  landing from the newest seed's `load`, ignoring the named `sequence`, stopping the walk
+  after the first named run, carrying the first hop's bound to the second, and accepting
+  a run the record does not hold each fail. These are the driver's half of the three
+  off-chain perturbations `weaver-state-Spec` section 5 owes with the widened seed's
+  code act.
 - Preflight: absent or conflicting evidence, mixed source sessions, invalid cuts,
   and source-named cuts refuse without an opener and leave existing holdings intact.
   The CLI watch checks that the preload's standard output receives no byte, rather than
@@ -1583,7 +1649,8 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
-| `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `tests/driver.rs` |
+| `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
+| `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |
 | `analysis-election-declares-what-follows` | perturbation: `src/project.rs`, `tests/driver.rs` |
 | `analysis-projection-splices-verbatim` | perturbation: `src/project.rs`, `tests/driver.rs` |
 | `analysis-sequence-order-preserved` | perturbation: `src/project.rs`, `tests/driver.rs` |

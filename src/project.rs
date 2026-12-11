@@ -1,3 +1,4 @@
+//! conforms: analysis-reconstruction-follows-recorded-election
 //! conforms: analysis-election-declares-what-follows
 //! conforms: analysis-projection-splices-verbatim
 //! conforms: analysis-sequence-order-preserved
@@ -9,7 +10,7 @@
 //! selected payload value, and both carry turnless system payloads whole.
 
 use crate::record::{Event, value_at};
-use crate::selection::Election;
+use crate::selection::{Election, Mode};
 
 /// One elected kind and the payload key paths read out of it.
 #[derive(Debug, Clone)]
@@ -205,23 +206,37 @@ pub fn project(events: &[Event]) -> Vec<Distillate> {
 /// member bounds every answer to the session its opener declared. `None`
 /// keeps the record's own name.
 pub fn project_as(events: &[Event], session: Option<&str>) -> Vec<Distillate> {
-    project_with(events, session, &Election::diagnostic())
+    project_with(events, session, &Election::diagnostic(), Mode::Diagnostic)
 }
 
 /// Both modes use this selector. Unknown elected material remains raw.
-pub fn project_with(
-    events: &[Event],
+pub fn project_with<'a>(
+    events: impl IntoIterator<Item = &'a Event>,
     session: Option<&str>,
     election: &Election,
+    mode: Mode,
 ) -> Vec<Distillate> {
     let mut out = Vec::new();
     for event in events {
+        // **A save point never crosses**, whatever the election, as the tee's
+        // `distill` refuses it before the election is consulted, per
+        // `weaver-trace-Spec` section 11: it is provenance about holdings,
+        // authored after them, and a rebuild that landed it would hold what no
+        // restore holds.
+        if event.envelope.kind == "save_point" {
+            continue;
+        }
         let mut selected = std::collections::BTreeMap::new();
         // The tee's whole-distill rule, mirrored for a preload: the seated
         // identity and a branch's restored conversation cross whole under
-        // every election, per `weaver-trace-Spec` section 11 (#697).
+        // every election, per `weaver-trace-Spec` section 11 (#697). **So does
+        // a `state.write` in an ordinary reconstruction**, by the same section
+        // as of the loop contract's version 3: a value a loop or a seed put
+        // into state is the holding a rebuild exists to land. A diagnostic
+        // preload keeps its own election, the replay reading no holding of it.
         if (event.envelope.kind == "message.system" && event.envelope.turn.is_none())
             || event.envelope.kind == "message.restored"
+            || (mode == Mode::Recorded && event.envelope.kind == "state.write")
         {
             if let Some(payload) = &event.payload {
                 let Ok(members) = serde_json::from_str::<
@@ -304,6 +319,7 @@ mod tests {
             &parse_record(record),
             None,
             &crate::selection::Election::diagnostic(),
+            Mode::Diagnostic,
         );
         assert_eq!(frames.len(), 1, "the restored row crosses");
         assert!(

@@ -51,11 +51,23 @@ impl Election {
     }
 }
 
+/// Which preload the command selected, per Spec section 4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Ordinary reconstruction: the recorded election over the lineage chain.
+    Recorded,
+    /// The replay's input: this crate's election over the record as recorded.
+    Diagnostic,
+}
+
 pub struct Prepared<'a> {
-    pub events: &'a [Event],
+    /// What the projection reads: the lineage chain of the selected prefix in
+    /// ordinary mode, the selected prefix whole in diagnostic mode.
+    pub events: Vec<&'a Event>,
     pub source: &'a str,
     pub destination: &'a str,
     pub election: Election,
+    pub mode: Mode,
 }
 
 /// Complete semantic preflight before the composition root can dial. The cut
@@ -90,20 +102,30 @@ pub fn preflight<'a>(
             "diagnostic projection and a cut require --as distinct from the source session".into(),
         );
     }
-    let election = if diagnostic {
-        Election::diagnostic()
+    // **Ordinary mode rebuilds along the lineage**, per section 4 as of
+    // 2026-12-11: the chain is taken before the rule, so the rule is read over
+    // what lands and a run off the chain neither lands nor refuses.
+    let (events, election, mode) = if diagnostic {
+        (
+            events.iter().collect(),
+            Election::diagnostic(),
+            Mode::Diagnostic,
+        )
     } else {
-        recorded(events)?
+        let chain = crate::lineage::chain(events)?;
+        let election = recorded(&chain)?;
+        (chain, election, Mode::Recorded)
     };
     Ok(Prepared {
         events,
         source,
         destination: destination.unwrap_or(source),
         election,
+        mode,
     })
 }
 
-fn recorded(events: &[Event]) -> Result<Election, String> {
+fn recorded(events: &[&Event]) -> Result<Election, String> {
     let mut runs: BTreeMap<&str, Election> = BTreeMap::new();
     let mut held: Option<Election> = None;
     for event in events {

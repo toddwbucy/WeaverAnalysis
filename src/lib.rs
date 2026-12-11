@@ -46,6 +46,7 @@ pub mod field;
 pub mod header;
 pub mod inventory;
 pub mod lens;
+pub mod lineage;
 pub mod preload;
 pub mod project;
 pub mod reading;
