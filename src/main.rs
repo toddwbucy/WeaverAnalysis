@@ -323,8 +323,12 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         Ok(plan) => plan,
         Err(why) => return refused(why),
     };
-    let distillates =
-        weaver_analysis::project::project_with(plan.events, Some(plan.destination), &plan.election);
+    let distillates = weaver_analysis::project::project_with(
+        plan.events,
+        Some(plan.destination),
+        &plan.election,
+        plan.mode,
+    );
     let outcome = (|| {
         let mut sender = weaver_analysis::preload::open_with(
             std::io::stdout().lock(),
@@ -349,7 +353,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "session": plan.destination,
                     "source_session": plan.source,
                     "destination_session": plan.destination,
-                    "mode": if diagnostic { "diagnostic" } else { "recorded" },
+                    "mode": match plan.mode {
+                        weaver_analysis::selection::Mode::Diagnostic => "diagnostic",
+                        weaver_analysis::selection::Mode::Recorded => "recorded",
+                    },
                     "election": plan.election,
                     "sealed": true,
                 })

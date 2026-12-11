@@ -844,6 +844,131 @@ fn a_diagnostic_preload_carries_the_turn_context_election() {
     }
 }
 
+/// Every distillate on the wire between the opener and the seal, as its run,
+/// its sequence and its kind, in the order they crossed.
+fn crossed(wire: &[String]) -> Vec<(String, u64, String)> {
+    wire[1..wire.len() - 1]
+        .iter()
+        .map(|frame| {
+            let frame: serde_json::Value = serde_json::from_str(frame).unwrap();
+            let envelope = &frame["envelope"];
+            (
+                envelope["run"].as_str().unwrap().to_string(),
+                envelope["sequence"].as_str().unwrap().parse().unwrap(),
+                envelope["kind"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// The `state.write` frames that crossed, each as its key and value pairs.
+fn writes(wire: &[String]) -> Vec<serde_json::Value> {
+    wire[1..wire.len() - 1]
+        .iter()
+        .map(|frame| serde_json::from_str::<serde_json::Value>(frame).unwrap())
+        .filter(|frame| frame["envelope"]["kind"] == "state.write")
+        .map(|frame| frame["pairs"].clone())
+        .collect()
+}
+
+const EVERY_KIND: &str = r#"{"all_kinds":true,"keys":[]}"#;
+
+fn load_with(tee: &str, lineage: Option<&str>) -> String {
+    match lineage {
+        Some(lineage) => format!(r#"{{"lineage":{lineage},"tee":{tee}}}"#),
+        None => format!(r#"{{"tee":{tee}}}"#),
+    }
+}
+
+/// **A `state.write` crosses an ordinary reconstruction whole under every
+/// election**, as the tee distills it, per `weaver-trace-Spec` section 11 and
+/// `weaver-analysis-Spec` section 3: an election naming nothing, or naming the
+/// kind with one path, still carries both pairs, spelled as the record spelled
+/// them. A diagnostic preload keeps its own election and carries none. On main
+/// the restrictive election preloaded nothing.
+///
+/// Perturbation: drop `state.write` from `project_with`'s whole-line rule and
+/// the restrictive elections carry no write, or one pair. Watched under
+/// exactly that change.
+#[test]
+fn a_state_write_crosses_whole_under_every_election() {
+    let value = r#"{"z":1.00, "a":1e3}"#;
+    for rule in [
+        r#"{"all_kinds":false,"keys":[]}"#,
+        r#"{"all_kinds":false,"keys":[{"kind":"state.write","paths":["key"]}]}"#,
+        EVERY_KIND,
+    ] {
+        let record = [
+            line("r-one", 0, "load", None, &load_with(rule, None)),
+            line(
+                "r-one",
+                1,
+                "state.write",
+                Some("t-1"),
+                &format!(r#"{{"key":"x","value":{value}}}"#),
+            ),
+            line("r-one", 2, "turn.closed", Some("t-1"), "{}"),
+        ]
+        .concat();
+        let (wire, _) = Door::loaded(&record, &[]);
+        assert_eq!(
+            writes(&wire),
+            vec![serde_json::json!({"key":"x","value":{"z":1.00,"a":1e3}})],
+            "{rule}"
+        );
+        let write = wire
+            .iter()
+            .find(|frame| frame.contains(r#""kind":"state.write","sequence""#))
+            .unwrap();
+        assert!(write.contains(value), "the record's own spelling: {write}");
+        let (wire, _) = Door::loaded(&record, &["--diagnostic", "--as", "diagnostic"]);
+        assert!(writes(&wire).is_empty(), "the diagnostic election: {rule}");
+    }
+}
+
+/// **A save point never crosses**, whatever the election, as the tee's
+/// `distill` refuses it before consulting the election, per `weaver-trace-Spec`
+/// section 11 and `weaver-analysis-Spec` section 3: not under `all_kinds`, not
+/// under an election naming it, and not from WeaverAgent's real two-load record,
+/// whose ordinary stream on main carried both its runs' `save_point` events.
+///
+/// Perturbation: let `save_point` through `project_with` and each case carries
+/// it. Watched under exactly that change.
+#[test]
+fn a_save_point_never_crosses() {
+    for rule in [
+        EVERY_KIND,
+        r#"{"all_kinds":false,"keys":[{"kind":"save_point","paths":["save_point"]}]}"#,
+    ] {
+        let record = [
+            line("r-one", 0, "load", None, &load_with(rule, None)),
+            line("r-one", 1, "turn.closed", Some("t-1"), "{}"),
+            line(
+                "r-one",
+                2,
+                "save_point",
+                None,
+                r#"{"save_point":"sp","run":"r-one","sequence":1,"turn":1,"name":"n"}"#,
+            ),
+            line("r-one", 3, "unload", None, "{}"),
+        ]
+        .concat();
+        let (wire, _) = Door::loaded(&record, &[]);
+        let kinds: Vec<String> = crossed(&wire).into_iter().map(|(_, _, k)| k).collect();
+        assert!(
+            !kinds.contains(&"save_point".to_string()),
+            "{rule}: {kinds:?}"
+        );
+    }
+    let (wire, _) = Door::loaded(include_str!("fixtures/two-loads.ndjson"), &[]);
+    assert!(
+        crossed(&wire)
+            .iter()
+            .all(|(_, _, kind)| kind != "save_point"),
+        "the real record's save points stay home"
+    );
+}
+
 /// The CLI must require and render the analyst's destination. Source facts
 /// remain watched by the existing declaration test, not redefined here.
 #[test]

@@ -51,11 +51,21 @@ impl Election {
     }
 }
 
+/// Which preload the command selected, per Spec section 4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Ordinary reconstruction under the recorded election.
+    Recorded,
+    /// The replay's input: this crate's election over the record as recorded.
+    Diagnostic,
+}
+
 pub struct Prepared<'a> {
     pub events: &'a [Event],
     pub source: &'a str,
     pub destination: &'a str,
     pub election: Election,
+    pub mode: Mode,
 }
 
 /// Complete semantic preflight before the composition root can dial. The cut
@@ -90,16 +100,17 @@ pub fn preflight<'a>(
             "diagnostic projection and a cut require --as distinct from the source session".into(),
         );
     }
-    let election = if diagnostic {
-        Election::diagnostic()
+    let (election, mode) = if diagnostic {
+        (Election::diagnostic(), Mode::Diagnostic)
     } else {
-        recorded(events)?
+        (recorded(events)?, Mode::Recorded)
     };
     Ok(Prepared {
         events,
         source,
         destination: destination.unwrap_or(source),
         election,
+        mode,
     })
 }
 
