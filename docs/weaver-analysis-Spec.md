@@ -47,6 +47,7 @@ diagnostic load, below.
     src/record.rs     the parse of a serving record, section 2
     src/project.rs    the election and the projection, section 3
     src/selection.rs  the recorded rule and preflight, sections 3 and 4
+    src/lineage.rs    the lineage chain an ordinary preload rebuilds along, section 4
     src/declare.rs    the declaration derived from the record, section 3
     src/preload.rs    the preload seam's sender, section 4
     src/reading.rs    the diagnostic-trace's parse and the gate, section 5
@@ -61,8 +62,8 @@ diagnostic load, below.
     src/header.rs     the header every reading's first line carries, section 5
     src/transcript.rs one run's turns, messages and generations in order, section 5
 
-Eighteen rows for the eighteen files the tree holds: `src/lib.rs` and the sixteen
-modules it declares beside itself, seventeen library files in all, and `src/main.rs`
+Nineteen rows for the nineteen files the tree holds: `src/lib.rs` and the seventeen
+modules it declares beside itself, eighteen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1596,10 +1597,12 @@ trace dependency, rather than through a new link from this crate.
   `a_refused_seed_lands_nothing`, `the_rebuild_refuses_a_lineage_the_record_does_not_hold`):
   a restore by name after a seed lands the named run through its sequence and the
   restoring run, nothing of the seed or of the named run past its sequence. A refused
-  seed's run lands nothing. The real two-load record rebuilds run 1 through 224, so its
+  seed's run lands nothing. A chain of two hops is followed to its end, each hop under
+  its own bound. The real two-load record rebuilds run 1 through 224, so its
   `unload` stays home. Each refusal of the chain writes nothing. Landing every run,
-  landing from the newest seed's `load`, ignoring the named `sequence`, and accepting a
-  run the record does not hold each fail. These are the driver's half of the three
+  landing from the newest seed's `load`, ignoring the named `sequence`, stopping the walk
+  after the first named run, carrying the first hop's bound to the second, and accepting
+  a run the record does not hold each fail. These are the driver's half of the three
   off-chain perturbations `weaver-state-Spec` section 5 owes with the widened seed's
   code act.
 - Preflight: absent or conflicting evidence, mixed source sessions, invalid cuts,
