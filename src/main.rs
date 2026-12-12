@@ -78,6 +78,7 @@ fn main() -> std::process::ExitCode {
         Some(("field", rest)) => run_field(rest),
         Some(("compare-runs", rest)) => run_compare_runs(rest),
         Some(("runs", [record])) => run_runs(record),
+        Some(("acts", [record])) => run_acts(record),
         Some(("transcript", rest)) => run_transcript(rest),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> --sink <path> \
@@ -90,7 +91,7 @@ fn main() -> std::process::ExitCode {
              [--min-top5 0.9] [--rms-epsilon 1e-6] \
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
-             | runs <record> | transcript <record> [--run <run>]",
+             | runs <record> | transcript <record> [--run <run>] | acts <record>",
         ),
     }
 }
@@ -510,6 +511,57 @@ fn run_runs(record: &str) -> std::process::ExitCode {
         let line = serde_json::to_string(entry).expect("an entry serializes");
         if index == 0 {
             outln!("{}", header.first(&line));
+        } else {
+            outln!("{line}");
+        }
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+/// The admin acts a record carries, per `weaver-analysis-Spec` section 5 as
+/// of 2026-12-12: one line per act in landing order, one summary per verb,
+/// and a total last. A record holding no run refuses; a record whose runs
+/// carry no act answers its total alone.
+fn run_acts(record: &str) -> std::process::ExitCode {
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let source = match weaver_analysis::stream::open(record) {
+        Ok(source) => source,
+        Err(error) => return refuse(format!("the record does not open: {error}")),
+    };
+    let mut acts = weaver_analysis::acts::Acts::default();
+    let mut facts = weaver_analysis::header::Facts::default();
+    let mut source = weaver_analysis::header::Counted::new(source);
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut acts,
+    };
+    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
+        return refuse(why);
+    }
+    if acts.runs.is_empty() {
+        return refuse("the record holds no run".into());
+    }
+    let header = weaver_analysis::header::Header::new("acts")
+        .records(vec![source.record()])
+        .runs(acts.runs.clone())
+        .facts(&facts);
+    let mut lines: Vec<String> = acts
+        .acts()
+        .iter()
+        .map(|act| serde_json::to_string(act).expect("an act serializes"))
+        .collect();
+    lines.extend(
+        acts.summaries()
+            .iter()
+            .map(|summary| serde_json::to_string(summary).expect("a summary serializes")),
+    );
+    lines.push(serde_json::to_string(&acts.total()).expect("a total serializes"));
+    for (index, line) in lines.iter().enumerate() {
+        if index == 0 {
+            outln!("{}", header.first(line));
         } else {
             outln!("{line}");
         }
