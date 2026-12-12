@@ -300,12 +300,16 @@ record. Required members are not supplied by defaults. Missing or malformed
 evidence refuses before the opener, as section 4 requires. Projection includes
 unknown elected kinds and paths and the standing turnless-system exception from
 `weaver-trace-Spec` section 11, independently of the tee implementation. **The tee's
-other two rules from that section hold here too, as of 2026-12-11.** A `state.write`
+other three rules from that section hold here too**, the first two as of 2026-12-11. A `state.write`
 crosses whole under every recorded election, its `key` and `value` each spelled as the
 record spelled them, because a value a loop or a seed put into state is the holding a
 rebuild exists to land. A `save_point` never crosses, under any election in either mode,
 because it is provenance about holdings, authored after them, and a rebuild that landed
-it would hold what no restore holds. Before that date an election naming no
+it would hold what no restore holds. **An `admin.act` never crosses either**, under any
+election in either mode, by the same refusal, as of WeaverAgent #771 (merged
+2026-12-12): it is admin's record of the agent, which the agent's loop must never read
+back through a holding. Until 2026-12-12 an ordinary preload landed it under `all_kinds`,
+which WeaverAgent's real records elect. Before 2026-12-11 an election naming no
 `state.write` preloaded none (a report of `"preloaded":0` for a record holding one write),
 and WeaverAgent's real two-load record sent both its `save_point` events. The diagnostic
 election keeps its own ceiling and carries no `state.write`. No new
@@ -1588,11 +1592,12 @@ trace dependency, rather than through a new link from this crate.
   Restoring the fixed default, dropping unknown material, suppressing the system
   exception, or merging or sorting duplicates before selection must fail.
 - The tee's floors (`a_state_write_crosses_whole_under_every_election`,
-  `a_save_point_never_crosses`): a `state.write` crosses with both pairs, spelled as
+  `a_save_point_never_crosses`, `an_admin_act_never_crosses`): a `state.write` crosses with both pairs, spelled as
   recorded, under an election naming nothing, one naming the kind with one path, and
   `all_kinds`, and none crosses a diagnostic preload. A `save_point` crosses under
-  neither `all_kinds` nor an election naming it, nor from the real two-load record.
-  Removing the write floor or letting the save point through must fail.
+  neither `all_kinds` nor an election naming it, nor from the real two-load record, and
+  an `admin.act` crosses under neither `all_kinds` nor an election naming it. Removing
+  the write floor, or letting the save point or the admin act through, must fail.
 - The lineage rebuild (`a_named_restore_after_a_seed_rebuilds_the_restored_holdings`,
   `a_refused_seed_lands_nothing`, `the_rebuild_refuses_a_lineage_the_record_does_not_hold`):
   a restore by name after a seed lands the named run through its sequence and the
