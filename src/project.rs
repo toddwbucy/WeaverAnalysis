@@ -222,8 +222,11 @@ pub fn project_with<'a>(
         // `distill` refuses it before the election is consulted, per
         // `weaver-trace-Spec` section 11: it is provenance about holdings,
         // authored after them, and a rebuild that landed it would hold what no
-        // restore holds.
-        if event.envelope.kind == "save_point" {
+        // restore holds. **Nor does an admin act**, by the same refusal and
+        // the same section as of WeaverAgent #771 (2026-12-12): it is admin's
+        // record of the agent, which the agent's loop must never read back
+        // through a holding.
+        if event.envelope.kind == "save_point" || event.envelope.kind == "admin.act" {
             continue;
         }
         let mut selected = std::collections::BTreeMap::new();
