@@ -1,7 +1,7 @@
 //! The watches of `acts`, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-12: each `admin.act` a record carries, in landing order, its time
 //! from its monotonic pair, an act that stands twice read once, one summary
-//! per verb, and a refusal for a line that is not an act record.
+//! per verb, and a refusal for an act line whose record is malformed.
 //!
 //! **The fixture is written by hand to the Spec**, since no real record holds
 //! an `admin.act` yet: `tests/fixtures/admin-acts.ndjson` follows
@@ -277,7 +277,7 @@ fn two_standings_of_one_act_that_disagree_refuse() {
     );
 }
 
-/// **A line that is not an act record refuses, naming its run and
+/// **An `admin.act` whose record is malformed refuses, naming its run and
 /// sequence**: both outcomes named, neither named, an `act` that is not 16
 /// lowercase hexadecimal characters, a monotonic reading that is not the
 /// decimal spelling of an integer, a monotonic end before its start, and a
@@ -287,7 +287,7 @@ fn two_standings_of_one_act_that_disagree_refuse() {
 /// Perturbation: pass such a line over as a reader passes an unknown kind,
 /// and each record is read.
 #[test]
-fn a_line_that_is_not_an_act_record_refuses() {
+fn an_act_whose_record_is_malformed_refuses() {
     let at = format!("run {R1} sequence 2");
     for (from, to) in [
         (

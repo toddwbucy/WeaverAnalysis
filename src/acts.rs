@@ -21,9 +21,12 @@
 //! the standings. Two standings of one `act` that disagree are refused, since
 //! a record handed again is the same record.
 //!
-//! **A line that is not an act record refuses**, naming its run and sequence:
-//! the harness judged every record against the floor before it wrote it, so a
-//! malformed one is a defect of the record and not an act to report. A member
+//! **An `admin.act` event whose payload is not an act record refuses**,
+//! naming its run and sequence: the harness judged every record against the
+//! floor before it wrote it, so a malformed one is a defect of the record and
+//! not an act to report. A line that is not an event at all is skipped, as
+//! the drain skips it for every reader (section 2), since without a parsed
+//! envelope no kind is known to have been written. A member
 //! this reader does not know is passed over, by section 2's reader rule, and
 //! no verb list is checked, so a verb admin gains later is read as any other.
 //! A record of runs carrying no act answers a total of none.

@@ -1395,9 +1395,11 @@ did not answer `Ready` hands them again, so it is reported once, at its first st
 and `stood` counts its standings. Two standings of one `act` that disagree refuse,
 naming both.
 
-**A line that is not an act record refuses**, naming its run and sequence. The floor
-judged every record before the harness wrote it, so a malformed one is a defect of the
-record. The reading requires `act` (16 lowercase hexadecimal characters), `verb`,
+**An `admin.act` event whose payload is not an act record refuses**, naming its run and
+sequence. The floor judged every record before the harness wrote it, so a malformed one
+is a defect of the record. A line that is not an event at all is skipped, as the drain
+skips it for every reader by section 2's rule, since without a parsed envelope no kind
+is known to have been written. The reading requires `act` (16 lowercase hexadecimal characters), `verb`,
 exactly one of `answer` and `refused`, both wall readings, and both monotonic readings,
 each the decimal spelling of an integer, the end not before the start. A member it does
 not know is passed over, by section 2's reader rule, and no list of verbs is checked, so
@@ -1605,7 +1607,7 @@ crate depending on this one, read from cargo's declared dependencies of every me
     kept;
   - one summary per verb counts each act once, watched to fail when each standing is
     counted;
-  - a line that is not an act record refuses naming its run and sequence, six ways,
+  - an `admin.act` whose record is malformed refuses naming its run and sequence, six ways,
     watched to fail when such a line is passed over;
   - a record carrying no act answers its total, watched to fail when it is refused.
   - A guard that passes on main: `compare-runs` on the real two-load record with an act
