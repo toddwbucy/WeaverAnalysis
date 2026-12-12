@@ -993,6 +993,50 @@ fn a_save_point_never_crosses() {
     );
 }
 
+/// **An admin act never crosses**, whatever the election, as the tee's
+/// `distill` refuses it before consulting the election, per `weaver-trace-Spec`
+/// sections 3 and 11 as of WeaverAgent #771 (2026-12-12) and
+/// `weaver-analysis-Spec` section 3: not under `all_kinds`, which WeaverAgent's
+/// real records elect, and not under an election naming it. The line stands
+/// where the harness writes it, turnless and directly after `load`, and the
+/// turnless `message.system` beside it crosses under both, so the stream is not
+/// empty. On main the ordinary preload landed the act under both.
+///
+/// Perturbation: let `admin.act` through `project_with` and each case carries
+/// it. Watched under exactly that change.
+#[test]
+fn an_admin_act_never_crosses() {
+    let act = concat!(
+        r#"{"act":"0123456789abcdef","verb":"load","command":"weaver-admin load a1","uid":0,"#,
+        r#""answer":"loaded","run":"r-one","started_wall_ms":1795034790000,"#,
+        r#""ended_wall_ms":1795034793500,"started_monotonic_ns":"1000000","#,
+        r#""ended_monotonic_ns":"3501000000","boot":"0123abcd-0123-4567-89ab-0123456789ab"}"#,
+    );
+    for rule in [
+        EVERY_KIND,
+        r#"{"all_kinds":false,"keys":[{"kind":"admin.act","paths":["verb"]}]}"#,
+    ] {
+        let record = [
+            line("r-one", 0, "load", None, &load_with(rule, None)),
+            line("r-one", 1, "admin.act", None, act),
+            line("r-one", 2, "message.system", None, r#"{"content":"x"}"#),
+            line("r-one", 3, "turn.closed", Some("t-1"), "{}"),
+            line("r-one", 4, "unload", None, "{}"),
+        ]
+        .concat();
+        let (wire, _) = Door::loaded(&record, &[]);
+        let kinds: Vec<String> = crossed(&wire).into_iter().map(|(_, _, k)| k).collect();
+        assert!(
+            kinds.contains(&"message.system".to_string()),
+            "{rule}: the run crossed: {kinds:?}"
+        );
+        assert!(
+            !kinds.contains(&"admin.act".to_string()),
+            "{rule}: {kinds:?}"
+        );
+    }
+}
+
 /// **A named restore after a seed rebuilds what the restore holds**, per
 /// `weaver-analysis-Spec` section 4 and `weaver-state-Spec` section 3 as of
 /// WeaverAgent #758. Run A writes `x=1`, takes save point SA at sequence 3,
