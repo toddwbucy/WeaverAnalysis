@@ -18,13 +18,15 @@
 //! **An act that stands twice is one act.** A load that wrote its records and
 //! did not answer `Ready` hands them again, so the same `act` can stand at two
 //! places. It is reported once, at its first standing, with `stood` counting
-//! the standings. Two standings of one `act` that disagree are refused, since
-//! a record handed again is the same record.
+//! the standings. Two standings of one `act` whose records are not the same
+//! bytes are refused: the harness writes every record in the floor's one
+//! rendering, so a record handed again is spelled again exactly.
 //!
 //! **An `admin.act` event whose payload is not an act record refuses**,
 //! naming its run and sequence: the harness judged every record against the
 //! floor before it wrote it, so a malformed one is a defect of the record and
-//! not an act to report. A line that is not an event at all is skipped, as
+//! not an act to report. A payload that is not a JSON object is refused with
+//! it. A line that is not an event at all is skipped, as
 //! the drain skips it for every reader (section 2), since without a parsed
 //! envelope no kind is known to have been written. A member
 //! this reader does not know is passed over, by section 2's reader rule, and
@@ -134,9 +136,9 @@ pub struct Acts {
     pub runs: Vec<String>,
     landed: std::collections::BTreeSet<String>,
     acts: Vec<Act>,
-    /// Each act's first standing: its index in `acts` and its payload as
-    /// parsed, which a later standing must equal.
-    seen: BTreeMap<String, (usize, serde_json::Value)>,
+    /// Each act's first standing: its index in `acts` and its payload as the
+    /// record spelled it, which a later standing must equal byte for byte.
+    seen: BTreeMap<String, (usize, String)>,
     standings: usize,
 }
 
@@ -193,13 +195,21 @@ fn decimal(text: &str) -> Option<u64> {
     (value.to_string() == text).then_some(value)
 }
 
-fn read(event: &Event) -> Result<(Act, serde_json::Value), String> {
+fn read(event: &Event) -> Result<(Act, String), String> {
     let envelope = &event.envelope;
     let at = format!("run {} sequence {}", envelope.run, envelope.sequence);
     let payload = event
         .payload
         .as_deref()
         .ok_or_else(|| format!("{at}: an admin.act carries no record"))?;
+    // **An act record is an object.** Serde reads a struct from a positional
+    // array as well, member by member in declaration order, which would take
+    // an array naming no member for a record.
+    if !payload.get().trim_start().starts_with('{') {
+        return Err(format!(
+            "{at}: an admin.act is not an act record: not an object"
+        ));
+    }
     let record: Payload = serde_json::from_str(payload.get())
         .map_err(|why| format!("{at}: an admin.act is not an act record: {why}"))?;
     if record.act.len() != 16
@@ -230,7 +240,11 @@ fn read(event: &Event) -> Result<(Act, serde_json::Value), String> {
             "{at}: an admin.act's monotonic end is before its start"
         ));
     };
-    let value = serde_json::from_str(payload.get()).expect("a parsed record is JSON");
+    // **A standing is compared as the record spelled it**: the harness writes
+    // every act in the floor's one rendering, so a record handed again is the
+    // same bytes, and a member this reader does not know is compared without
+    // being parsed.
+    let value = payload.get().to_string();
     Ok((
         Act {
             line: "act",

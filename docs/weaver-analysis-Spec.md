@@ -1392,16 +1392,20 @@ order:
 reader to take it. The wall clock may step, so its two readings are reported and never
 subtracted. **An act that stands twice is one act**: a load that wrote its records and
 did not answer `Ready` hands them again, so it is reported once, at its first standing,
-and `stood` counts its standings. Two standings of one `act` that disagree refuse,
-naming both.
+and `stood` counts its standings. Two standings of one `act` whose records are not the
+same bytes refuse, naming both: the harness writes every record in the floor's one
+rendering, so a record handed again is spelled again exactly, and a member this reader
+does not know is compared without being parsed.
 
 **An `admin.act` event whose payload is not an act record refuses**, naming its run and
 sequence. The floor judged every record before the harness wrote it, so a malformed one
 is a defect of the record. A line that is not an event at all is skipped, as the drain
 skips it for every reader by section 2's rule, since without a parsed envelope no kind
-is known to have been written. The reading requires `act` (16 lowercase hexadecimal characters), `verb`,
-exactly one of `answer` and `refused`, both wall readings, and both monotonic readings,
-each the decimal spelling of an integer, the end not before the start. A member it does
+is known to have been written. The reading requires a JSON object, since serde would
+read a positional array into the record's members in order. The object holds `act` (16
+lowercase hexadecimal characters), `verb`, exactly one of `answer` and `refused`, both
+wall readings, and both monotonic readings, each the decimal spelling of an integer,
+the end not before the start. A member it does
 not know is passed over, by section 2's reader rule, and no list of verbs is checked, so
 a verb admin gains later is read as any other. A record holding no run refuses, as
 `runs` does. A record whose runs carry no act answers its `total` alone. The reading
@@ -1607,8 +1611,12 @@ crate depending on this one, read from cargo's declared dependencies of every me
     kept;
   - one summary per verb counts each act once, watched to fail when each standing is
     counted;
-  - an `admin.act` whose record is malformed refuses naming its run and sequence, six ways,
-    watched to fail when such a line is passed over;
+  - an `admin.act` whose record is malformed refuses naming its run and sequence, seven
+    ways, a positional array among them, watched to fail when such a line is passed over
+    and, for the array, when the object check is dropped;
+  - a member the reader does not know is passed over whatever it holds, a number past a
+    float's range standing twice reading once, watched to fail when the standings are
+    compared as parsed values;
   - a record carrying no act answers its total, watched to fail when it is refused.
   - A guard that passes on main: `compare-runs` on the real two-load record with an act
     after each `load` still answers `identical`, as the replay identity sets the kind

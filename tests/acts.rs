@@ -98,9 +98,14 @@ fn of_line<'a>(lines: &'a [serde_json::Value], kind: &str) -> Vec<&'a serde_json
 /// The fixture with one line's text replaced, the line being the `admin.act`
 /// at `run` and `sequence`.
 fn with_line(run: &str, sequence: u64, from: &str, to: &str) -> String {
+    with_line_in(FIXTURE, run, sequence, from, to)
+}
+
+/// As [`with_line`], over a record already changed.
+fn with_line_in(record: &str, run: &str, sequence: u64, from: &str, to: &str) -> String {
     let at = format!(r#""run":"{run}","sequence":"{sequence}","kind":"admin.act""#);
     let mut changed = 0;
-    let record: String = FIXTURE
+    let record: String = record
         .lines()
         .map(|line| {
             if line.contains(&at) {
@@ -281,8 +286,9 @@ fn two_standings_of_one_act_that_disagree_refuse() {
 /// sequence**: both outcomes named, neither named, an `act` that is not 16
 /// lowercase hexadecimal characters, a monotonic reading that is not the
 /// decimal spelling of an integer, a monotonic end before its start, and a
-/// wall reading missing. Each is a record the floor refuses, so the harness
-/// never wrote it.
+/// wall reading missing, and a payload that is a positional array rather
+/// than an object, which serde would read into the record's members in order.
+/// Each is a record the floor refuses, so the harness never wrote it.
 ///
 /// Perturbation: pass such a line over as a reader passes an unknown kind,
 /// and each record is read.
@@ -309,6 +315,52 @@ fn an_act_whose_record_is_malformed_refuses() {
         let refusal = refusal_of(&with_line(R1, 2, from, to));
         assert!(refusal.contains(&at), "{to}: {refusal}");
     }
+    let (head, _) = FIXTURE
+        .lines()
+        .find(|line| line.contains(&format!(r#""run":"{R1}","sequence":"2""#)))
+        .unwrap()
+        .split_once(r#""payload":"#)
+        .unwrap();
+    let positional = concat!(
+        r#"["a122222222222222","load","ready",null,null,null,"#,
+        r#"1797000001000,1797000002840,"6000000000","7840000000"]"#
+    );
+    let record: String = FIXTURE
+        .lines()
+        .map(|line| {
+            if line.starts_with(head) {
+                format!("{head}\"payload\":{positional}}}\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    let refusal = refusal_of(&record);
+    assert!(refusal.contains(&at), "a positional array: {refusal}");
+}
+
+/// **A member this reader does not know is passed over, whatever it holds**,
+/// and an act that stands twice is compared by its record as written. Run 1's
+/// unload, standing in runs 2 and 3, gains a member holding a number past
+/// what a float holds, the same in both, and still reads once with `stood` 2.
+/// The harness writes every record in the floor's one rendering, so a record
+/// handed again is the same bytes.
+///
+/// Perturbation: compare the standings as parsed values, and the second parse
+/// fails on the number.
+#[test]
+fn an_unknown_member_is_passed_over_whatever_it_holds() {
+    let boot = r#""boot":"6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"}"#;
+    let later = r#""boot":"6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b","later":1e400}"#;
+    let record = with_line_in(&with_line(R2, 1, boot, later), R3, 1, boot, later);
+    let lines = acts_of(&record);
+    let unload = of_line(&lines, "act")
+        .into_iter()
+        .find(|act| act["verb"] == "unload")
+        .unwrap()
+        .clone();
+    assert_eq!(unload["stood"], 2, "{unload}");
+    assert_eq!(unload["elapsed_ms"], 250, "{unload}");
 }
 
 /// **A record whose runs carry no act answers its total alone**, a reading
