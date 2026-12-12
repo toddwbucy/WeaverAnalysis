@@ -61,9 +61,10 @@ diagnostic load, below.
     src/inventory.rs  the runs a record holds, listed on the drain, section 5
     src/header.rs     the header every reading's first line carries, section 5
     src/transcript.rs one run's turns, messages and generations in order, section 5
+    src/acts.rs       the admin acts a record carries, with their times, section 5
 
-Nineteen rows for the nineteen files the tree holds: `src/lib.rs` and the seventeen
-modules it declares beside itself, eighteen library files in all, and `src/main.rs`
+Twenty rows for the twenty files the tree holds: `src/lib.rs` and the eighteen
+modules it declares beside itself, nineteen library files in all, and `src/main.rs`
 as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1370,9 +1371,55 @@ holding a second run refuses, naming both, and `runs` lists them. A `--run` the 
 does not hold refuses, naming it. A run the record holds with no turn, message or generation refuses
 saying so, not that the run is absent.
 
+**The admin acts a record carries are read, as of 2026-12-12, in `src/acts.rs` under the
+verb `acts`.** WeaverAgent #771, merged that day, has every admin act but the four reads
+leave one `admin.act` line on the agent's trace (`weaver-trace-Spec` section 3). Admin
+composes the record when the act ends, and the harness writes it at a later load,
+turnless and directly after `load`. So the line's envelope says when the harness wrote
+it, and the payload says when the act ran. The reading is the history of what was done to
+the agent and how long each act took, across the record's runs. It writes, in this
+order:
+- one `act` line per act, in landing order: its `act` and `verb`, its `answer` or
+  `refused`, the `run` it stood or directed and its `save_point` where it names them,
+  `carried_by` (the run whose load carried it) with that line's `sequence`, its
+  `started_wall_ms` and `ended_wall_ms` as written, its `elapsed_ms`, and `stood`;
+- one `verb` line per verb, in sorted order: its count of `acts`, how many were
+  `answered` and `refused`, and the `min`, `max` and `total` of their `elapsed_ms`;
+- one `total` line, the count of distinct `acts` and of `standings`.
+
+**An act's time is its monotonic pair**, `ended_monotonic_ns` less
+`started_monotonic_ns` in whole milliseconds rounded down, as the trace Spec tells a
+reader to take it. The wall clock may step, so its two readings are reported and never
+subtracted. **An act that stands twice is one act**: a load that wrote its records and
+did not answer `Ready` hands them again, so it is reported once, at its first standing,
+and `stood` counts its standings. Two standings of one `act` that disagree refuse,
+naming both.
+
+**A line that is not an act record refuses**, naming its run and sequence. The floor
+judged every record before the harness wrote it, so a malformed one is a defect of the
+record. The reading requires `act` (16 lowercase hexadecimal characters), `verb`,
+exactly one of `answer` and `refused`, both wall readings, and both monotonic readings,
+each the decimal spelling of an integer, the end not before the start. A member it does
+not know is passed over, by section 2's reader rule, and no list of verbs is checked, so
+a verb admin gains later is read as any other. A record holding no run refuses, as
+`runs` does. A record whose runs carry no act answers its `total` alone. The reading
+holds one record. Several records at once, with an act standing in two copies read
+once, are a later act's. The act's person is the service's and Weaver Web's record and
+never the agent's, so the reading names none.
+
+```graph
+node: analysis-admin-acts-are-read
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-admin-acts-are-read
+```
+
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
-`runs`, `transcript`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
+`runs`, `transcript`, `acts`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
 `preload` a preload's report, neither a reading, and neither carries it.
 
 The header is the member `header`, put first on the verb's own first line. It is spliced
@@ -1546,6 +1593,24 @@ crate depending on this one, read from cargo's declared dependencies of every me
     messages other than the three conversation roles are dropped;
   - the run is never guessed, watched to fail when the first run is taken and when an
     unknown run lists as an empty success.
+- The admin acts read with their times (`tests/acts.rs`, over
+  `tests/fixtures/admin-acts.ndjson`, written by hand to `weaver-trace-Spec` section 3
+  and pinned by its sha256 until a real record is pinned):
+  - the acts come in landing order with the run that carried each, watched to fail when
+    they are ordered by the wall clock;
+  - an act's time is its monotonic pair rounded down, watched to fail when the wall pair
+    is taken and when the time is rounded to the nearest millisecond;
+  - an act that stands twice is one act, watched to fail when the acts seen are
+    forgotten, and two standings that disagree refuse, watched to fail when the first is
+    kept;
+  - one summary per verb counts each act once, watched to fail when each standing is
+    counted;
+  - a line that is not an act record refuses naming its run and sequence, six ways,
+    watched to fail when such a line is passed over;
+  - a record carrying no act answers its total, watched to fail when it is refused.
+  - A guard that passes on main: `compare-runs` on the real two-load record with an act
+    after each `load` still answers `identical`, as the replay identity sets the kind
+    aside.
 - Every reading's first line leads with its header (`tests/header.rs`):
   - for `signals`, `runs`, `compare-runs`, `read` and `compare`, the header comes first,
     the verb's own members ride the same line, and no later line carries one, watched to
@@ -1656,6 +1721,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |
+| `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
 | `analysis-election-declares-what-follows` | perturbation: `src/project.rs`, `tests/driver.rs` |
 | `analysis-projection-splices-verbatim` | perturbation: `src/project.rs`, `tests/driver.rs` |
 | `analysis-sequence-order-preserved` | perturbation: `src/project.rs`, `tests/driver.rs` |
