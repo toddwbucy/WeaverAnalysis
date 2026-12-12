@@ -39,6 +39,7 @@
 //! sender.send(&weaver_analysis::project::project(&[])[0]);
 //! ```
 
+pub mod acts;
 pub mod capture;
 pub mod declare;
 pub mod deposit;
