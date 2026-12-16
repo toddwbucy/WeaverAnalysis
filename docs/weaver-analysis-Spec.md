@@ -1941,13 +1941,14 @@ the record cannot hold it:
   and turn;
 - a second `released` or `refused` for one hold. An `answer_dropped` is no end of a
   hold, and is not counted;
-- any record of the run between a `held` and its end but a `fault` or a
+- any record of the run between a `held` and its end but a `fault` or a turnless
   `conversation.set`. Nothing runs while a turn is held, and `weaver-trace-Spec` section
   3 names the two records that may stand there: a `fault` the hold's `refused` then
-  names by `causal_parent`, and the recorder's own pressure `fault`. A
-  `conversation.set` may stand there too, as of WeaverAgent #819 (8.8). The operator's stop is no record of its own: the
-  `refused` that names `stop` is its record, and admin's `admin.act` for it comes at the
-  next load. So a record of a later turn of the run after a `held` with no end is
+  names by `causal_parent`, and the recorder's own pressure `fault`. A turnless
+  `conversation.set` may stand there too, as of WeaverAgent #819 (8.8), and one that
+  names a turn is refused, since the kind is turnless. The operator's stop is no record
+  of its own: the `refused` that names `stop` is its record, and admin's `admin.act` for
+  it comes at the next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
 
 **How the rebuild treats it.** `turn.path` crosses the state tee by the election, as an
@@ -2005,7 +2006,8 @@ record ties every landing and every refused landing to its match.
 line carries the members this section names for its kind under `record`, each spliced as
 the record spelled it, a `null` included, and a member the trace Spec does not write is
 ignored. A `turn.started` line carries `source`, `loop` and, from WeaverAgent #819,
-`conversation` under `record` where any stands, and no `record` where none does (8.8). A `match` line carries its envelope's `causal_parent`, and VB-TIME's figure as
+`conversation` under `record` where any stands, and no `record` where none does (8.8).
+A `match` line carries its envelope's `causal_parent`, and VB-TIME's figure as
 `vb_time_ns`, absent where a reading is missing, is not a number, or would leave the
 figure below zero. A save or an append that an `acted` match, or a `save_refused` or
 `append_refused` match, names by `causal_parent` stands directly under that match, out
@@ -2327,8 +2329,10 @@ floor:
   absent member crosses absent, so the member's reader keeps the two apart;
 - **a `turn.started` without `conversation` crosses by the election alone**, as before.
   It was written by a tee without the floor, which carried it by the election, so a
-  rebuild of it keeps the event rows that tee wrote. This is the marker rule of
-  `weaver-state-Spec` section 3, on the planning seat's acceptance of 2026-12-16. A
+  rebuild of it keeps the event rows that tee wrote. This is this repository's reading,
+  accepted by the planning seat on 2026-12-16. `weaver-state-Spec` section 3's marker
+  decides only whether a `turn` row lands, and the trace Spec does not say whether a
+  `turn.started` without the three crosses an election that excludes the kind. A
   `turn.started` carrying `source` and `loop` but no `conversation` is read the same
   way. No harness wrote one.
 
@@ -2339,13 +2343,15 @@ the preloaded `turn.started` pairs.
 **What `transcript` shows.** A `turn.started` line carries `conversation` under
 `record` beside `source` and `loop`, a `null` included. A `conversation.set` is a line
 of its own at its run's level, carrying `channel`, `conversation` and `uid`, a `null`
-included. **A `conversation.set` may stand between a `held` and its end**, and 8.1's
-rule reads it clean. `weaver-admin-harness-contract` section 3 has the harness author
+included. **A turnless `conversation.set` may stand between a `held` and its end**,
+and 8.1's rule reads it clean. One that names a turn is refused there, since the kind is
+turnless. `weaver-admin-harness-contract` section 3 has the harness author
 one when it takes a change "at rest or a turn in flight", and a held turn is in flight.
 It is the channel's record, not the held turn's own, so "the turn authors nothing of
 its own" stands. `weaver-trace-Spec` section 3 still names only two `fault` records
 that may stand inside a hold. The two WeaverAgent texts disagree, so this crate follows
-the contract's row, and the trace Spec's list is a gap for WeaverAgent to close.
+the contract's row, and the trace Spec's list is a gap for WeaverAgent to close. **The
+question is open** with WeaverAgent as of 2026-12-16.
 
 **Owed, not done: the rebuild's `turn` rows measured.** That the member lands a `turn`
 row from a preloaded `turn.started` as it does from a live one is read from
@@ -2360,14 +2366,16 @@ branch:
 - A `conversation.set` crosses whole under an election naming no kind. Removing it from
   the whole-line rule fails.
 - A `turn.started` carrying `conversation` crosses with its three pairs under an
-  election naming no kind, and with an elected pair beside them under one naming a
-  path. Dropping the floor, or leaving `conversation` out of its pairs, fails.
+  election naming no kind and under `all_kinds`, and with an elected pair beside them
+  under one naming a path. A keyed start without `source` and `loop` crosses without
+  them, never as `null`. Dropping the floor, or leaving `conversation` out of its pairs, fails.
 - A `turn.started` without `conversation` crosses by the election alone. Taking every
   `turn.started` by the floor fails.
 - The transcript shows a `conversation.set` line and a start's `conversation`, a
   `null` included. Dropping the line, or any of its members, fails.
-- A `conversation.set` inside a hold reads clean, and another turn's start after it is
-  still refused. Refusing the `conversation.set` there fails.
+- A turnless `conversation.set` inside a hold reads clean, one naming a turn is
+  refused, and another turn's start after it is still refused. Refusing the turnless
+  one there, or admitting one that names a turn, fails.
 
 ```graph
 node: analysis-turn-keys-cross

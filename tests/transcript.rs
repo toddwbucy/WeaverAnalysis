@@ -456,7 +456,7 @@ fn the_hold_refuses_what_its_state_table_cannot_hold() {
                 "200",
                 r#"{"role":"user","content":"next"}"#,
             )),
-        "run r sequence 3: a message.user record stands between the held at sequence 2 and its end, where only a fault may stand",
+        "run r sequence 3: a message.user record stands between the held at sequence 2 and its end, where only a fault or a turnless conversation.set may stand",
     );
     refused_with(
         &(start
@@ -739,13 +739,14 @@ fn the_loop_v6_records_read_as_written() {
 /// `loop`, a `null` included. **A `conversation.set` inside a hold reads
 /// clean and is shown**: `weaver-admin-harness-contract` section 3 has the
 /// harness author one when it takes a change with a turn in flight, a held
-/// turn included. The hold stays enforced around it: another turn's start
-/// after it is still refused.
+/// turn included. The kind is turnless, so one that names a turn, the held
+/// turn or another, is refused there. The hold stays enforced around it:
+/// another turn's start after it is still refused.
 ///
 /// Perturbations: drop `conversation.set` from the kinds that take a line, or
 /// any of its three members; drop `conversation` from the start's members;
-/// refuse a `conversation.set` inside a hold again. Watched under each.
-/// Watched under each.
+/// refuse a turnless `conversation.set` inside a hold again, or admit one that
+/// names a turn. Watched under each.
 #[test]
 fn a_conversation_shows_where_it_was_set() {
     let text = [
@@ -843,7 +844,7 @@ fn a_conversation_shows_where_it_was_set() {
     .concat();
     let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &held));
     assert_eq!(list.last().unwrap()["kind"], "conversation.set");
-    let later = held
+    let later = held.clone()
         + &full(
             "r",
             4,
@@ -857,4 +858,32 @@ fn a_conversation_shows_where_it_was_set() {
         &later,
         "run r sequence 4: a turn.started record stands between the held at sequence 2 and its end",
     );
+    let turnless = full(
+        "r",
+        3,
+        "conversation.set",
+        None,
+        None,
+        "3",
+        r#"{"channel":2,"conversation":"x","uid":1000}"#,
+    );
+    for turn in ["t-1", "t-9"] {
+        let turned = held.replace(
+            &turnless,
+            &full(
+                "r",
+                3,
+                "conversation.set",
+                Some(turn),
+                None,
+                "3",
+                r#"{"channel":2,"conversation":"x","uid":1000}"#,
+            ),
+        );
+        assert_ne!(turned, held);
+        refused_with(
+            &turned,
+            "run r sequence 3: a conversation.set record stands between the held at sequence 2 and its end",
+        );
+    }
 }

@@ -132,8 +132,8 @@ struct Envelope {
 /// that the transcript shows, as of WeaverAgent #810, #814 and #819:
 /// `turn.path`'s `untranslated` carries `tag` and `held` carries `by`,
 /// `rephrase` is retired, `turn.started` carries `source`, `loop` and
-/// `conversation`, and `conversation.set` carries a channel's conversation. A member it does not name is
-/// ignored, as section 2 ignores one.
+/// `conversation`, and `conversation.set` carries a channel's conversation. A
+/// member it does not name is ignored, as section 2 ignores one.
 fn members(kind: &str) -> &'static [&'static str] {
     match kind {
         "turn.path" => &[
@@ -460,11 +460,13 @@ impl Transcript {
             // WeaverAgent #819 and Spec section 8.8: the admin-harness
             // contract's section 3 has the harness author one when it takes a
             // change "at rest or a turn in flight", and a held turn is in
-            // flight. It is the channel's, not the held turn's own.
-            if !ends_it && envelope.kind != "fault" && envelope.kind != "conversation.set" {
+            // flight. It is the channel's, not the held turn's own, and the
+            // kind is turnless, so one that names a turn is refused.
+            let conversation = envelope.kind == "conversation.set" && envelope.turn.is_none();
+            if !ends_it && envelope.kind != "fault" && !conversation {
                 return Err(format!(
                     "a {} record stands between the held at sequence {held} and its end, \
-                     where only a fault may stand",
+                     where only a fault or a turnless conversation.set may stand",
                     envelope.kind
                 ));
             }

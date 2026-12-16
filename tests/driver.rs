@@ -2180,8 +2180,9 @@ fn conversation_record(rule: &str) -> String {
 /// `weaver-analysis-Spec` section 8.8, so the member lands the store's `turn`
 /// rows from the preload whatever the operator elected. Under an election
 /// naming no kind both cross; under one naming `turn.started` with `request`,
-/// the elected pair stands beside the three; `"conversation":null` crosses as
-/// `null`. A `turn.started` without `conversation` is the older record's,
+/// the elected pair stands beside the three; under `all_kinds` the three
+/// stand all the same; `"conversation":null` crosses as `null`, and a keyed
+/// start without `source` and `loop` crosses without them. A `turn.started` without `conversation` is the older record's,
 /// written by a tee without the floor, and crosses by the election alone:
 /// dropped under the election naming no kind, its elected pair alone under the
 /// other. A diagnostic preload carries none of it by the floor. On main the
@@ -2212,11 +2213,6 @@ fn a_conversation_and_a_turns_keys_cross_under_every_election() {
     );
     assert_eq!(starts[0]["pairs"], keys_1);
     assert_eq!(starts[1]["pairs"], keys_2);
-    assert!(
-        wire.iter()
-            .any(|frame| frame.contains(r#""conversation":null"#)),
-        "a null crosses as null"
-    );
 
     let (wire, _) = Door::loaded(
         &conversation_record(
@@ -2231,6 +2227,28 @@ fn a_conversation_and_a_turns_keys_cross_under_every_election() {
     assert_eq!(starts[0]["pairs"], with_request);
     assert_eq!(starts[2]["pairs"], serde_json::json!({"request":"older"}));
     assert_eq!(frames_of(&wire, "conversation.set")[0]["pairs"], set);
+
+    // Under `all_kinds` the three ride the floor all the same, and the older
+    // start crosses by the election with no pair.
+    let (wire, _) = Door::loaded(&conversation_record(EVERY_KIND), &[]);
+    assert_eq!(frames_of(&wire, "conversation.set")[0]["pairs"], set);
+    let starts = frames_of(&wire, "turn.started");
+    assert_eq!(starts.len(), 3);
+    assert_eq!(starts[0]["pairs"], keys_1);
+    assert_eq!(starts[1]["pairs"], keys_2);
+    assert_eq!(starts[2]["pairs"], serde_json::json!({}));
+
+    // A keyed start without `source` and `loop` crosses without them, never
+    // as `null`.
+    let bare = conversation_record(r#"{"all_kinds":false,"keys":[]}"#).replace(
+        r#"{"request":"hi","source":{"dialer":1001,"groups":[1001],"route":2},"loop":"support","conversation":"support-week-51"}"#,
+        r#"{"request":"hi","conversation":"support-week-51"}"#,
+    );
+    let (wire, _) = Door::loaded(&bare, &[]);
+    assert_eq!(
+        frames_of(&wire, "turn.started")[0]["pairs"],
+        serde_json::json!({"conversation":"support-week-51"})
+    );
 
     let (wire, _) = Door::loaded(
         &conversation_record(r#"{"all_kinds":false,"keys":[]}"#),
