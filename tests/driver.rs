@@ -1871,7 +1871,7 @@ fn tables_record(rule: &str) -> String {
             8,
             "state.clear",
             None,
-            r#"{"tables":["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings"]}"#,
+            r#"{"tables":["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings","routes"]}"#,
         ),
         line(
             "r-two",
@@ -1906,7 +1906,7 @@ fn a_state_clear_and_a_state_append_cross_whole_under_every_election() {
         assert_eq!(clears.len(), 1, "{rule}");
         assert_eq!(
             clears[0]["pairs"],
-            serde_json::json!({"tables":["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings"]}),
+            serde_json::json!({"tables":["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings","routes"]}),
             "{rule}"
         );
         let appends = frames_of(&wire, "state.append");
@@ -1966,12 +1966,16 @@ fn a_chain_through_a_tables_form_run_lands_its_restored_holdings() {
 /// a clear in a turn, a second clear, a clear after any record of its run but
 /// its `load` and `admin.act` records (a `fault` included), a clear whose run's
 /// `load` names no `lineage`, a clear in a run that opens a turn, and a clear
-/// whose `tables` is not the eight in their order or not a list. The run is
-/// judged whole, so a turn past the bound a later load's lineage sets still
-/// refuses. On main each was carried.
+/// whose `tables` is neither the nine in their order nor `routes` alone, or is
+/// not a list: the eight of WeaverAgent #810's text, the nine out of order,
+/// and `routes` beside some vocabulary tables each refuse, and `routes` alone
+/// crosses (WeaverAgent #814). The run is judged whole, so a turn past the
+/// bound a later load's lineage sets still refuses. On main each was carried,
+/// and since #814 the eight refuse and the nine and `routes` alone stand.
 ///
 /// Perturbation: remove each check from `clear::check` and its case is carried
-/// rather than refused. Watched under each.
+/// rather than refused; accept the eight again, or refuse `routes` alone, and
+/// that case fails. Watched under each.
 #[test]
 fn a_state_clear_out_of_place_refuses() {
     let good = tables_record(EVERY_KIND);
@@ -2004,17 +2008,22 @@ fn a_state_clear_out_of_place_refuses() {
         .concat(),
     );
     let reordered = good.replace(
-        r#"["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings"]"#,
-        r#"["gate_input","vocabulary","state_output","model_output","supervisory","risky_words","tools","settings"]"#,
+        r#"["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings","routes"]"#,
+        r#"["gate_input","vocabulary","state_output","model_output","supervisory","risky_words","tools","settings","routes"]"#,
     );
-    let short = good.replace(r#","settings"]"#, "]");
+    // The eight of WeaverAgent #810's text, which #814 retired.
+    let eight = good.replace(r#","routes"]"#, "]");
+    let some_and_routes = good.replace(
+        r#"["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings","routes"]"#,
+        r#"["vocabulary","routes"]"#,
+    );
     let not_a_list = good.replace(
         r#"{"tables":["vocabulary""#,
         r#"{"other":1,"tables_x":["vocabulary""#,
     );
     let as_array = good
         .replace(r#"{"tables":["#, r#"[["#)
-        .replace(r#""settings"]}"#, r#""settings"]]"#);
+        .replace(r#""routes"]}"#, r#""routes"]]"#);
     // A later load's lineage bounds the install's run at sequence 9, so its
     // turn at 10 is off the chain: the run is judged whole all the same.
     let restored = |run_two: String| {
@@ -2052,14 +2061,28 @@ fn a_state_clear_out_of_place_refuses() {
         (after_fault, "after the run's fault at sequence 7"),
         (no_lineage, "names no lineage"),
         (turned, "opens a turn, at sequence 10"),
-        (reordered, "not the eight in their order"),
-        (short, "not the eight in their order"),
+        (
+            reordered,
+            "neither the nine in their order nor routes alone",
+        ),
+        (eight, "neither the nine in their order nor routes alone"),
+        (
+            some_and_routes,
+            "neither the nine in their order nor routes alone",
+        ),
         (not_a_list, "holds no list of tables"),
         (as_array, "holds no list of tables"),
     ] {
         Door::refuses(&record, &[], reason);
         Door::refuses(&record, &[], r#"run \"r-two\" sequence 8"#);
     }
+    // **`routes` alone is the other form**, where the schema declares none of
+    // the eight vocabulary tables (WeaverAgent #814), and it crosses whole.
+    let routes_alone = good.replace(r#"["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings","routes"]"#, r#"["routes"]"#);
+    let (wire, _) = Door::loaded(&routes_alone, &[]);
+    let clears = frames_of(&wire, "state.clear");
+    assert_eq!(clears.len(), 1);
+    assert_eq!(clears[0]["pairs"], serde_json::json!({"tables":["routes"]}));
 }
 
 /// **A `state.write`'s `origin` and `derived_from` cross as the record spells

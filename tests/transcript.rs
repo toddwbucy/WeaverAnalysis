@@ -307,8 +307,9 @@ fn refused_with(text: &str, named: &str) {
 /// this run as `prior_run`, is shown beside it, naming its run.
 ///
 /// Perturbations: drop the `turn.path` line and the kinds fail; splice every
-/// member and the unknown one shows; drop a `null` member and the rephrase's
-/// `in_a_row` is lost; count an `answer_dropped` as an end and
+/// member and the unknown one shows, the retired `in_a_row` among them; drop
+/// a `null` member and the `uid` is lost; leave `tag` out and the
+/// `untranslated` line loses it; count an `answer_dropped` as an end and
 /// its record refuses; refuse a `fault` inside the hold and the first record
 /// refuses; leave the next run's `load` out and the died run has no account.
 /// Watched under each.
@@ -336,7 +337,7 @@ fn a_turn_path_shows_one_line_per_record() {
             Some("t-2"),
             None,
             "400",
-            r#"{"state":"rephrase","english":"x","in_a_row":null}"#,
+            r#"{"state":"untranslated","tag":7,"in_a_row":3,"uid":null}"#,
         ),
         full(
             "r",
@@ -368,7 +369,7 @@ fn a_turn_path_shows_one_line_per_record() {
     );
     assert_eq!(
         paths[2]["record"],
-        serde_json::json!({"state":"rephrase","english":"x","in_a_row":null}),
+        serde_json::json!({"state":"untranslated","tag":7,"uid":null}),
         "a member the record wrote as null is shown"
     );
     assert_eq!(
@@ -623,4 +624,109 @@ fn a_match_shows_its_pass_its_time_and_the_landing_it_names() {
 
     let (before, _) = lines(&verb(&["transcript", "-", "--run", LEFT], FIXTURE));
     assert!(before.iter().all(|l| l["kind"] != "state.write"));
+}
+
+/// **The records of the loop contract's version 6 read as written**, per
+/// `weaver-analysis-Spec` section 8 as of WeaverAgent #814: a turn's start
+/// carries its `source` and `loop` under `record`, and a start that names
+/// neither reads as before, with no `record`. A `held` by a `hold` ask carries
+/// `by` and no English or STE, and its hold is held as a tripwire's is. The
+/// ask's own `loop.ask`, which stands after the hold's end, reads clean. The
+/// close of a pass a hold ended, `Stopped { reason: held }`, is spliced as the
+/// record spelled it. The close is a guard that passes on main.
+///
+/// Perturbations: drop `source` or `loop` from the members and the start
+/// loses it; give every start a `record` and the start that names neither
+/// fails; let the hold's refusal pass a record other than a `fault` and the
+/// `loop.ask` of a hold with no end reads clean. Watched under each.
+#[test]
+fn the_loop_v6_records_read_as_written() {
+    let held = r#"{"state":"held","by":"hold","risky":[],"hold_ms":60000,"deadline_ns":"60000000100","deadline_wall_ms":1795034853104}"#;
+    let text = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full(
+            "r",
+            1,
+            "turn.started",
+            Some("t-1"),
+            None,
+            "1",
+            r#"{"request":"hi","source":{"dialer":1000,"groups":[1000,10],"route":2},"loop":"support"}"#,
+        ),
+        full("r", 2, "turn.path", Some("t-1"), None, "100", held),
+        full(
+            "r",
+            3,
+            "turn.path",
+            Some("t-1"),
+            None,
+            "200",
+            r#"{"state":"refused","cause":"hold_ms"}"#,
+        ),
+        full(
+            "r",
+            4,
+            "loop.ask",
+            Some("t-1"),
+            None,
+            "210",
+            r#"{"ask":"hold","tag":5,"arguments":null,"value":{"held":true,"refused":"hold_ms"}}"#,
+        ),
+        full(
+            "r",
+            5,
+            "turn.closed",
+            Some("t-1"),
+            None,
+            "300",
+            r#"{"close":{"stopped":{"reason":"held"}}}"#,
+        ),
+        full("r", 6, "turn.started", Some("t-2"), None, "400", r#"{"request":"own"}"#),
+        full("r", 7, "turn.closed", Some("t-2"), None, "500", r#"{"close":"completed"}"#),
+    ]
+    .concat();
+    let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &text));
+    let kinds: Vec<&str> = list.iter().map(|l| l["kind"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "turn.started",
+            "turn.path",
+            "turn.path",
+            "turn.closed",
+            "turn.started",
+            "turn.closed"
+        ]
+    );
+    assert_eq!(
+        list[0]["record"],
+        serde_json::json!({"source":{"dialer":1000,"groups":[1000,10],"route":2},"loop":"support"})
+    );
+    assert_eq!(
+        list[1]["record"],
+        serde_json::json!({"state":"held","by":"hold","risky":[],"hold_ms":60000,"deadline_ns":"60000000100","deadline_wall_ms":1795034853104u64})
+    );
+    assert_eq!(
+        list[3]["close"],
+        serde_json::json!({"stopped":{"reason":"held"}})
+    );
+    assert!(list[4].get("record").is_none(), "a start naming neither");
+
+    // Without the hold's end, the ask's `loop.ask` stands inside the hold.
+    refused_with(
+        &(text.replacen(
+            &full(
+                "r",
+                3,
+                "turn.path",
+                Some("t-1"),
+                None,
+                "200",
+                r#"{"state":"refused","cause":"hold_ms"}"#,
+            ),
+            "",
+            1,
+        )),
+        "run r sequence 4: a loop.ask record stands between the held at sequence 2 and its end",
+    );
 }
