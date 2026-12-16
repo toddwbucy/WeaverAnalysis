@@ -13,7 +13,9 @@
 //! **A clear names one of two forms, as of WeaverAgent #814 (2026-12-16)**:
 //! the tables of `state-management-spec-15` section 8 the laid schema
 //! declares, in their order, which is the nine, or `routes` alone where the
-//! schema declares none of the eight vocabulary tables. The record does not
+//! schema declares none of the eight vocabulary tables. No third form stands,
+//! since a laid schema declares all eight or none, and always `routes`
+//! (`state-management-spec-15` VB-TABLES). The record does not
 //! say which the schema declares, its `load` naming only the schema's digest,
 //! so this check is the recorder's, on the record alone: either form, and
 //! nothing else. Which form the schema declares is the member's to judge. The

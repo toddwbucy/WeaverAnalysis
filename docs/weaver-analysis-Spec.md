@@ -2045,7 +2045,9 @@ authors one turnless `state.clear`, whose payload is `tables`, the tables of
 WeaverAgent #814. That is one of two forms: the nine, `vocabulary`, `gate_input`,
 `state_output`, `model_output`, `supervisory`, `risky_words`, `tools`, `settings` and
 `routes`, or `routes` alone where the schema declares none of the eight vocabulary
-tables. Then it authors one turnless `state.write` per table
+tables. No third form stands: a laid schema declares all eight vocabulary tables or
+none, and always `routes`, and `lay-schema` and the member at open refuse any other
+(`state-management-spec-15` VB-TABLES). Then it authors one turnless `state.write` per table
 entry, in the entries' order, and it opens no turn. Only a tables-form `Seeding` run
 authors a `state.clear`. The record tells that run from a prompt-form or state-form
 `Seeding` run by its `load`'s `lineage` and by the clear, since the other two name
