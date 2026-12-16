@@ -1904,7 +1904,9 @@ Under `all_kinds` true its envelope crosses, and under `all_kinds` false only wh
 payload**, paths named for the kind included: a `held` record carries the person's
 English, and state takes the world's text only through an action's save or append.
 Today's preload carries the envelope as the tee does, but carries the paths a `keys`
-entry names. That is the first defect, and 8.2 names its fix for both kinds.
+entry names. That is the first defect, and 8.2 names its fix for both kinds. For
+`turn.path` it is read from the code, `src/project.rs`, which takes one path for every
+kind without a floor. It was measured for a `match` (8.2).
 
 ### 8.2 A turn's pairs and the actions they fired
 
@@ -1913,10 +1915,10 @@ entry names. That is the first defect, and 8.2 names its fix for both kinds.
 - the pass: `side` (`gate_input`, `model_output`, `state_output` or `supervisory`), and
   for a `state_output` pass `answer_of`, the `acted` match whose answer the pass read;
 - the pass's text, on the pass's first record alone: `text`, at most 61440 bytes and cut
-  at a character boundary past that, with `text_bytes` the whole length where it was
-  cut. Where an external tool or a named query translates returns, `text` is the answer
-  as returned, and `translation` is the STE the lookup read (`{"ste": ...}`) or
-  `"untranslated"`, with `translate_ns`, the adapter decode's time;
+  past that at the last character boundary within the bound, with `text_bytes` the whole
+  length where it was cut. Where an external tool or a named query translates returns,
+  `text` is the answer as returned, and `translation` is the STE the lookup read
+  (`{"ste": ...}`) or `"untranslated"`, with `translate_ns`, the adapter decode's time;
 - the pair's place: `at`, from 0 in its text's queue, and `pair` (`verb`, `noun` and
   `noun_kind`), absent where the text held no pair;
 - the chain: `hop`, and `parent`, absent at hop 0;
@@ -1963,10 +1965,12 @@ the wall clock.
 as an envelope only. **The preload carries no pair for either kind under any election.**
 Today it carries the paths a `keys` entry names for them. The code act carries the
 envelope by the election and no pair, as the tee does, and leaves every other kind's
-election as section 3 says. Under `all_kinds` with no entry for the kind, today's
-preload already crosses a `match` with `"pairs":{}`, and a narrow election not naming it
-drops it, measured on a copy of `tests/fixtures/two-loads.ndjson`. `turn.path` takes the
-same path through the code.
+election as section 3 says. **Three cases were measured for a `match`**, on copies of
+`tests/fixtures/two-loads.ndjson`: a `keys` entry naming `match` with the path `text`
+crosses it with that pair, `"pairs":{"text":...}`, which is the defect; under
+`all_kinds` with no entry for the kind it crosses with `"pairs":{}`; and a narrow
+election not naming it drops it. **For `turn.path` none was measured**: it is read from
+the code, which takes the same path for both kinds.
 
 ### 8.3 `state.clear`, and the rebuild through an `install-tables` run
 
@@ -1988,9 +1992,9 @@ place**, with one pair, `tables`. It crosses the tee whole whatever the election
 rows must hold it whatever the operator elected, as they hold a write. It is section 3's
 `state.write` floor extended to a second kind. **Today's preload drops it or empties
 it.** An election that does not name `state.clear` drops it. Under `all_kinds`, which
-WeaverAgent's real records elect, it crosses with `"pairs":{}`, measured on a copy of
-the two-load record. That is the second defect. A diagnostic preload carries no clear,
-as it carries no `state.write`.
+WeaverAgent's real records elect, it crosses with `"pairs":{}`. Both cases were measured
+on copies of the two-load record. That is the second defect. A diagnostic preload
+carries no clear, as it carries no `state.write`.
 
 **The rebuild follows the restore the tables-form run made, with no new code.** The
 run's `load` names its `lineage`, and section 4's chain follows a `load`'s `lineage` as
@@ -2026,9 +2030,8 @@ and 5):
 - a `state.clear` in a turn;
 - a second `state.clear` in one run;
 - a `state.clear` that does not stand directly after its run's `load` and `admin.act`
-  records, so one after a `message.system` or a `state.write` of its run is refused. A
-  `fault` between them is not counted, since the recorder's pressure `fault` stands
-  where the pressure met the run (8.1);
+  records, so one after a `message.system`, a `state.write` or any other record of its
+  run is refused;
 - a `state.clear` whose run's `load` names no `lineage`. A tables-form install always
   restores one, since `install-tables` refuses `NoSavePoint` where none stands (section
   8.18 there, step 4);
@@ -2080,21 +2083,23 @@ as before.
 through a named append (Spec 15, VB-APPEND). The harness authors `state.append` before
 it asks the member to run the append, so the record holds every append asked, a refused
 one included. It is turned, and its payload is `table`, `append`, `values` (one object
-of column to value, at most 61440 bytes spelled), `origin` and `derived_from`. An
-`acted` match names a landed append by `causal_parent`, and an `append_refused` match
-names a refused one the same way. An append with neither was asked by a worker that died
-before its match ended.
+of column to value, at most 61440 bytes spelled), `origin`, and `derived_from`, absent
+where it is empty. An `acted` match names a landed append by `causal_parent`, and an
+`append_refused` match names a refused one the same way. An append with neither was
+asked by a worker that died before its match ended.
 
 **The rebuild carries it whole, under every recorded election, in its landing place**,
 one pair per top-level payload member, as the tee does (`weaver-trace-Spec` section 11),
 so the store's event rows hold it. **Today's preload drops it or empties it**, as it
-does a clear. That is the third defect. **The rebuild lands its event row, and stands no
-declared table's row from it.** A rebuild reproduces no declared table's rows in this
-act (`weaver-state-Spec` section 3), so a restore to a position after an append holds
-the appended row and a rebuild to that position does not. That is 8.3's exception again,
-met by every append. When WeaverAgent writes the rebuild of a declared table from these
-records, in `weaver-state-Spec` section 3, it reads each `state.append` the record
-holds, and the preload has already carried it.
+does a clear. That is the third defect. It was not measured for an append: it is read
+from the code, `src/project.rs`, which takes the clear's path for every kind without a
+floor. **The rebuild lands its event row, and stands no declared table's row from it.**
+A rebuild reproduces no declared table's rows in this act (`weaver-state-Spec` section
+3), so a restore to a position after an append holds the appended row and a rebuild to
+that position does not. That is 8.3's exception again, met by every append. When
+WeaverAgent writes the rebuild of a declared table from these records, in
+`weaver-state-Spec` section 3, it reads each `state.append` the record holds, and the
+preload has already carried it.
 
 **What `transcript` shows.** The append under its match: the table, the named append,
 the origin and `derived_from`, the values as the record spelled them, and whether it
@@ -2119,7 +2124,7 @@ text answers it, and this section was revised to the answer.
   (8.2).
 - **OPEN-S15-4. The tables-form `load`'s lineage.** It names the save point it restored
   as `lineage`, spelled as a serving load's, and `weaver-state-Spec` section 3's rebuild
-  follows it. The interim refusal of a chain through a clear is lifted (8.3).
+  follows it, so a chain through a tables-form run is rebuilt along it (8.3).
 - **OPEN-S15-5. The `state.clear` payload.** `tables`, the eight in a fixed order, and
   the member refuses any other. The tables form is told by its `load`'s `lineage` and
   by the clear (8.3).
@@ -2128,8 +2133,8 @@ text answers it, and this section was revised to the answer.
   with the event row (8.4).
 - **OPEN-S15-7. An append on the record, and in the store.** `state.append`, crossing
   whole. The rebuild of a declared table from the record is written in
-  `weaver-state-Spec` section 3 when it lands. The interim refusal of a chain holding an
-  append is lifted (8.5).
+  `weaver-state-Spec` section 3 when it lands. A chain holding an append is rebuilt, its
+  event row landed and no declared table's row stood from it (8.5).
 - **OPEN-S15-8. An append's refusal.** The `append_refused` match names the append by
   `causal_parent`, as an `acted` match names a landed one (8.2, 8.5).
 
@@ -2158,7 +2163,6 @@ fails on the main of that day and passes on the act's branch:
 - A clear in a turn, a second clear, a clear not directly after its run's `load` and
   `admin.act` records, a clear whose run's `load` names no `lineage`, a clear in a run
   that opens a turn, or a clear whose `tables` is not the eight in order is carried
-  rather than refused, and that fails. A clear after a `fault` that follows its run's
-  `admin.act` records is refused, and that fails.
+  rather than refused, and that fails.
 - A `state.write`'s `origin` and `derived_from` cross as the record spells them.
   Dropping them, defaulting the origin, or inferring it from the content fails.
