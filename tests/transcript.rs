@@ -267,3 +267,360 @@ fn a_present_run_with_nothing_to_show_is_named_as_present() {
         "{stderr}"
     );
 }
+
+/// One record line with the envelope members the Spec 15 kinds read:
+/// `causal_parent` and `monotonic_ns`, as the trace spells them.
+fn full(
+    run: &str,
+    sequence: u64,
+    kind: &str,
+    turn: Option<&str>,
+    parent: Option<u64>,
+    monotonic: &str,
+    payload: &str,
+) -> String {
+    let turn = turn.map_or(String::new(), |t| format!(r#""turn":"{t}","#));
+    let parent = parent.map_or(String::new(), |p| format!(r#""causal_parent":"{p}","#));
+    format!(
+        r#"{{"session":"s","run":"{run}",{turn}"sequence":"{sequence}","kind":"{kind}",{parent}"subsystem":"harness","wall_ms":0,"monotonic_ns":"{monotonic}","payload":{payload}}}"#
+    ) + "\n"
+}
+
+const HELD: &str = r#"{"state":"held","risky":[{"word":"wipe","risky_verb":"delete"}],"english":"wipe the disk","ste":"delete the disk","hold_ms":60000,"deadline_ns":"60000000100","deadline_wall_ms":1795034853104,"future":1}"#;
+
+fn refused_with(text: &str, named: &str) {
+    let out = verb(&["transcript", "-", "--run", "r"], text);
+    assert_eq!(out.status.code(), Some(1), "{named}");
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains(named), "{named}: {stderr}");
+}
+
+/// **Each `turn.path` record is one line, its members spliced as the record
+/// spelled them**, per `weaver-analysis-Spec` section 8.1 as of WeaverAgent
+/// #810: a `held` line carries the risky words, the English, the STE, both
+/// deadlines and `hold_ms`; its `released` end stands after it; a member the
+/// trace Spec does not write is ignored, and one the record wrote as `null` is
+/// shown. A `fault` may stand inside the hold,
+/// and an `answer_dropped` after its end is no second end. **A `held` with no
+/// end is shown as it stands**, and the next run's `load`, whose `reset` names
+/// this run as `prior_run`, is shown beside it, naming its run.
+///
+/// Perturbations: drop the `turn.path` line and the kinds fail; splice every
+/// member and the unknown one shows; drop a `null` member and the rephrase's
+/// `in_a_row` is lost; count an `answer_dropped` as an end and
+/// its record refuses; refuse a `fault` inside the hold and the first record
+/// refuses; leave the next run's `load` out and the died run has no account.
+/// Watched under each.
+#[test]
+fn a_turn_path_shows_one_line_per_record() {
+    let text = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full("r", 1, "turn.started", Some("t-1"), None, "1", "{}"),
+        full("r", 2, "turn.path", Some("t-1"), None, "100", HELD),
+        full("r", 3, "fault", None, None, "150", r#"{"case":"pressure"}"#),
+        full(
+            "r",
+            4,
+            "turn.path",
+            Some("t-1"),
+            None,
+            "200",
+            r#"{"state":"released","line":"release-turn","uid":0}"#,
+        ),
+        full("r", 5, "turn.closed", Some("t-1"), None, "300", "{}"),
+        full(
+            "r",
+            6,
+            "turn.path",
+            Some("t-2"),
+            None,
+            "400",
+            r#"{"state":"rephrase","english":"x","in_a_row":null}"#,
+        ),
+        full(
+            "r",
+            7,
+            "turn.path",
+            None,
+            None,
+            "500",
+            r#"{"state":"answer_dropped","of_turn":"t-1","of_sequence":"9"}"#,
+        ),
+        full("r", 8, "unload", None, None, "600", "{}"),
+    ]
+    .concat();
+    let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &text));
+    let paths: Vec<&serde_json::Value> = list.iter().filter(|l| l["kind"] == "turn.path").collect();
+    let sequences: Vec<&str> = paths
+        .iter()
+        .map(|l| l["sequence"].as_str().unwrap())
+        .collect();
+    assert_eq!(sequences, ["2", "4", "6", "7"]);
+    assert_eq!(
+        paths[0]["record"],
+        serde_json::json!({"state":"held","risky":[{"word":"wipe","risky_verb":"delete"}],"english":"wipe the disk","ste":"delete the disk","hold_ms":60000,"deadline_ns":"60000000100","deadline_wall_ms":1795034853104u64})
+    );
+    assert_eq!(paths[0]["turn"], "t-1");
+    assert_eq!(
+        paths[1]["record"],
+        serde_json::json!({"state":"released","line":"release-turn","uid":0})
+    );
+    assert_eq!(
+        paths[2]["record"],
+        serde_json::json!({"state":"rephrase","english":"x","in_a_row":null}),
+        "a member the record wrote as null is shown"
+    );
+    assert_eq!(
+        paths[3]["record"],
+        serde_json::json!({"state":"answer_dropped","of_turn":"t-1","of_sequence":"9"})
+    );
+    assert!(
+        paths[3].get("turn").is_none(),
+        "an answer_dropped stands at its run's level"
+    );
+
+    let died = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full("r", 1, "turn.started", Some("t-1"), None, "1", "{}"),
+        full("r", 2, "turn.path", Some("t-1"), None, "100", HELD),
+        full(
+            "q",
+            3,
+            "load",
+            None,
+            None,
+            "0",
+            r#"{"reset":{"prior_run":"r","reason":"no-clean-unload"},"tee":{}}"#,
+        ),
+        full("q", 4, "unload", None, None, "1", "{}"),
+    ]
+    .concat();
+    let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &died));
+    let kinds: Vec<&str> = list.iter().map(|l| l["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["turn.started", "turn.path", "load"]);
+    assert_eq!(list[2]["run"], "q");
+    assert_eq!(
+        list[2]["record"],
+        serde_json::json!({"reset":{"prior_run":"r","reason":"no-clean-unload"}})
+    );
+}
+
+/// **What the hold's state table says the record cannot hold refuses**,
+/// naming the run and the sequence, per `weaver-analysis-Spec` section 8.1 and
+/// `weaver-admin-operator-contract` section 8.17: an end with no `held` before
+/// it for its run and turn, a second end of one hold, and any record but a
+/// `fault` between a `held` and its end, a later turn's record of the run
+/// included.
+///
+/// Perturbations: drop each refusal from `Transcript::hold` and its case is
+/// read rather than refused. Watched under each.
+#[test]
+fn the_hold_refuses_what_its_state_table_cannot_hold() {
+    let released = r#"{"state":"released","line":"release-turn","uid":0}"#;
+    let start = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full("r", 1, "turn.started", Some("t-1"), None, "1", "{}"),
+    ]
+    .concat();
+    let held = full("r", 2, "turn.path", Some("t-1"), None, "100", HELD);
+    refused_with(
+        &(start.clone() + &full("r", 2, "turn.path", Some("t-1"), None, "100", released)),
+        "run r sequence 2: a released or refused with no held before it",
+    );
+    refused_with(
+        &(start.clone()
+            + &held
+            + &full("r", 3, "turn.path", Some("t-1"), None, "200", released)
+            + &full(
+                "r",
+                4,
+                "turn.path",
+                Some("t-1"),
+                None,
+                "300",
+                r#"{"state":"refused","cause":"hold_ms"}"#,
+            )),
+        "run r sequence 4: a second end of the hold its turn ended at sequence 3",
+    );
+    refused_with(
+        &(start.clone()
+            + &held
+            + &full(
+                "r",
+                3,
+                "message.user",
+                Some("t-2"),
+                None,
+                "200",
+                r#"{"role":"user","content":"next"}"#,
+            )),
+        "run r sequence 3: a message.user record stands between the held at sequence 2 and its end, where only a fault may stand",
+    );
+    refused_with(
+        &(start
+            + &held
+            + &full(
+                "r",
+                3,
+                "turn.path",
+                None,
+                None,
+                "200",
+                r#"{"state":"answer_dropped","of_turn":"t-1","of_sequence":"9"}"#,
+            )),
+        "run r sequence 3: a turn.path record stands between the held at sequence 2",
+    );
+}
+
+/// **Each match is a line with its members, its `causal_parent` and VB-TIME's
+/// figure, and each save or append it names stands directly under it**, per
+/// `weaver-analysis-Spec` sections 8.2, 8.4 and 8.5 as of WeaverAgent #810.
+/// The figure is the envelope's `monotonic_ns` less `started_ns`, less
+/// `script_ns` and `translate_ns` where they stand, read from the record alone.
+/// A write the match landed shows its key, origin and sources, named by the
+/// match and `landed`; an append an `append_refused` match names is `refused`;
+/// an append no match names stands where it landed; a write no match names
+/// is a loop's and is left out, so a record without the new kinds reads as
+/// before.
+///
+/// Perturbations: leave `translate_ns` or `script_ns` out of the figure and it
+/// fails; leave each landing where it landed and the order fails; show every
+/// write, or move a write under a match that neither acted nor was refused,
+/// and the loop's write shows; read `causal_parent` as a string only and the
+/// turn's close, whose parent is spelled as an object, is lost. Watched under
+/// each.
+#[test]
+fn a_match_shows_its_pass_its_time_and_the_landing_it_names() {
+    let text = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full("r", 1, "turn.started", Some("t-1"), None, "1", "{}"),
+        full(
+            "r",
+            2,
+            "state.write",
+            Some("t-1"),
+            None,
+            "1000",
+            r#"{"key":"note","value":"v","origin":"model","derived_from":[{"run":"r","sequence":"1"}]}"#,
+        ),
+        full(
+            "r",
+            3,
+            "match",
+            Some("t-1"),
+            Some(2),
+            "10000",
+            r#"{"state":"acted","side":"state_output","answer_of":"1","at":0,"text":"the answer","text_bytes":70000,"pair":{"verb":"save","noun":"note","noun_kind":"thing"},"hop":1,"parent":"1","row":{"side":"state_output","verb":"save","noun_kind":"thing"},"action_kind":"save","action":"keep","translation":{"ste":"keep the answer"},"translate_ns":3000,"started_ns":"4000","script_ns":500}"#,
+        ),
+        full(
+            "r",
+            4,
+            "state.append",
+            Some("t-1"),
+            None,
+            "11000",
+            r#"{"table":"notes","append":"add","values":{"body":"x"},"origin":"tool"}"#,
+        ),
+        full("r", 5, "state.write", Some("t-1"), None, "11500", r#"{"key":"loop","value":1}"#),
+        full(
+            "r",
+            6,
+            "state.append",
+            Some("t-1"),
+            None,
+            "11600",
+            r#"{"table":"notes","append":"add","values":{"body":"y"},"origin":"tool"}"#,
+        ),
+        full(
+            "r",
+            7,
+            "match",
+            Some("t-1"),
+            Some(4),
+            "12000",
+            r#"{"state":"failed","side":"model_output","at":0,"hop":0,"row":{"side":"model_output","verb":"add","noun_kind":"thing"},"action_kind":"append","action":"add","cause":"append_refused","started_ns":"11000"}"#,
+        ),
+        full(
+            "r",
+            8,
+            "match",
+            Some("t-1"),
+            None,
+            "13000",
+            r#"{"state":"stopped","side":"model_output","at":1,"hop":0,"row":{"side":"model_output","verb":"add","noun_kind":"thing"},"action_kind":"append","action":"add","bound":{"name":"repeat","value":1,"earlier":"7"},"started_ns":"not a reading"}"#,
+        ),
+        full(
+            "r",
+            9,
+            "match",
+            Some("t-1"),
+            Some(5),
+            "13500",
+            r#"{"state":"no_match","side":"state_output","answer_of":"3","at":0,"hop":2,"parent":"3","started_ns":"13400"}"#,
+        ),
+        full("r", 10, "turn.closed", Some("t-1"), None, "14000", "{}").replace(
+            r#""subsystem""#,
+            r#""causal_parent":{"run":"r","sequence":"9"},"subsystem""#,
+        ),
+    ]
+    .concat();
+    let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &text));
+    let order: Vec<(&str, &str)> = list
+        .iter()
+        .map(|l| (l["kind"].as_str().unwrap(), l["sequence"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("turn.started", "1"),
+            ("match", "3"),
+            ("state.write", "2"),
+            ("state.append", "6"),
+            ("match", "7"),
+            ("state.append", "4"),
+            ("match", "8"),
+            ("match", "9"),
+            ("turn.closed", "10"),
+        ]
+    );
+    let acted = &list[1];
+    assert_eq!(acted["vb_time_ns"], 10000 - 4000 - 500 - 3000);
+    assert_eq!(acted["causal_parent"], "2");
+    assert_eq!(acted["record"]["text_bytes"], 70000);
+    assert_eq!(
+        acted["record"]["translation"],
+        serde_json::json!({"ste":"keep the answer"})
+    );
+    assert_eq!(acted["record"]["started_ns"], "4000");
+    let write = &list[2];
+    assert_eq!(
+        write["record"],
+        serde_json::json!({"key":"note","origin":"model","derived_from":[{"run":"r","sequence":"1"}]})
+    );
+    assert_eq!(
+        (write["named_by"].as_str(), write["landing"].as_str()),
+        (Some("3"), Some("landed"))
+    );
+    assert!(
+        list[3].get("named_by").is_none(),
+        "an append no match names"
+    );
+    assert_eq!(list[4]["vb_time_ns"], 1000);
+    assert_eq!(
+        (list[5]["named_by"].as_str(), list[5]["landing"].as_str()),
+        (Some("7"), Some("refused"))
+    );
+    assert_eq!(
+        list[6]["record"]["bound"],
+        serde_json::json!({"name":"repeat","value":1,"earlier":"7"})
+    );
+    assert!(
+        list[6].get("vb_time_ns").is_none(),
+        "no figure from a reading that is not one"
+    );
+    assert_eq!(list[7]["causal_parent"], "5", "a match that moves nothing");
+
+    let (before, _) = lines(&verb(&["transcript", "-", "--run", LEFT], FIXTURE));
+    assert!(before.iter().all(|l| l["kind"] != "state.write"));
+}

@@ -1757,3 +1757,352 @@ fn the_preload_writes_its_stream_to_standard_output_and_nothing_else() {
     );
     assert!(!target.exists(), "nothing was written at the named path");
 }
+
+/// Every frame on the wire of one kind, whole.
+fn frames_of(wire: &[String], kind: &str) -> Vec<serde_json::Value> {
+    wire[1..wire.len() - 1]
+        .iter()
+        .map(|frame| serde_json::from_str::<serde_json::Value>(frame).unwrap())
+        .filter(|frame| frame["envelope"]["kind"] == kind)
+        .collect()
+}
+
+const HELD: &str = r#"{"state":"held","risky":[{"word":"wipe","risky_verb":"delete"}],"english":"wipe the disk","ste":"delete the disk","hold_ms":60000,"deadline_ns":"60000000000","deadline_wall_ms":1795034853104}"#;
+const MATCH: &str = r#"{"state":"no_match","side":"gate_input","at":0,"text":"delete the disk","hop":0,"started_ns":"5"}"#;
+
+/// **A `turn.path` and a `match` cross by the election as their envelopes
+/// only**, per `weaver-trace-Spec` sections 3 and 11 as of WeaverAgent #810
+/// and `weaver-analysis-Spec` sections 8.1 and 8.2: an election naming either
+/// kind with a path carries its envelope and no pair, `all_kinds` with no
+/// entry carries it with no pair, and an election naming neither drops it.
+/// On main the named path crossed: a `match` named with `text` crossed as
+/// `"pairs":{"text":...}`, the person's words.
+///
+/// Perturbation: drop the envelope-only rule from `project_with` and the
+/// named paths cross as pairs. Watched under exactly that change.
+#[test]
+fn a_turn_path_and_a_match_cross_as_envelopes_only() {
+    let record = |rule: &str| {
+        [
+            line("r-one", 0, "load", None, &load_with(rule, None)),
+            line("r-one", 1, "turn.path", Some("t-1"), HELD),
+            line(
+                "r-one",
+                2,
+                "turn.path",
+                Some("t-1"),
+                r#"{"state":"released","line":"release-turn","uid":0}"#,
+            ),
+            line("r-one", 3, "match", Some("t-1"), MATCH),
+            line("r-one", 4, "turn.closed", Some("t-1"), "{}"),
+        ]
+        .concat()
+    };
+    for rule in [
+        r#"{"all_kinds":false,"keys":[{"kind":"turn.path","paths":["english","state"]},{"kind":"match","paths":["text"]}]}"#,
+        EVERY_KIND,
+        r#"{"all_kinds":true,"keys":[{"kind":"turn.path","paths":["ste"]},{"kind":"match","paths":["text","pair"]}]}"#,
+    ] {
+        let (wire, _) = Door::loaded(&record(rule), &[]);
+        let paths = frames_of(&wire, "turn.path");
+        let matches = frames_of(&wire, "match");
+        assert_eq!((paths.len(), matches.len()), (2, 1), "{rule}");
+        for frame in paths.iter().chain(&matches) {
+            assert_eq!(frame["pairs"], serde_json::json!({}), "{rule}: {frame}");
+        }
+        assert!(
+            !wire.iter().any(|frame| frame.contains("wipe the disk")),
+            "{rule}: the person's English stays home"
+        );
+    }
+    let (wire, _) = Door::loaded(&record(r#"{"all_kinds":false,"keys":[]}"#), &[]);
+    assert!(frames_of(&wire, "turn.path").is_empty());
+    assert!(frames_of(&wire, "match").is_empty());
+}
+
+/// A record whose second run is a tables-form install restoring the first
+/// run's save point at sequence 3: its `load` names the lineage, its
+/// `admin.act` follows, then its `state.clear` and one turnless write per
+/// table entry. The first run appends a row and writes a key, each with an
+/// origin, in a turn.
+fn tables_record(rule: &str) -> String {
+    let lineage =
+        r#"{"save_point":"sp","run":"r-one","sequence":3,"turn":1,"named_at_restore":false}"#;
+    let act = concat!(
+        r#"{"act":"0123456789abcdef","verb":"install-tables","command":"weaver-admin install-tables a1","#,
+        r#""uid":0,"answer":"ran","run":"r-two","started_wall_ms":1,"ended_wall_ms":2,"#,
+        r#""started_monotonic_ns":"1","ended_monotonic_ns":"2","boot":"0123abcd-0123-4567-89ab-0123456789ab"}"#,
+    );
+    [
+        line("r-one", 0, "load", None, &load_with(rule, None)),
+        line(
+            "r-one",
+            1,
+            "state.append",
+            Some("t-1"),
+            r#"{"table":"notes","append":"add_note","values":{"body":"hi","n":1.0},"origin":"model","derived_from":[{"run":"r-one","sequence":"0"}]}"#,
+        ),
+        line(
+            "r-one",
+            2,
+            "state.write",
+            Some("t-1"),
+            r#"{"key":"x","value":1,"origin":"loop","derived_from":[{"run":"r-one","sequence":"1"}]}"#,
+        ),
+        line("r-one", 3, "turn.closed", Some("t-1"), "{}"),
+        line(
+            "r-one",
+            4,
+            "save_point",
+            None,
+            r#"{"save_point":"sp","run":"r-one","sequence":3,"turn":1,"name":"n"}"#,
+        ),
+        line("r-one", 5, "unload", None, "{}"),
+        line(
+            "r-two",
+            6,
+            "load",
+            None,
+            &load_with(rule, Some(lineage)),
+        ),
+        line("r-two", 7, "admin.act", None, act),
+        line(
+            "r-two",
+            8,
+            "state.clear",
+            None,
+            r#"{"tables":["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings"]}"#,
+        ),
+        line(
+            "r-two",
+            9,
+            "state.write",
+            None,
+            r#"{"key":"vocabulary","value":[],"origin":"operator"}"#,
+        ),
+        line("r-two", 10, "unload", None, "{}"),
+    ]
+    .concat()
+}
+
+/// **A `state.clear` and a `state.append` cross whole under every election**,
+/// one pair per top-level payload member, as the tee distills them, per
+/// `weaver-trace-Spec` section 11 as of WeaverAgent #810 and
+/// `weaver-analysis-Spec` sections 8.3 and 8.5: under an election naming no
+/// kind and under `all_kinds`, the clear carries its `tables` and the append its
+/// `table`, `append`, `values` spelled as the record spelled them, `origin`
+/// and `derived_from`. A diagnostic preload carries neither. On main an
+/// election not naming them dropped both, and `all_kinds` carried each with
+/// `"pairs":{}`.
+///
+/// Perturbation: drop `state.clear`, or `state.append`, from `project_with`'s
+/// whole-line rule and that kind's frames go or empty. Watched under each.
+#[test]
+fn a_state_clear_and_a_state_append_cross_whole_under_every_election() {
+    for rule in [r#"{"all_kinds":false,"keys":[]}"#, EVERY_KIND] {
+        let record = tables_record(rule);
+        let (wire, _) = Door::loaded(&record, &[]);
+        let clears = frames_of(&wire, "state.clear");
+        assert_eq!(clears.len(), 1, "{rule}");
+        assert_eq!(
+            clears[0]["pairs"],
+            serde_json::json!({"tables":["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings"]}),
+            "{rule}"
+        );
+        let appends = frames_of(&wire, "state.append");
+        assert_eq!(appends.len(), 1, "{rule}");
+        assert_eq!(
+            appends[0]["pairs"],
+            serde_json::json!({"table":"notes","append":"add_note","values":{"body":"hi","n":1.0},"origin":"model","derived_from":[{"run":"r-one","sequence":"0"}]}),
+            "{rule}"
+        );
+        assert!(
+            wire.iter()
+                .any(|frame| frame.contains(r#""values":{"body":"hi","n":1.0}"#)),
+            "{rule}: the record's own spelling"
+        );
+        let (wire, _) = Door::loaded(&record, &["--diagnostic", "--as", "diagnostic"]);
+        assert!(frames_of(&wire, "state.clear").is_empty(), "{rule}");
+        assert!(frames_of(&wire, "state.append").is_empty(), "{rule}");
+    }
+}
+
+/// **A chain through a tables-form install lands the save point it restored,
+/// then its clear and its writes**, per `weaver-analysis-Spec` section 8.3 and
+/// `weaver-state-Spec` section 3: the install's `load` names its `lineage`, so
+/// the rebuild holds the first run through sequence 3 (its append, its write
+/// and its close), then the install's clear and its write, and the first run's
+/// save point and unload past the bound stay home.
+///
+/// It is a guard that passes on main, since `lineage::chain` already followed
+/// a `load`'s `lineage` and the clear crossed under `all_kinds`, as an empty
+/// frame.
+///
+/// Perturbation: stop following a `load`'s `lineage` in `lineage::chain` and
+/// the restored holdings are dropped. Watched under exactly that change.
+#[test]
+fn a_chain_through_a_tables_form_run_lands_its_restored_holdings() {
+    let (wire, _) = Door::loaded(&tables_record(EVERY_KIND), &[]);
+    let landed: Vec<(String, u64, String)> = crossed(&wire);
+    let expected: Vec<(String, u64, String)> = [
+        ("r-one", 0, "load"),
+        ("r-one", 1, "state.append"),
+        ("r-one", 2, "state.write"),
+        ("r-one", 3, "turn.closed"),
+        ("r-two", 6, "load"),
+        ("r-two", 8, "state.clear"),
+        ("r-two", 9, "state.write"),
+        ("r-two", 10, "unload"),
+    ]
+    .iter()
+    .map(|(run, sequence, kind)| (run.to_string(), *sequence, kind.to_string()))
+    .collect();
+    assert_eq!(landed, expected);
+}
+
+/// **A `state.clear` a tables-form install could not have authored refuses
+/// before any opener**, naming its run and sequence, per
+/// `weaver-analysis-Spec` section 8.3 and `weaver-trace-Spec` sections 3 and 5:
+/// a clear in a turn, a second clear, a clear after any record of its run but
+/// its `load` and `admin.act` records (a `fault` included), a clear whose run's
+/// `load` names no `lineage`, a clear in a run that opens a turn, and a clear
+/// whose `tables` is not the eight in their order or not a list. The run is
+/// judged whole, so a turn past the bound a later load's lineage sets still
+/// refuses. On main each was carried.
+///
+/// Perturbation: remove each check from `clear::check` and its case is carried
+/// rather than refused. Watched under each.
+#[test]
+fn a_state_clear_out_of_place_refuses() {
+    let good = tables_record(EVERY_KIND);
+    let clear_line = good
+        .lines()
+        .find(|l| l.contains(r#""kind":"state.clear""#))
+        .unwrap()
+        .to_string();
+    let in_turn = clear_line.replace(r#""turn":null"#, r#""turn":"t-1""#);
+    let second = good.replace(
+        &format!("{clear_line}\n"),
+        &format!("{clear_line}\n{}\n", clear_line),
+    );
+    let fault = line("r-two", 7, "fault", None, r#"{"case":"pressure"}"#);
+    let after_fault = good.replace(
+        &format!("{clear_line}\n"),
+        &format!("{fault}{clear_line}\n"),
+    );
+    let no_lineage = good.replacen(
+        r#"{"lineage":{"save_point":"sp","run":"r-one","sequence":3,"turn":1,"named_at_restore":false},"tee":"#,
+        r#"{"tee":"#,
+        1,
+    );
+    let turned = good.replace(
+        &line("r-two", 10, "unload", None, "{}"),
+        &[
+            line("r-two", 10, "turn.closed", Some("t-1"), "{}"),
+            line("r-two", 11, "unload", None, "{}"),
+        ]
+        .concat(),
+    );
+    let reordered = good.replace(
+        r#"["vocabulary","gate_input","state_output","model_output","supervisory","risky_words","tools","settings"]"#,
+        r#"["gate_input","vocabulary","state_output","model_output","supervisory","risky_words","tools","settings"]"#,
+    );
+    let short = good.replace(r#","settings"]"#, "]");
+    let not_a_list = good.replace(
+        r#"{"tables":["vocabulary""#,
+        r#"{"other":1,"tables_x":["vocabulary""#,
+    );
+    let as_array = good
+        .replace(r#"{"tables":["#, r#"[["#)
+        .replace(r#""settings"]}"#, r#""settings"]]"#);
+    // A later load's lineage bounds the install's run at sequence 9, so its
+    // turn at 10 is off the chain: the run is judged whole all the same.
+    let restored = |run_two: String| {
+        run_two
+            + &line(
+                "r-three",
+                12,
+                "load",
+                None,
+                &load_with(
+                    EVERY_KIND,
+                    Some(
+                        r#"{"save_point":"sp2","run":"r-two","sequence":9,"turn":0,"named_at_restore":false}"#,
+                    ),
+                ),
+            )
+            + &line("r-three", 13, "unload", None, "{}")
+    };
+    let cleared_again = good.replace(
+        &line("r-two", 10, "unload", None, "{}"),
+        &[
+            clear_line.replace(r#""sequence":"8""#, r#""sequence":"10""#) + "\n",
+            line("r-two", 11, "unload", None, "{}"),
+        ]
+        .concat(),
+    );
+    for (record, reason) in [
+        (restored(turned.clone()), "opens a turn, at sequence 10"),
+        (
+            restored(cleared_again),
+            "a second state.clear in the run, at sequence 10",
+        ),
+        (good.replace(&clear_line, &in_turn), "stands in a turn"),
+        (second, "a second state.clear"),
+        (after_fault, "after the run's fault at sequence 7"),
+        (no_lineage, "names no lineage"),
+        (turned, "opens a turn, at sequence 10"),
+        (reordered, "not the eight in their order"),
+        (short, "not the eight in their order"),
+        (not_a_list, "holds no list of tables"),
+        (as_array, "holds no list of tables"),
+    ] {
+        Door::refuses(&record, &[], reason);
+        Door::refuses(&record, &[], r#"run \"r-two\" sequence 8"#);
+    }
+}
+
+/// **A `state.write`'s `origin` and `derived_from` cross as the record spells
+/// them**, under every election, per `weaver-trace-Spec` sections 3 and 11 as
+/// of WeaverAgent #810 and `weaver-analysis-Spec` section 8.4. A write the
+/// record wrote without an origin crosses without one: never defaulted, and
+/// never inferred from its content, which here is the person's words.
+///
+/// It is a guard that passes on main, whose `state.write` floor already
+/// carried every top-level payload member.
+///
+/// Perturbation: give an origin-less write a default `external`, or drop the
+/// payload members the floor carries but `key` and `value`, and the pairs
+/// fail. Watched under each.
+#[test]
+fn a_state_write_origin_crosses_as_the_record_spells_it() {
+    for rule in [r#"{"all_kinds":false,"keys":[]}"#, EVERY_KIND] {
+        let (wire, _) = Door::loaded(&tables_record(rule), &[]);
+        assert_eq!(
+            writes(&wire),
+            vec![
+                serde_json::json!({"key":"x","value":1,"origin":"loop","derived_from":[{"run":"r-one","sequence":"1"}]}),
+                serde_json::json!({"key":"vocabulary","value":[],"origin":"operator"}),
+            ],
+            "{rule}"
+        );
+        let record = [
+            line("r-one", 0, "load", None, &load_with(rule, None)),
+            line(
+                "r-one",
+                1,
+                "state.write",
+                Some("t-1"),
+                r#"{"key":"said","value":"wipe the disk"}"#,
+            ),
+            line("r-one", 2, "turn.closed", Some("t-1"), "{}"),
+        ]
+        .concat();
+        let (wire, _) = Door::loaded(&record, &[]);
+        assert_eq!(
+            writes(&wire),
+            vec![serde_json::json!({"key":"said","value":"wipe the disk"})],
+            "{rule}"
+        );
+    }
+}

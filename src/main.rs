@@ -596,6 +596,7 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
     if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
         return refuse(why);
     }
+    transcript.finish();
     if let Some(second) = &transcript.second {
         return refuse(format!(
             "the record holds more than one run ({} and {second}): name one with --run, and `runs` lists them",

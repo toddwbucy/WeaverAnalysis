@@ -237,9 +237,17 @@ pub fn project_with<'a>(
         // as of the loop contract's version 3: a value a loop or a seed put
         // into state is the holding a rebuild exists to land. A diagnostic
         // preload keeps its own election, the replay reading no holding of it.
+        // **A `state.clear` and a `state.append` cross whole too**, by the
+        // same section as of WeaverAgent #810 (2026-12-16) and Spec section
+        // 8.3 and 8.5: each is a change of state, and the store's event rows
+        // hold it whatever the operator elected, as they hold a write.
         if (event.envelope.kind == "message.system" && event.envelope.turn.is_none())
             || event.envelope.kind == "message.restored"
-            || (mode == Mode::Recorded && event.envelope.kind == "state.write")
+            || (mode == Mode::Recorded
+                && matches!(
+                    event.envelope.kind.as_str(),
+                    "state.write" | "state.clear" | "state.append"
+                ))
         {
             if let Some(payload) = &event.payload {
                 let Ok(members) = serde_json::from_str::<
@@ -254,7 +262,15 @@ pub fn project_with<'a>(
             if !election.all_kinds && entry.is_none() {
                 continue;
             }
-            if let (Some(entry), Some(payload)) = (entry, &event.payload) {
+            // **A `turn.path` and a `match` cross by the election as their
+            // envelopes only**, per `weaver-trace-Spec` sections 3 and 11 as of
+            // WeaverAgent #810 and Spec sections 8.1 and 8.2: the election
+            // decides whether the envelope crosses, and no election carries a
+            // member of their payloads, paths named for the kind included. A
+            // `held` record carries the person's English, and state takes the
+            // world's text only through an action's save or append.
+            let envelope_only = matches!(event.envelope.kind.as_str(), "turn.path" | "match");
+            if let (Some(entry), Some(payload), false) = (entry, &event.payload, envelope_only) {
                 for path in &entry.paths {
                     if let Some(value) = value_at(payload, path) {
                         selected.insert(path.clone(), value);

@@ -113,6 +113,7 @@ pub fn preflight<'a>(
         )
     } else {
         let chain = crate::lineage::chain(events)?;
+        crate::clear::check(events, &chain)?;
         let election = recorded(&chain)?;
         (chain, election, Mode::Recorded)
     };
