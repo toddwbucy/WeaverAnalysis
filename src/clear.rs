@@ -4,11 +4,23 @@
 //! `weaver-analysis-Spec` section 8.3 as of WeaverAgent #810 (2026-12-16):
 //! `weaver-trace-Spec` sections 3 and 5 put it once in a tables-form `Seeding`
 //! run, turnless, directly after the run's `load` and `admin.act` records,
-//! naming the eight tables in a fixed order, and that run's `load` names the
-//! save point it restored as `lineage`. An ordinary preload carries the clear
-//! whole under every election, so a clear carried from any other place would
-//! empty the eight tables wherever the member stands them. Each check below
-//! refuses before any opener, naming the run and the sequence.
+//! and that run's `load` names the save point it restored as `lineage`. An
+//! ordinary preload carries the clear whole under every election, so a clear
+//! carried from any other place would empty the tables wherever the member
+//! stands them. Each check below refuses before any opener, naming the run and
+//! the sequence.
+//!
+//! **A clear names one of two forms, as of WeaverAgent #814 (2026-12-16)**:
+//! the tables of `state-management-spec-15` section 8 the laid schema
+//! declares, in their order, which is the nine, or `routes` alone where the
+//! schema declares none of the eight vocabulary tables. No third form stands,
+//! since a laid schema declares all eight or none, and always `routes`
+//! (`state-management-spec-15` VB-TABLES). The record does not
+//! say which the schema declares, its `load` naming only the schema's digest,
+//! so this check is the recorder's, on the record alone: either form, and
+//! nothing else. Which form the schema declares is the member's to judge. The
+//! eight of #810's text are refused, as the recorder refuses them, and no
+//! harness ever wrote them.
 //!
 //! **The rebuild through the run needs no rule here.** Its `load` names its
 //! `lineage`, and `lineage::chain` follows a `load`'s `lineage` as it follows
@@ -16,9 +28,9 @@
 
 use crate::record::{Event, value_at};
 
-/// The eight tables of `state-management-spec-15` section 8, in the order
+/// The nine tables of `state-management-spec-15` section 8, in the order
 /// `weaver-trace-Spec` section 3 writes them into a clear.
-pub const TABLES: [&str; 8] = [
+pub const TABLES: [&str; 9] = [
     "vocabulary",
     "gate_input",
     "state_output",
@@ -27,7 +39,12 @@ pub const TABLES: [&str; 8] = [
     "risky_words",
     "tools",
     "settings",
+    "routes",
 ];
+
+/// The other form a clear may take: `routes` alone, where the schema declares
+/// none of the eight vocabulary tables.
+pub const ROUTES_ALONE: [&str; 1] = ["routes"];
 
 /// Refuses the first `state.clear` on `chain` that a tables-form install could
 /// not have authored. `chain` is what the rebuild lands, in the record's
@@ -113,9 +130,10 @@ pub fn check(record: &[Event], chain: &[&Event]) -> Result<(), String> {
             .and_then(|payload| value_at(payload, "tables"))
             .and_then(|tables| serde_json::from_str::<Vec<String>>(tables.get()).ok())
             .ok_or_else(|| format!("{at}: a state.clear whose payload holds no list of tables"))?;
-        if tables != TABLES {
+        if tables != TABLES && tables != ROUTES_ALONE {
             return Err(format!(
-                "{at}: a state.clear whose tables are {tables:?}, not the eight in their order"
+                "{at}: a state.clear whose tables are {tables:?}, \
+                 neither the nine in their order nor routes alone"
             ));
         }
     }

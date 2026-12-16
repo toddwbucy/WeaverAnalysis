@@ -641,8 +641,8 @@ to: analysis-preload-validates-before-opener
 per `weaver-state-Spec` section 3 (WeaverAgent #758), so it lands what a restore to the
 same position holds. **The one exception is a declared table's rows**: that section's
 rebuild reproduces the event and field rows and no declared table's rows in this act, so
-a restore holds every declared table's rows, the eight tables' and every append's among
-them, and a rebuild holds only the events that carried them (sections 8.3 and 8.5). The
+a restore holds every declared table's rows, the cleared tables' and every append's
+among them, and a rebuild holds only the events that carried them (sections 8.3 and 8.5). The
 position is the selected prefix's last event: the cut's `turn.closed`, or the record's
 last event without a cut. The holdings at a position are those the `load` opening its
 run held, then that run's own events up to the position. A `load` whose `lineage` names
@@ -1849,15 +1849,37 @@ section 4.
 serving trace, and WeaverAgent #810, merged the same day, writes their shapes**
 (`weaver-trace-Spec` sections 3, 5 and 11, and `weaver-admin-operator-contract` sections
 8.17 and 8.18). They are `turn.path`, one state of a turn's path; `match`, one match of
-a pair and how it ended; `state.clear`, the clearing of the eight tables before a
-tables-form install lands their rows; and `state.append`, one row an action appended to
-a declared table. WeaverAgent #810 also puts `origin` and `derived_from` in a
-`state.write`'s payload. This section says what the readers show, how the rebuild of
+a pair and how it ended; `state.clear`, the clearing of Spec 15's section 8 tables
+before a tables-form install lands their rows; and `state.append`, one row an action
+appended to a declared table. WeaverAgent #810 also puts `origin` and `derived_from` in
+a `state.write`'s payload. This section says what the readers show, how the rebuild of
 section 4 treats each record, and what each refuses. Its questions to WeaverAgent and
 their answers are in 8.6. The harness code that authors these records is not written, so
 no record holds them yet. This crate's code for this section was written on 2026-12-16,
 in `src/clear.rs`, `src/project.rs` and `src/transcript.rs`, and 8.7 names its
 instruments.
+
+**WeaverAgent #814, merged 2026-12-16, moves these records to the loop contract's
+version 6**, the loops by source (`weaver-harness-loop-contract` section 2.5 and
+`weaver-trace-Spec` section 3). A turn's loop is the one its source's route names, and
+the record changes in five places. 8.1 and 8.3 state the changed shapes. The code that
+reads them was written on 2026-12-16 in `src/clear.rs` and `src/transcript.rs`.
+- `turn.started` carries `source`, the dialer, its groups and the matched route's
+  position, and `loop`, the laid loop's name, both absent on Loop 0's own turn. The
+  transcript shows them under the start's `record`, which is left off where neither
+  stands, so an older record reads as before.
+- `turn.path` retires `rephrase`; `untranslated` carries `tag`, the `translate` ask's
+  tag; and `held` carries `by`, `tripwire` or `hold`, its `english` and `ste` now
+  optional (8.1).
+- `state.clear` names the routes table too: the nine, or `routes` alone (8.3).
+- A `translate` ask's `loop.ask` carries `translate_ns`, and a `script` ask's carries
+  `script_ns`. **No reader here reads `loop.ask`**, and the diagnostic vocabulary does
+  not name it, so nothing changes. The contract's set-aside of the two (its section 6,
+  step 1) is the replay comparison's, which this crate does not run. The preload
+  carries `loop.ask` by the election, as before.
+- `StopReason` gains `held`: a pass a hold ended without a release closes
+  `Stopped { reason: held }`. **No reader here parses a close**: the transcript splices
+  it as the record spelled it, so nothing changes, and a guard holds that.
 
 **Every reader but `transcript` and the ordinary preload reads them under section 2's
 rule.** A reader skips a kind it does not know and ignores a member it does not know. A
@@ -1871,10 +1893,12 @@ held them, so none was met.
 ### 8.1 A turn's path
 
 **The record.** `turn.path` is one kind for every state, its payload tagged by `state`:
-- `rephrase`, with `english` and `in_a_row`;
-- `untranslated`, with no member;
-- `held`, with `risky` (each row as `word` and `risky_verb`), `english`, `ste`,
-  `hold_ms`, `deadline_ns` and `deadline_wall_ms`;
+- `untranslated`, with `tag`, the tag of the `translate` ask that could not put its
+  text into STE. That ask's `loop.ask` follows it;
+- `held`, with `by`, `tripwire` or `hold`, the ask that held the turn; `risky` (each
+  row as `word` and `risky_verb`), empty for a `hold`; `english`, the text a tripwire
+  read, and `ste`, where it read that text beside a translation, both absent for a
+  `hold`; and `hold_ms`, `deadline_ns` and `deadline_wall_ms`;
 - `released`, with `line` and `uid`;
 - `refused`, with `cause` (`person`, `hold_ms`, `unload`, `stop` or `fault`), and
   `line` and `uid` for `person` alone;
@@ -1884,11 +1908,17 @@ held them, so none was met.
 
 Every state is turned but `answer_dropped`, which is turnless, since no turn stands when
 an unload drops the answer. It stands before the run's `save_point` and `unload`.
+`rephrase` was retired by WeaverAgent #814 before any record held it: a loop that asks
+the person to rephrase does so in its reply. The transcript no longer names its
+`in_a_row`, and it ignores a member it does not name, so a record that held one would
+not show it. **A `tripwire` or `hold` ask's own `loop.ask` stands after the hold's end**
+(`weaver-harness-loop-contract` section 2.5, rows 14 and 15), so the hold's rule below
+needs no change.
 
 **What `transcript` shows.** One line per record, in landing order beside the run's
 messages and generations, each with its envelope's `sequence`. A line carries the state
-word and its members, all spliced as the record spelled them. A `held` line carries the
-risky words, the English, the STE and `deadline_wall_ms`, the time a caller shows
+word and its members, all spliced as the record spelled them. A `held` line carries
+`by`, the risky words, the English and the STE where they stand, and `deadline_wall_ms`, the time a caller shows
 (section 8.17 there). That time is on the harness's wall clock and is approximate, so it
 is reported as written and never judged against another reading. `deadline_ns` is the
 deadline the harness keeps, on its monotonic clock, and the reading shows it beside the
@@ -1966,7 +1996,8 @@ record ties every landing and every refused landing to its match.
 **The lines' shape, as built.** A `turn.path`, `match`, `state.write` or `state.append`
 line carries the members this section names for its kind under `record`, each spliced as
 the record spelled it, a `null` included, and a member the trace Spec does not write is
-ignored. A `match` line carries its envelope's `causal_parent`, and VB-TIME's figure as
+ignored. A `turn.started` line carries `source` and `loop` under `record` where either
+stands, and no `record` where neither does. A `match` line carries its envelope's `causal_parent`, and VB-TIME's figure as
 `vb_time_ns`, absent where a reading is missing, is not a number, or would leave the
 figure below zero. A save or an append that an `acted` match, or a `save_refused` or
 `append_refused` match, names by `causal_parent` stands directly under that match, out
@@ -2009,9 +2040,14 @@ the code, which takes the same path for both kinds.
 (`weaver-admin-operator-contract` section 8.18). It restores the save point the next
 load would seat, and its `load` names that save point as its `lineage`, spelled as a
 serving load's. It has no `message.system`. Directly after its `admin.act` records it
-authors one turnless `state.clear`, whose payload is `tables`, the eight in this order:
-`vocabulary`, `gate_input`, `state_output`, `model_output`, `supervisory`,
-`risky_words`, `tools`, `settings`. Then it authors one turnless `state.write` per table
+authors one turnless `state.clear`, whose payload is `tables`, the tables of
+`state-management-spec-15` section 8 the laid schema declares, in their order, as of
+WeaverAgent #814. That is one of two forms: the nine, `vocabulary`, `gate_input`,
+`state_output`, `model_output`, `supervisory`, `risky_words`, `tools`, `settings` and
+`routes`, or `routes` alone where the schema declares none of the eight vocabulary
+tables. No third form stands: a laid schema declares all eight vocabulary tables or
+none, and always `routes`, and `lay-schema` and the member at open refuse any other
+(`state-management-spec-15` VB-TABLES). Then it authors one turnless `state.write` per table
 entry, in the entries' order, and it opens no turn. Only a tables-form `Seeding` run
 authors a `state.clear`. The record tells that run from a prompt-form or state-form
 `Seeding` run by its `load`'s `lineage` and by the clear, since the other two name
@@ -2035,10 +2071,10 @@ event and entry and the prompt, as the install does (`weaver-state-Spec` section
 
 **The clear empties no table in a rebuild.** A rebuild reproduces the event and field
 rows, and no declared table's rows in this act (`weaver-state-Spec` section 3), and the
-eight tables are declared tables. So in a rebuild the clear lands its event row, the
+cleared tables are declared tables. So in a rebuild the clear lands its event row, the
 run's writes land theirs, and no table stands for the clear to empty. This is the one
 exception to section 4's claim that a rebuild lands what a restore to the same position
-holds: a restore holds the eight tables' rows, and a rebuild does not. The exception is
+holds: a restore holds the cleared tables' rows, and a rebuild does not. The exception is
 the same wherever a declared table's rows would land, and 8.5 meets it again.
 
 **The run's own writes stay its own.** The rebuild keeps each event's run and sequence
@@ -2067,10 +2103,19 @@ and 5):
   restores one, since `install-tables` refuses `NoSavePoint` where none stands (section
   8.18 there, step 4);
 - a `state.clear` in a run that opens a turn;
-- a `state.clear` whose `tables` is not exactly the eight above in that order, or whose
-  payload is not an object holding `tables` as a list of strings.
+- a `state.clear` whose `tables` is neither the nine above in that order nor `routes`
+  alone, or whose payload is not an object holding `tables` as a list of strings. The
+  eight of WeaverAgent #810's text are refused, as the recorder refuses them, and no
+  harness wrote them.
 
-A clear carried whole from a run that is not a tables-form install would empty the eight
+**Which of the two forms a clear names is not judged here.** The record does not say
+which the schema declares: the run's `load` names the schema's `sha256`, `version` and
+`origin` only (`weaver-state-Spec` section 3), not its tables. So this check is the
+recorder's, on the record alone (`weaver-trace-Spec` section 5), and the member judges
+the clear against its schema, refusing a clear that names other than the schema
+declares.
+
+A clear carried whole from a run that is not a tables-form install would empty its
 tables wherever the member stands them, so each of these is refused, not carried. **A
 clear on the chain is judged against its whole run in the selected record**, not against
 the chain alone: a later load's `lineage` bounds the run at its save point, and a turn
@@ -2160,7 +2205,8 @@ text answers it, and this section was revised to the answer.
   as `lineage`, spelled as a serving load's, and `weaver-state-Spec` section 3's rebuild
   follows it, so a chain through a tables-form run is rebuilt along it (8.3).
 - **OPEN-S15-5. The `state.clear` payload.** `tables`, the eight in a fixed order, and
-  the member refuses any other. The tables form is told by its `load`'s `lineage` and
+  the member refuses any other. WeaverAgent #814 then made it the tables the schema
+  declares: the nine, or `routes` alone (8.3). The tables form is told by its `load`'s `lineage` and
   by the clear (8.3).
 - **OPEN-S15-6. The origin on the tee's copy.** It rides the payload until the cutover,
   as `origin` with `derived_from`, crosses as the write's other members do, and is kept
@@ -2181,7 +2227,7 @@ replay sets aside `match`'s `translate_ns` with the other clock values
 
 Each claim above is held by a perturbation in the code act that writes it, in
 `tests/driver.rs` and `tests/transcript.rs`. Each test fails on the main of that day and
-passes on the act's branch, but the two this list names as guards:
+passes on the act's branch, but those this list names as guards:
 - `transcript` writes a line for each `turn.path` record, and the pass, match and
   landing lines of 8.2. Removing a line fails it.
 - An end with no `held`, a second end, or any record but a `fault` between a `held` and
@@ -2198,8 +2244,18 @@ passes on the act's branch, but the two this list names as guards:
   passes on main, since 8.3 needs no new code.
 - A clear in a turn, a second clear, a clear not directly after its run's `load` and
   `admin.act` records, a clear whose run's `load` names no `lineage`, a clear in a run
-  that opens a turn, or a clear whose `tables` is not the eight in order is carried
-  rather than refused, and that fails.
+  that opens a turn, or a clear whose `tables` is neither the nine in order nor `routes`
+  alone is carried rather than refused, and that fails. Accepting #810's eight, or
+  refusing `routes` alone, fails.
+- A `turn.started` line shows `source` and `loop`, and a start naming neither carries no
+  `record`. Dropping either member, or giving every start a `record`, fails.
+- An `untranslated` line shows its `tag`, and `in_a_row` is no longer named. Dropping
+  `tag`, or naming `in_a_row` again, fails.
+- A `held` by a `hold` ask, with no English or STE, is shown and its hold is enforced. The
+  ask's `loop.ask` after the end reads clean, and inside a hold with no end it is
+  refused. Letting a `loop.ask` stand in a hold fails.
+- A close `Stopped { reason: held }` is shown as the record spelled it. It is a guard
+  that passes on main, since no reader parses a close.
 - A `state.write`'s `origin` and `derived_from` cross as the record spells them.
   Dropping them, defaulting the origin, or inferring it from the content fails. It is a
   guard that passes on main, since 8.4 needs no new code.

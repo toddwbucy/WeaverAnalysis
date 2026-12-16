@@ -129,14 +129,15 @@ struct Envelope {
 }
 
 /// The members `weaver-trace-Spec` section 3 writes for each kind of Spec 15
-/// that the transcript shows, as of WeaverAgent #810. A member it does not
-/// name is ignored, as section 2 ignores one.
+/// that the transcript shows, as of WeaverAgent #810 and #814: `turn.path`'s
+/// `untranslated` carries `tag` and `held` carries `by`, `rephrase` is retired,
+/// and `turn.started` carries `source` and `loop`. A member it does not name is
+/// ignored, as section 2 ignores one.
 fn members(kind: &str) -> &'static [&'static str] {
     match kind {
         "turn.path" => &[
             "state",
             "english",
-            "in_a_row",
             "risky",
             "ste",
             "hold_ms",
@@ -148,7 +149,9 @@ fn members(kind: &str) -> &'static [&'static str] {
             "by",
             "of_turn",
             "of_sequence",
+            "tag",
         ],
+        "turn.started" => &["source", "loop"],
         "match" => &[
             "state",
             "side",
@@ -320,9 +323,23 @@ impl Transcript {
         };
         let kind = envelope.kind.as_str();
         match kind {
-            "turn.started" => self
-                .lines
-                .push(Line::new(kind, envelope.turn, envelope.sequence)),
+            // **A turn's start carries its `source` and `loop`** from the loop
+            // contract's version 6 (WeaverAgent #814), under `record`. A turn
+            // that names neither, Loop 0's own and every older record's, reads
+            // as before, with no `record`.
+            "turn.started" => {
+                let record: BTreeMap<String, Box<RawValue>> = members(kind)
+                    .iter()
+                    .filter_map(|member| {
+                        payload
+                            .and_then(|p| value_at(p, member))
+                            .map(|v| ((*member).to_string(), v.to_owned()))
+                    })
+                    .collect();
+                let mut line = Line::new(kind, envelope.turn, envelope.sequence);
+                line.record = (!record.is_empty()).then_some(record);
+                self.lines.push(line);
+            }
             "turn.closed" => {
                 let mut line = Line::new(kind, envelope.turn, envelope.sequence);
                 line.close = spliced("close");
