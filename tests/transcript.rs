@@ -300,13 +300,15 @@ fn refused_with(text: &str, named: &str) {
 /// spelled them**, per `weaver-analysis-Spec` section 8.1 as of WeaverAgent
 /// #810: a `held` line carries the risky words, the English, the STE, both
 /// deadlines and `hold_ms`; its `released` end stands after it; a member the
-/// trace Spec does not write is ignored. A `fault` may stand inside the hold,
+/// trace Spec does not write is ignored, and one the record wrote as `null` is
+/// shown. A `fault` may stand inside the hold,
 /// and an `answer_dropped` after its end is no second end. **A `held` with no
 /// end is shown as it stands**, and the next run's `load`, whose `reset` names
 /// this run as `prior_run`, is shown beside it, naming its run.
 ///
 /// Perturbations: drop the `turn.path` line and the kinds fail; splice every
-/// member and the unknown one shows; count an `answer_dropped` as an end and
+/// member and the unknown one shows; drop a `null` member and the rephrase's
+/// `in_a_row` is lost; count an `answer_dropped` as an end and
 /// its record refuses; refuse a `fault` inside the hold and the first record
 /// refuses; leave the next run's `load` out and the died run has no account.
 /// Watched under each.
@@ -334,11 +336,7 @@ fn a_turn_path_shows_one_line_per_record() {
             Some("t-2"),
             None,
             "400",
-            r#"{"state":"refused","cause":"unload"}"#,
-        )
-        .replace(
-            r#""state":"refused""#,
-            r#""state":"rephrase","english":"x","in_a_row":1"#,
+            r#"{"state":"rephrase","english":"x","in_a_row":null}"#,
         ),
         full(
             "r",
@@ -367,6 +365,11 @@ fn a_turn_path_shows_one_line_per_record() {
     assert_eq!(
         paths[1]["record"],
         serde_json::json!({"state":"released","line":"release-turn","uid":0})
+    );
+    assert_eq!(
+        paths[2]["record"],
+        serde_json::json!({"state":"rephrase","english":"x","in_a_row":null}),
+        "a member the record wrote as null is shown"
     );
     assert_eq!(
         paths[3]["record"],

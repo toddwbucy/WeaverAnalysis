@@ -1965,18 +1965,19 @@ record ties every landing and every refused landing to its match.
 
 **The lines' shape, as built.** A `turn.path`, `match`, `state.write` or `state.append`
 line carries the members this section names for its kind under `record`, each spliced as
-the record spelled it, and a member the trace Spec does not write is ignored. A `match`
-line carries its envelope's `causal_parent`, and VB-TIME's figure as `vb_time_ns`,
-absent where a reading is missing, is not a number, or would leave the figure below
-zero. A save or an append that an `acted` match, or a `save_refused` or `append_refused`
-match, names by `causal_parent` stands directly under that match, out of its landing
-place, carrying `named_by`, the match's sequence, and `landing`, `landed` or `refused`.
-A match that ended otherwise moves nothing, and a `causal_parent` that is not a decimal
-string names nothing. An append no match names stands where it landed. A write no match
-names is a loop's or an install's, which this section does not show, so a record holding
-none of the new kinds reads as before. The next run's `load` shown beside a `held` with
-no end carries its own `run` and its `reset` under `record`, and is shown only where
-`--run` names the died run, since without it the record holding two runs refuses.
+the record spelled it, a `null` included, and a member the trace Spec does not write is
+ignored. A `match` line carries its envelope's `causal_parent`, and VB-TIME's figure as
+`vb_time_ns`, absent where a reading is missing, is not a number, or would leave the
+figure below zero. A save or an append that an `acted` match, or a `save_refused` or
+`append_refused` match, names by `causal_parent` stands directly under that match, out
+of its landing place, carrying `named_by`, the match's sequence, and `landing`, `landed`
+or `refused`. A match that ended otherwise moves nothing, and a `causal_parent` that is
+not a decimal string names nothing. An append no match names stands where it landed. A
+write no match names is a loop's or an install's, which this section does not show, so a
+record holding none of the new kinds reads as before. The next run's `load` shown beside
+a `held` with no end carries its own `run` and its `reset` under `record`, and is shown
+only where `--run` names the died run, since without it the record holding two runs
+refuses.
 
 **It reports the queue and judges nothing of it.** A pair after a Failed one shows where
 it ran. The reading does not check the FIFO order, the budget or the cycle check. Those
@@ -2070,7 +2071,10 @@ and 5):
   payload is not an object holding `tables` as a list of strings.
 
 A clear carried whole from a run that is not a tables-form install would empty the eight
-tables wherever the member stands them, so each of these is refused, not carried.
+tables wherever the member stands them, so each of these is refused, not carried. **A
+clear on the chain is judged against its whole run in the selected record**, not against
+the chain alone: a later load's `lineage` bounds the run at its save point, and a turn
+or a second clear past that bound still shows the run is no tables-form install.
 
 ### 8.4 The origin of what a state record holds
 
@@ -2199,6 +2203,18 @@ passes on the act's branch, but the two this list names as guards:
 - A `state.write`'s `origin` and `derived_from` cross as the record spells them.
   Dropping them, defaulting the origin, or inferring it from the content fails. It is a
   guard that passes on main, since 8.4 needs no new code.
+
+**Four cases are unruled, and the code act leaves them as they read.** The trace Spec's
+recorder refuses each before the line takes a sequence, so no record should hold one,
+but this section names no refusal for it:
+- a `held` with no turn. It is shown, and opens no hold, so the hold's refusals do not
+  reach the records after it;
+- an `admin.act` standing before its run's `load`. The clear's check reads it as
+  standing before the clear and refuses nothing for it;
+- a `state.clear` with no `admin.act` before it in its run, directly after its `load`.
+  It is carried;
+- two `state.write` or `state.append` records sharing a sequence in one run. The
+  transcript ties a match's `causal_parent` to the later of them.
 
 ```graph
 node: analysis-spec-15-records-are-read

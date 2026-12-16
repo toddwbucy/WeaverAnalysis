@@ -367,9 +367,15 @@ impl Transcript {
                 }
             }
             "turn.path" | "match" | "state.write" | "state.append" => {
+                // Each member as the record spelled it, a `null` included: the
+                // record wrote it, so the line shows it.
                 let record: BTreeMap<String, Box<RawValue>> = members(kind)
                     .iter()
-                    .filter_map(|member| spliced(member).map(|v| ((*member).to_string(), v)))
+                    .filter_map(|member| {
+                        payload
+                            .and_then(|p| value_at(p, member))
+                            .map(|v| ((*member).to_string(), v.to_owned()))
+                    })
                     .collect();
                 let mut line = Line::new(kind, envelope.turn, envelope.sequence.clone());
                 if kind == "match" {

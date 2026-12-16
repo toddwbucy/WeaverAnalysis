@@ -1966,8 +1966,9 @@ fn a_chain_through_a_tables_form_run_lands_its_restored_holdings() {
 /// a clear in a turn, a second clear, a clear after any record of its run but
 /// its `load` and `admin.act` records (a `fault` included), a clear whose run's
 /// `load` names no `lineage`, a clear in a run that opens a turn, and a clear
-/// whose `tables` is not the eight in their order or not a list. On main each
-/// was carried.
+/// whose `tables` is not the eight in their order or not a list. The run is
+/// judged whole, so a turn past the bound a later load's lineage sets still
+/// refuses. On main each was carried.
 ///
 /// Perturbation: remove each check from `clear::check` and its case is carried
 /// rather than refused. Watched under each.
@@ -2014,7 +2015,38 @@ fn a_state_clear_out_of_place_refuses() {
     let as_array = good
         .replace(r#"{"tables":["#, r#"[["#)
         .replace(r#""settings"]}"#, r#""settings"]]"#);
+    // A later load's lineage bounds the install's run at sequence 9, so its
+    // turn at 10 is off the chain: the run is judged whole all the same.
+    let restored = |run_two: String| {
+        run_two
+            + &line(
+                "r-three",
+                12,
+                "load",
+                None,
+                &load_with(
+                    EVERY_KIND,
+                    Some(
+                        r#"{"save_point":"sp2","run":"r-two","sequence":9,"turn":0,"named_at_restore":false}"#,
+                    ),
+                ),
+            )
+            + &line("r-three", 13, "unload", None, "{}")
+    };
+    let cleared_again = good.replace(
+        &line("r-two", 10, "unload", None, "{}"),
+        &[
+            clear_line.replace(r#""sequence":"8""#, r#""sequence":"10""#) + "\n",
+            line("r-two", 11, "unload", None, "{}"),
+        ]
+        .concat(),
+    );
     for (record, reason) in [
+        (restored(turned.clone()), "opens a turn, at sequence 10"),
+        (
+            restored(cleared_again),
+            "a second state.clear in the run, at sequence 10",
+        ),
         (good.replace(&clear_line, &in_turn), "stands in a turn"),
         (second, "a second state.clear"),
         (after_fault, "after the run's fault at sequence 7"),

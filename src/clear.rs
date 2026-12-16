@@ -29,11 +29,15 @@ pub const TABLES: [&str; 8] = [
     "settings",
 ];
 
-/// Refuses the first `state.clear` among `events` that a tables-form install
-/// could not have authored. `events` is what the rebuild lands, in the record's
-/// landing order, so a run off the chain neither lands nor refuses.
-pub fn check(events: &[&Event]) -> Result<(), String> {
-    for (index, clear) in events.iter().enumerate() {
+/// Refuses the first `state.clear` on `chain` that a tables-form install could
+/// not have authored. `chain` is what the rebuild lands, in the record's
+/// landing order, so a run off the chain neither lands nor refuses. **A clear
+/// on the chain is judged against its whole run in `record`**, the selected
+/// prefix, not against the chain alone: a later load's lineage bounds the run
+/// at its save point, and a record a tables-form install could not have
+/// written past that bound is still not one.
+pub fn check(record: &[Event], chain: &[&Event]) -> Result<(), String> {
+    for clear in chain {
         if clear.envelope.kind != "state.clear" {
             continue;
         }
@@ -42,13 +46,21 @@ pub fn check(events: &[&Event]) -> Result<(), String> {
         if clear.envelope.turn.is_some() {
             return Err(format!("{at}: a state.clear stands in a turn"));
         }
-        let before = events[..index]
+        let index = record
+            .iter()
+            .position(|event| std::ptr::eq(event, *clear))
+            .expect("the chain is drawn from the record");
+        let events: Vec<&Event> = record
+            .iter()
+            .filter(|event| event.envelope.run == run)
+            .collect();
+        let before = record[..index]
             .iter()
             .filter(|event| event.envelope.run == run);
         let mut load = None;
         for event in before {
             match event.envelope.kind.as_str() {
-                "load" => load = Some(*event),
+                "load" => load = Some(event),
                 "admin.act" => {}
                 "state.clear" => {
                     return Err(format!(
@@ -65,6 +77,15 @@ pub fn check(events: &[&Event]) -> Result<(), String> {
                 }
             }
         }
+        if let Some(second) = record[index + 1..]
+            .iter()
+            .find(|event| event.envelope.run == run && event.envelope.kind == "state.clear")
+        {
+            return Err(format!(
+                "{at}: a second state.clear in the run, at sequence {}",
+                second.envelope.sequence
+            ));
+        }
         let Some(load) = load else {
             return Err(format!("{at}: a state.clear stands before its run's load"));
         };
@@ -79,10 +100,7 @@ pub fn check(events: &[&Event]) -> Result<(), String> {
                  so the run is no tables-form install"
             ));
         }
-        if let Some(turned) = events
-            .iter()
-            .find(|event| event.envelope.run == run && event.envelope.turn.is_some())
-        {
+        if let Some(turned) = events.iter().find(|event| event.envelope.turn.is_some()) {
             return Err(format!(
                 "{at}: a state.clear in a run that opens a turn, at sequence {}",
                 turned.envelope.sequence
