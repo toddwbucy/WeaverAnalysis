@@ -2129,3 +2129,135 @@ fn a_state_write_origin_crosses_as_the_record_spells_it() {
         );
     }
 }
+
+/// A served run under `rule`: two `conversation.set` records at its opening,
+/// a turn whose start carries its keys, one whose channel has no conversation
+/// (`null`), and one written before the `turn` table stood (no
+/// `conversation`), as `weaver-trace-Spec` section 3 spells them as of
+/// WeaverAgent #819.
+fn conversation_record(rule: &str) -> String {
+    [
+        line("r", 0, "load", None, &load_with(rule, None)),
+        line(
+            "r",
+            1,
+            "conversation.set",
+            None,
+            r#"{"channel":2,"conversation":"support-week-51","uid":1000}"#,
+        ),
+        line(
+            "r",
+            2,
+            "turn.started",
+            Some("t-1"),
+            r#"{"request":"hi","source":{"dialer":1001,"groups":[1001],"route":2},"loop":"support","conversation":"support-week-51"}"#,
+        ),
+        line("r", 3, "turn.closed", Some("t-1"), "{}"),
+        line(
+            "r",
+            4,
+            "turn.started",
+            Some("t-2"),
+            r#"{"request":"there","source":{"dialer":1002,"groups":[],"route":3},"loop":"triage","conversation":null}"#,
+        ),
+        line("r", 5, "turn.closed", Some("t-2"), "{}"),
+        line(
+            "r",
+            6,
+            "turn.started",
+            Some("t-3"),
+            r#"{"request":"older","source":{"dialer":1002,"groups":[],"route":3},"loop":"triage"}"#,
+        ),
+        line("r", 7, "turn.closed", Some("t-3"), "{}"),
+    ]
+    .concat()
+}
+
+/// **A `conversation.set` crosses whole, and a `turn.started` carrying
+/// `conversation` crosses with its `source`, `loop` and `conversation` under
+/// every election**, per `weaver-trace-Spec` section 11 and
+/// `weaver-state-Spec` section 3 as of WeaverAgent #819 and
+/// `weaver-analysis-Spec` section 8.8, so the member lands the store's `turn`
+/// rows from the preload whatever the operator elected. Under an election
+/// naming no kind both cross; under one naming `turn.started` with `request`,
+/// the elected pair stands beside the three; under `all_kinds` the three
+/// stand all the same; `"conversation":null` crosses as `null`, and a keyed
+/// start without `source` and `loop` crosses without them. A `turn.started` without `conversation` is the older record's,
+/// written by a tee without the floor, and crosses by the election alone:
+/// dropped under the election naming no kind, its elected pair alone under the
+/// other. A diagnostic preload carries none of it by the floor. On main the
+/// election naming no kind dropped every one, and the election naming
+/// `request` carried that pair alone.
+///
+/// Perturbations: drop `conversation.set` from `project_with`'s whole-line
+/// rule; drop the keyed floor; take every `turn.started` by it, marker or
+/// none; leave `conversation` out of its three members. Watched under each.
+#[test]
+fn a_conversation_and_a_turns_keys_cross_under_every_election() {
+    let set = serde_json::json!({"channel":2,"conversation":"support-week-51","uid":1000});
+    let keys_1 = serde_json::json!({"source":{"dialer":1001,"groups":[1001],"route":2},"loop":"support","conversation":"support-week-51"});
+    let keys_2 = serde_json::json!({"source":{"dialer":1002,"groups":[],"route":3},"loop":"triage","conversation":null});
+
+    let (wire, _) = Door::loaded(
+        &conversation_record(r#"{"all_kinds":false,"keys":[]}"#),
+        &[],
+    );
+    let sets = frames_of(&wire, "conversation.set");
+    assert_eq!(sets.len(), 1);
+    assert_eq!(sets[0]["pairs"], set);
+    let starts = frames_of(&wire, "turn.started");
+    assert_eq!(
+        starts.len(),
+        2,
+        "the older start crosses by the election alone"
+    );
+    assert_eq!(starts[0]["pairs"], keys_1);
+    assert_eq!(starts[1]["pairs"], keys_2);
+
+    let (wire, _) = Door::loaded(
+        &conversation_record(
+            r#"{"all_kinds":false,"keys":[{"kind":"turn.started","paths":["request"]}]}"#,
+        ),
+        &[],
+    );
+    let starts = frames_of(&wire, "turn.started");
+    assert_eq!(starts.len(), 3);
+    let mut with_request = keys_1.clone();
+    with_request["request"] = serde_json::json!("hi");
+    assert_eq!(starts[0]["pairs"], with_request);
+    assert_eq!(starts[2]["pairs"], serde_json::json!({"request":"older"}));
+    assert_eq!(frames_of(&wire, "conversation.set")[0]["pairs"], set);
+
+    // Under `all_kinds` the three ride the floor all the same, and the older
+    // start crosses by the election with no pair.
+    let (wire, _) = Door::loaded(&conversation_record(EVERY_KIND), &[]);
+    assert_eq!(frames_of(&wire, "conversation.set")[0]["pairs"], set);
+    let starts = frames_of(&wire, "turn.started");
+    assert_eq!(starts.len(), 3);
+    assert_eq!(starts[0]["pairs"], keys_1);
+    assert_eq!(starts[1]["pairs"], keys_2);
+    assert_eq!(starts[2]["pairs"], serde_json::json!({}));
+
+    // A keyed start without `source` and `loop` crosses without them, never
+    // as `null`.
+    let bare = conversation_record(r#"{"all_kinds":false,"keys":[]}"#).replace(
+        r#"{"request":"hi","source":{"dialer":1001,"groups":[1001],"route":2},"loop":"support","conversation":"support-week-51"}"#,
+        r#"{"request":"hi","conversation":"support-week-51"}"#,
+    );
+    let (wire, _) = Door::loaded(&bare, &[]);
+    assert_eq!(
+        frames_of(&wire, "turn.started")[0]["pairs"],
+        serde_json::json!({"conversation":"support-week-51"})
+    );
+
+    let (wire, _) = Door::loaded(
+        &conversation_record(r#"{"all_kinds":false,"keys":[]}"#),
+        &["--diagnostic", "--as", "diagnostic"],
+    );
+    assert!(frames_of(&wire, "conversation.set").is_empty());
+    assert!(
+        frames_of(&wire, "turn.started")
+            .iter()
+            .all(|frame| frame["pairs"].get("conversation").is_none())
+    );
+}

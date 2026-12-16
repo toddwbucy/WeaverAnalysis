@@ -1706,6 +1706,10 @@ trace dependency, rather than through a new link from this crate.
   `a_match_shows_its_pass_its_time_and_the_landing_it_names` in `tests/transcript.rs`):
   each holds a bullet of 8.7, watched to fail under the perturbations its comment names.
   The chain and the origin tests are guards that pass on main.
+- A turn's keys and a channel's conversation, section 8.8
+  (`a_conversation_and_a_turns_keys_cross_under_every_election` in `tests/driver.rs`;
+  `a_conversation_shows_where_it_was_set` in `tests/transcript.rs`): each holds a
+  bullet of 8.8, watched to fail under the perturbations its comment names.
 - Preflight: absent or conflicting evidence, mixed source sessions, invalid cuts,
   and source-named cuts refuse without an opener and leave existing holdings intact.
   The CLI watch checks that the preload's standard output receives no byte, rather than
@@ -1754,6 +1758,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
 | `analysis-spec-15-records-are-read` | perturbation: `src/clear.rs`, `src/project.rs`, `src/transcript.rs`, `tests/driver.rs`, `tests/transcript.rs` |
+| `analysis-turn-keys-cross` | perturbation: `src/project.rs`, `src/transcript.rs`, `tests/driver.rs`, `tests/transcript.rs` |
 | `analysis-election-declares-what-follows` | perturbation: `src/project.rs`, `tests/driver.rs` |
 | `analysis-projection-splices-verbatim` | perturbation: `src/project.rs`, `tests/driver.rs` |
 | `analysis-sequence-order-preserved` | perturbation: `src/project.rs`, `tests/driver.rs` |
@@ -1842,6 +1847,8 @@ section 4.
   says what this crate does with each of them. Its eight questions to WeaverAgent were
   answered by WeaverAgent #810, merged that day, and section 8.6 gives each answer. The
   code section 8 elects was written the same day.
+- **The `turn` table and `conversation.set`, closed 2026-12-16.** Section 8.8 says what
+  the preload carries for them. One measurement is owed there, to WeaverAgent's code.
 
 ## 8. The records state-management Spec 15 adds
 
@@ -1934,10 +1941,12 @@ the record cannot hold it:
   and turn;
 - a second `released` or `refused` for one hold. An `answer_dropped` is no end of a
   hold, and is not counted;
-- any record of the run between a `held` and its end but a `fault`. Nothing runs while a
-  turn is held, and `weaver-trace-Spec` section 3 names the two records that may stand
-  there: a `fault` the hold's `refused` then names by `causal_parent`, and the
-  recorder's own pressure `fault`. The operator's stop is no record of its own: the
+- any record of the run between a `held` and its end but a `fault` or a turnless
+  `conversation.set`. Nothing runs while a turn is held, and `weaver-trace-Spec` section
+  3 names the three run-level records that may stand there, as of WeaverAgent #822: a
+  `fault` the hold's `refused` then names by `causal_parent`, the recorder's own
+  pressure `fault`, and a turnless `conversation.set` (8.8). One that names a turn is
+  refused, since the kind is turnless. The operator's stop is no record of its own: the
   `refused` that names `stop` is its record, and admin's `admin.act` for it comes at the
   next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
@@ -1996,8 +2005,9 @@ record ties every landing and every refused landing to its match.
 **The lines' shape, as built.** A `turn.path`, `match`, `state.write` or `state.append`
 line carries the members this section names for its kind under `record`, each spliced as
 the record spelled it, a `null` included, and a member the trace Spec does not write is
-ignored. A `turn.started` line carries `source` and `loop` under `record` where either
-stands, and no `record` where neither does. A `match` line carries its envelope's `causal_parent`, and VB-TIME's figure as
+ignored. A `turn.started` line carries `source`, `loop` and, from WeaverAgent #819,
+`conversation` under `record` where any stands, and no `record` where none does (8.8).
+A `match` line carries its envelope's `causal_parent`, and VB-TIME's figure as
 `vb_time_ns`, absent where a reading is missing, is not a number, or would leave the
 figure below zero. A save or an append that an `acted` match, or a `save_refused` or
 `append_refused` match, names by `causal_parent` stands directly under that match, out
@@ -2280,4 +2290,101 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-spec-15-records-are-read
+```
+
+### 8.8 A turn's keys and a channel's conversation (WeaverAgent #819)
+
+**The record.** WeaverAgent #819 (s110), merged with #815 on 2026-12-16, adds two
+facts to the serving trace (`weaver-trace-Spec` sections 3 and 11, `weaver-state-Spec`
+section 3, `weaver-admin-operator-contract` section 8.19):
+- `turn.started` carries `conversation` beside `source` and `loop`: the channel's
+  current conversation when the turn starts, `null` where none is set and on Loop 0's
+  own turn. Absent and `null` are two values. **Its presence is the marker**: a
+  `turn.started` that carries it was written once the store's `turn` table stood.
+- `conversation.set`, the thirty-fifth kind, is a channel's current conversation as the
+  operator set it: `channel`, the matched route's `position`; `conversation`, or `null`
+  where the operator cleared it; and `uid`. It is turnless, `subsystem` `admin`, and the
+  harness authors it: one per channel with a conversation at each serving run's opening,
+  directly after the `admin.act` records, and one at each change a serving worker takes.
+  A `Seeding` run serves no turn and authors none, so 8.3's check of a tables-form run,
+  which admits only its `load` and `admin.act` records before its `state.clear`, is
+  unchanged.
+
+**The store's `turn` table is a store table**, one row per turn, keyed by run and turn,
+holding `channel` (`source.route`), `dialer` (`source.dialer`), `conversation` and
+`loop`. The member lands a row with each `turn.started` that carries `conversation`, in
+the event row's transaction, and none for one without it. The row rebuilds from the
+record alone. So **section 4's claim stands with no new exception**: a rebuild lands
+the `turn` rows a restore to the same position holds, as long as the preload carries
+the members the rows are built from. The current conversation of a channel is admin's
+setting, not a store row, and is on the record as `conversation.set`.
+
+**What the preload carries**, in an ordinary reconstruction, mirroring the tee's
+floor:
+- **a `conversation.set` crosses whole under every election**, one pair per payload
+  member, as `state.write` does;
+- **a `turn.started` that carries `conversation`, a `null` included, crosses under
+  every election**, with `source`, `loop` and `conversation` as pairs where they stand,
+  and any pair the election names beside them. A `null` crosses as `null`, and an
+  absent member crosses absent, so the member's reader keeps the two apart;
+- **a `turn.started` without `conversation` crosses by the election alone**, as before.
+  It was written by a tee without the floor, which carried it by the election, so a
+  rebuild of it keeps the event rows that tee wrote. This is this repository's reading,
+  accepted by the planning seat on 2026-12-16. `weaver-state-Spec` section 3's marker
+  decides only whether a `turn` row lands, and the trace Spec does not say whether a
+  `turn.started` without the three crosses an election that excludes the kind. A
+  `turn.started` carrying `source` and `loop` but no `conversation` is read the same
+  way. No harness wrote one.
+
+A diagnostic preload is unchanged: it keeps its own election, and the replay reads no
+`turn` row. **This crate lands no `turn` row itself.** The member builds the rows from
+the preloaded `turn.started` pairs.
+
+**What `transcript` shows.** A `turn.started` line carries `conversation` under
+`record` beside `source` and `loop`, a `null` included. A `conversation.set` is a line
+of its own at its run's level, carrying `channel`, `conversation` and `uid`, a `null`
+included. **A turnless `conversation.set` may stand between a `held` and its end**,
+and 8.1's rule reads it clean. One that names a turn is refused there, since the kind is
+turnless. `weaver-admin-harness-contract` section 3 has the harness author one when it
+takes a change "at rest or a turn in flight", and a held turn is in flight. It is the
+channel's record, not the held turn's own, so "the turn authors nothing of its own"
+stands. **The question is settled by WeaverAgent #822** (2026-12-16): its
+`weaver-trace-Spec` section 3 names three run-level records that may stand inside a
+hold, the third "`conversation.set` where admin's `set-conversation` reaches the worker
+during the hold", which "is turnless and carries no turn". This crate's rule is that
+list. Before #822 the section named only the two `fault` records, and the two
+WeaverAgent texts disagreed.
+
+**Owed, not done: the rebuild's `turn` rows measured.** That the member lands a `turn`
+row from a preloaded `turn.started` as it does from a live one is read from
+`weaver-state-Spec` section 3 ("The row rebuilds from the record alone"). No harness
+writes `conversation` yet. When WeaverAgent's code lands, the measurement is a rebuild
+through a record holding the marker, with the store's `turn` rows read back and
+compared with the record's `turn.started` members.
+
+**What the code act holds**, each by a perturbation in `tests/driver.rs` and
+`tests/transcript.rs`, failing on the main of 2026-12-16 and passing on the act's
+branch:
+- A `conversation.set` crosses whole under an election naming no kind. Removing it from
+  the whole-line rule fails.
+- A `turn.started` carrying `conversation` crosses with its three pairs under an
+  election naming no kind and under `all_kinds`, and with an elected pair beside them
+  under one naming a path. A keyed start without `source` and `loop` crosses without
+  them, never as `null`. Dropping the floor, or leaving `conversation` out of its pairs, fails.
+- A `turn.started` without `conversation` crosses by the election alone. Taking every
+  `turn.started` by the floor fails.
+- The transcript shows a `conversation.set` line and a start's `conversation`, a
+  `null` included. Dropping the line, or any of its members, fails.
+- A turnless `conversation.set` inside a hold reads clean, one naming a turn is
+  refused, and another turn's start after it is still refused. Refusing the turnless
+  one there, or admitting one that names a turn, fails.
+
+```graph
+node: analysis-turn-keys-cross
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-turn-keys-cross
 ```
