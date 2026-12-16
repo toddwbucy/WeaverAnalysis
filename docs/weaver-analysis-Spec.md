@@ -80,10 +80,14 @@ replayed. The diagnostic declaration of `declare.rs`, the diagnostic projection 
 `capture.rs` reads all serve that load. **This crate drives the replay only, for now**,
 on the Loop page design the operator ratified on 2026-12-02; the cut at a turn into a
 new session of section 4 is a replay of a prefix and stays. **The ordinary preload is
-the driver half of the operator's offline save-point builder**, which rebuilds state from
-a record through the same door and writes a save point a load restores, per
+the driver half of the operator's offline save-point builder**, which rebuilds state
+from a record through the same door and writes a save point a load restores, per
 `weaver-state-Spec` section 3. It lands what a restore to the same position holds,
-following the lineage the record names (section 4). WeaverAgent's copy of
+following the lineage the record names (section 4), save a declared table's rows, which
+that section's rebuild does not stand in this act (section 8.3). So under a laid schema
+the builder writes no save point a serving load restores until the preload seam carries
+the schema, and a serving load refuses one that stands no declared table
+`schema-mismatch` (`weaver-state-Spec` section 3). WeaverAgent's copy of
 `weaver-analysis-state-contract` names that builder and this copy does not yet (the
 copies' authority is unruled).
 
@@ -294,29 +298,32 @@ to: analysis-derives-no-absent-member
 
 ## 3. The election and the projection
 
-**Ordinary preload reconstructs under the recorded election.** It reads each
-included run's governing `load.tee` under the representation defined by
-`weaver-trace-Spec` section 3 and independently applies that rule to the canonical
-record. Required members are not supplied by defaults. Missing or malformed
-evidence refuses before the opener, as section 4 requires. Projection includes
-unknown elected kinds and paths and the standing turnless-system exception from
-`weaver-trace-Spec` section 11, independently of the tee implementation. **The tee's
-other three rules from that section hold here too**, the first two as of 2026-12-11. A `state.write`
-crosses whole under every recorded election, its `key` and `value` each spelled as the
-record spelled them, because a value a loop or a seed put into state is the holding a
-rebuild exists to land. A `save_point` never crosses, under any election in either mode,
-because it is provenance about holdings, authored after them, and a rebuild that landed
-it would hold what no restore holds. **An `admin.act` never crosses either**, under any
-election in either mode, by the same refusal, as of WeaverAgent #771 (merged
-2026-12-12): it is admin's record of the agent, which the agent's loop must never read
-back through a holding. Until 2026-12-12 an ordinary preload landed it under `all_kinds`,
-which WeaverAgent's real records elect. Before 2026-12-11 an election naming no
-`state.write` preloaded none (a report of `"preloaded":0` for a record holding one write),
-and WeaverAgent's real two-load record sent both its `save_point` events. The diagnostic
-election keeps its own ceiling and carries no `state.write`. No new
-writer dependency is introduced. Recorded-rule selection, including the effective
-rule comparison of section 4, is watched by `tests/driver.rs`, separately from the
-fixed-election instrument below.
+**Ordinary preload reconstructs under the recorded election.** It reads each included
+run's governing `load.tee` under the representation defined by `weaver-trace-Spec`
+section 3 and independently applies that rule to the canonical record. Required members
+are not supplied by defaults. Missing or malformed evidence refuses before the opener,
+as section 4 requires. Projection includes unknown elected kinds and paths and the
+standing turnless-system exception from `weaver-trace-Spec` section 11, independently of
+the tee implementation. **The tee's other three rules from that section hold here too**,
+the first two as of 2026-12-11. A `state.write` crosses whole under every recorded
+election, each member of its payload (`key`, `value` and, where they stand, `origin` and
+`derived_from`) spelled as the record spelled it, because a value a loop or a seed put
+into state is the holding a rebuild exists to land. A `save_point` never crosses, under
+any election in either mode, because it is provenance about holdings, authored after
+them, and a rebuild that landed it would hold what no restore holds. **An `admin.act`
+never crosses either**, under any election in either mode, by the same refusal, as of
+WeaverAgent #771 (merged 2026-12-12): it is admin's record of the agent, which the
+agent's loop must never read back through a holding. Until 2026-12-12 an ordinary
+preload landed it under `all_kinds`, which WeaverAgent's real records elect. Before
+2026-12-11 an election naming no `state.write` preloaded none (a report of
+`"preloaded":0` for a record holding one write), and WeaverAgent's real two-load record
+sent both its `save_point` events. Section 8 adds the rules for the four kinds of
+`state-management-spec-15`, which a later act writes: a `state.clear` and a
+`state.append` cross whole as a `state.write` does, and a `turn.path` and a `match`
+cross by the election as envelopes only. The diagnostic election keeps its own ceiling
+and carries no `state.write`. No new writer dependency is introduced. Recorded-rule
+selection, including the effective rule comparison of section 4, is watched by
+`tests/driver.rs`, separately from the fixed-election instrument below.
 
 ```graph
 node: analysis-reconstruction-follows-recorded-election
@@ -632,26 +639,29 @@ to: analysis-preload-validates-before-opener
 
 **An ordinary preload rebuilds along the lineage the record names, as of 2026-12-11**,
 per `weaver-state-Spec` section 3 (WeaverAgent #758), so it lands what a restore to the
-same position holds. The position is the selected prefix's last event: the cut's
-`turn.closed`, or the record's last event without a cut. The holdings at a position are
-those the `load` opening its run held, then that run's own events up to the position. A
-`load` whose `lineage` names a save point held what the record holds at that save point's
-`run` and `sequence`, found the same way, and a `load` with no `lineage` held nothing, a
-seed's among them. So a run on no load's chain lands nothing: a run before a seed's
-`load`, a seed refused before its save point, and the named run's events past the
-sequence its save point covers. **The named position is bounded by sequence, not found as
-an event**: the named run contributes every event at or below that `sequence`, because a
-record need not carry an event at that number, and WeaverAgent's real two-load record
-names 224 and jumps from 9 to 225. The chain's events cross in the record's landing order.
-**The chain refuses before any opener where this record cannot follow it**, naming its
-ground: a `lineage` naming a run the record does not hold, a run on the chain with no
-`load`, a `lineage` whose run's `load` does not stand before the `load` naming it (which
-also ends every walk), a malformed `lineage`, and a bound run whose sequence is not a
-number. **A save point built from another record (`built_from`) is refused by the first of
-these when its run is not here.** That is the current bound, because the merged text
-carries no chain across records, and not a rule for all time. A diagnostic preload does
-not follow the lineage: it is the replay's input, and the replay reads the record as
-recorded.
+same position holds. **The one exception is a declared table's rows**: that section's
+rebuild reproduces the event and field rows and no declared table's rows in this act, so
+a restore holds every declared table's rows, the eight tables' and every append's among
+them, and a rebuild holds only the events that carried them (sections 8.3 and 8.5). The
+position is the selected prefix's last event: the cut's `turn.closed`, or the record's
+last event without a cut. The holdings at a position are those the `load` opening its
+run held, then that run's own events up to the position. A `load` whose `lineage` names
+a save point held what the record holds at that save point's `run` and `sequence`, found
+the same way, and a `load` with no `lineage` held nothing, a seed's among them. So a run
+on no load's chain lands nothing: a run before a seed's `load`, a seed refused before
+its save point, and the named run's events past the sequence its save point covers.
+**The named position is bounded by sequence, not found as an event**: the named run
+contributes every event at or below that `sequence`, because a record need not carry an
+event at that number, and WeaverAgent's real two-load record names 224 and jumps from 9
+to 225. The chain's events cross in the record's landing order. **The chain refuses
+before any opener where this record cannot follow it**, naming its ground: a `lineage`
+naming a run the record does not hold, a run on the chain with no `load`, a `lineage`
+whose run's `load` does not stand before the `load` naming it (which also ends every
+walk), a malformed `lineage`, and a bound run whose sequence is not a number. **A save
+point built from another record (`built_from`) is refused by the first of these when its
+run is not here.** That is the current bound, because the merged text carries no chain
+across records, and not a rule for all time. A diagnostic preload does not follow the
+lineage: it is the replay's input, and the replay reads the record as recorded.
 
 ```graph
 node: analysis-rebuild-follows-the-lineage
@@ -1816,137 +1826,193 @@ section 4.
   refuses. The record event that would carry the observations remains owed by the
   charter. The task verdict is read since 2026-09-26, from the `score` event #707
   added on issue #523.
-- **The records state-management Spec 15 adds, opened 2026-12-16.** Section 8 says what
-  this crate does with each of them once its shape is written, and names, as an OPEN for
-  WeaverAgent, each member it needs that no merged text yet spells.
+- **The records state-management Spec 15 adds, opened and closed 2026-12-16.** Section 8
+  says what this crate does with each of them. Its eight questions to WeaverAgent were
+  answered by WeaverAgent #810, merged that day, and section 8.6 gives each answer. The
+  code section 8 elects is a later act's.
 
 ## 8. The records state-management Spec 15 adds
 
-**WeaverAgent's `state-management-spec-15`, merged 2026-12-16, adds records to the
-serving trace that no record this crate has read carries.** They are a turn's path
-through its stages, the matches and actions of its pairs, a turnless `state.clear` that
-an `install-tables` run authors, an append to a declared table, and an origin on each
-`state.write` event's envelope. That Spec's code is not written. Its section 11 owes the
-record shapes to `weaver-trace-Spec` sections 3, 5 and 11 in its code act. This section
-says what the readers show, how the rebuild of section 4 treats each record, and what
-each refuses. **It authorizes no code until those shapes are written.** A later act here
-writes the code against the merged shapes, and turns each OPEN below into a verdict.
-Where this section and the merged shapes disagree, that act changes this section.
+**WeaverAgent's `state-management-spec-15`, merged 2026-12-16, adds four kinds to the
+serving trace, and WeaverAgent #810, merged the same day, writes their shapes**
+(`weaver-trace-Spec` sections 3, 5 and 11, and `weaver-admin-operator-contract` sections
+8.17 and 8.18). They are `turn.path`, one state of a turn's path; `match`, one match of
+a pair and how it ended; `state.clear`, the clearing of the eight tables before a
+tables-form install lands their rows; and `state.append`, one row an action appended to
+a declared table. WeaverAgent #810 also puts `origin` and `derived_from` in a
+`state.write`'s payload. This section says what the readers show, how the rebuild of
+section 4 treats each record, and what each refuses. Its questions to WeaverAgent and
+their answers are in 8.6. The harness code that authors these records is not written, so
+no record holds them yet. A later act here writes the code this section elects.
 
 **Until then a record carrying them reads under section 2's rule.** A reader skips a
 kind it does not know and ignores a member it does not know. A diagnostic-trace never
-carries them, since the diagnostic converter refuses a kind outside its vocabulary
-(`weaver-trace-Spec-amendment` TRACE-ENVELOPE), so `read`, `compare` and a diagnostic
-preload are unchanged. Three defects of today's ordinary preload against these records
-are named below, at 8.3, 8.4 and 8.5. No record holds them yet, so none is met today.
+carries them, since none is in the diagnostic vocabulary (`weaver-trace-Spec` section 3)
+and the diagnostic converter refuses a kind outside it (`weaver-trace-Spec-amendment`
+TRACE-ENVELOPE), so `read`, `compare` and a diagnostic preload are unchanged. Three
+defects of today's ordinary preload against these records are named below, at 8.2, 8.3
+and 8.5. No record holds them yet, so none is met today.
 
 ### 8.1 A turn's path
 
-**The record.** The trace records every entry into Rephrase, Held, Released, Refused,
-Withheld, Untranslated, NoMatch, Failed, Stopped and Ended, naming the pair, the side,
-the row and the cause (`state-management-spec-15` section 1, VB-TURN and VB-MATCH). A
-`Held` record names the run, the turn, the risky words, the English and its STE, and
-the time `hold_ms` ends (`weaver-admin-operator-contract` section 8.17). A `Released`
-or `Refused` record names its cause: the answer's line and the uid sudo reports,
-`hold_ms`, the unload, the operator's stop, or the fault. A late answer that an unload
-drops is recorded as dropped (Spec 15 section 1).
+**The record.** `turn.path` is one kind for every state, its payload tagged by `state`:
+- `rephrase`, with `english` and `in_a_row`;
+- `untranslated`, with no member;
+- `held`, with `risky` (each row as `word` and `risky_verb`), `english`, `ste`,
+  `hold_ms`, `deadline_ns` and `deadline_wall_ms`;
+- `released`, with `line` and `uid`;
+- `refused`, with `cause` (`person`, `hold_ms`, `unload`, `stop` or `fault`), and
+  `line` and `uid` for `person` alone;
+- `withheld`, with `by`, the row that stopped the answer: a behaviour row as `side`,
+  `verb` and `noun_kind`, or a supervisory rule as `id`;
+- `answer_dropped`, with `of_turn` and `of_sequence`, the late answer's turn and match.
 
-**What `transcript` shows.** One line per such record, in landing order beside the
-run's messages and generations, each with its envelope's `sequence`. A line carries the
-state word, and the pair, the side, the row and the cause where the record names them,
-all spliced as the record spelled them. A `Held` line carries the risky words, the
-English, the STE and the time `hold_ms` ends. That time is on the harness's wall clock
-and is approximate (section 8.17 there), so it is reported as written and never judged
-against another reading. A hold's end shows as its `Released` or `Refused` line. **A
-`Held` with no end is shown as it stands.** A worker that dies, or one an escalation
-ends, writes no record of the hold's end. The run ends with that worker, so the run's
-last event is the hold's only end.
+Every state is turned but `answer_dropped`, which is turnless, since no turn stands when
+an unload drops the answer. It stands before the run's `save_point` and `unload`.
+
+**What `transcript` shows.** One line per record, in landing order beside the run's
+messages and generations, each with its envelope's `sequence`. A line carries the state
+word and its members, all spliced as the record spelled them. A `held` line carries the
+risky words, the English, the STE and `deadline_wall_ms`, the time a caller shows
+(section 8.17 there). That time is on the harness's wall clock and is approximate, so it
+is reported as written and never judged against another reading. `deadline_ns` is the
+deadline the harness keeps, on its monotonic clock, and the reading shows it beside the
+wall time. A hold's end shows as its `released` or `refused` line. An `answer_dropped`
+line stands at its run's level and names the turn and match it answered. **A `held` with
+no end is shown as it stands.** The worker died: it wrote no end, and the run ends with
+it. The next run's `load`, whose `reset` names the died run as `prior_run`, is shown
+there too, since a reader of the trace alone has no other account of the end.
 
 **What it refuses**, naming the run and the sequence, since the hold's state table says
 the record cannot hold it:
-- a `Released` or `Refused` naming a run and turn with no `Held` before it for that run
+- a `released` or `refused` naming a run and turn with no `held` before it for that run
   and turn;
-- a second `Released` or `Refused` for one hold. A late answer recorded as dropped is
-  no end of a hold, and is not counted;
-- an event of a later turn of the run after a `Held` with no end. The gate's next line
-  waits while a turn is held, and a run whose worker ended opens no later turn.
+- a second `released` or `refused` for one hold. An `answer_dropped` is no end of a
+  hold, and is not counted;
+- any record of the run between a `held` and its end but a `fault`. Nothing runs while a
+  turn is held, and `weaver-trace-Spec` section 3 names the two records that may stand
+  there: a `fault` the hold's `refused` then names by `causal_parent`, and the
+  recorder's own pressure `fault`. The operator's stop is no record of its own: the
+  `refused` that names `stop` is its record, and admin's `admin.act` for it comes at the
+  next load. So a record of a later turn of the run after a `held` with no end is
+  refused by this rule too.
 
-**Nothing runs while a turn is held, but which records may stand inside a hold is not
-yet written.** The hold's end may come after records of its own cause, such as the
-operator's stop. So the code act refuses an event inside a hold only once OPEN-S15-1
-names the kinds that may stand there, and refuses none before.
-
-**How the rebuild treats it.** These records cross by the recorded election, as every
-kind with no floor does (section 3), unless the trace Spec gives them a floor or a rule
-that they never cross. A `Held` record carries the person's English. Whether that may
-reach state through an election is WeaverAgent's to rule (OPEN-S15-2).
+**How the rebuild treats it.** `turn.path` crosses the state tee by the election, as an
+envelope only (`weaver-trace-Spec` sections 3 and 11), and the preload does the same.
+Under `all_kinds` true its envelope crosses, and under `all_kinds` false only where
+`keys` names the kind, `answer_dropped` included. **No election carries a member of its
+payload**, paths named for the kind included: a `held` record carries the person's
+English, and state takes the world's text only through an action's save or append.
+Today's preload carries the envelope as the tee does, but carries the paths a `keys`
+entry names. That is the first defect, and 8.2 names its fix for both kinds.
 
 ### 8.2 A turn's pairs and the actions they fired
 
-**The record.** Each lookup finds the pairs of one text in text order, and every pair
-is recorded for the supervisory conditions. Each pair is one match. A match is Selected
-or NoMatch, and a Selected match runs its action and ends Ended, Failed or Stopped (Spec
-15, VB-MATCH and VB-QUEUE). A Failed action goes on the trace and the queue goes on. A
-Stopped match names the bound it would have passed: `hop_budget`, `turn_actions`,
-`turn_bytes`, `turn_internal_ms`, or a second run of one action with the same arguments
-(VB-BUDGET). At stage 8 each supervisory rule whose conditions are all met runs once, in
-the order of its `id` (VB-SUPERVISORY).
+**The record.** `match` records one match once, at its end. Its `state` is `no_match`,
+`failed`, `stopped` or `acted`. Its members:
+- the pass: `side` (`gate_input`, `model_output`, `state_output` or `supervisory`), and
+  for a `state_output` pass `answer_of`, the `acted` match whose answer the pass read;
+- the pass's text, on the pass's first record alone: `text`, at most 61440 bytes and cut
+  at a character boundary past that, with `text_bytes` the whole length where it was
+  cut. Where an external tool or a named query translates returns, `text` is the answer
+  as returned, and `translation` is the STE the lookup read (`{"ste": ...}`) or
+  `"untranslated"`, with `translate_ns`, the adapter decode's time;
+- the pair's place: `at`, from 0 in its text's queue, and `pair` (`verb`, `noun` and
+  `noun_kind`), absent where the text held no pair;
+- the chain: `hop`, and `parent`, absent at hop 0;
+- the row: `row` as in `withheld`, `action_kind` and `action`, all absent for
+  `no_match`;
+- a Stopped match's `bound`: `name` (`hop_budget`, `turn_actions`, `turn_bytes`,
+  `turn_internal_ms` or `repeat`), `value`, and for `repeat` `earlier`, the match that
+  ran the action first;
+- a Failed match's `cause`: `timeout`, `digest`, `statement_bound`, `save_refused`,
+  `append_refused`, `value_bound` or `unresolved`;
+- the time: `started_ns`, and `script_ns` where a script ran.
+
+Every pass writes at least one record, a `no_match` with no `pair` where its text held
+none. An `acted` save or append names its `state.write` or `state.append` by
+`causal_parent`, and so do the `save_refused` and `append_refused` matches. So the
+record ties every landing and every refused landing to its match.
 
 **What `transcript` shows**, under each turn, in landing order:
-- each pass: the side and the text it read (the gate input's STE, the intent's STE, or
-  the action's answer, by that action's sequence), and its pairs in text order;
-- each match: its pair, its side, its row and the row's `action_kind`, its chain's
-  parent and hop, and how it ended, with the cause a Failed or Stopped match names;
-- each supervisory rule that ran, by its `id`.
+- each pass: its side, and for an answer the match whose answer it read; the text it
+  read, with its whole length where the record cut it; and, for a translated answer,
+  the STE the lookup read or that it went untranslated;
+- each match: its pair and its place, its row and the row's `action_kind` and `action`,
+  its chain's parent and hop, and how it ended, with the bound a Stopped match names,
+  its value and the earlier match of a `repeat`, or the cause a Failed match names;
+- under an `acted` or refused save or append, the `state.write` or `state.append` its
+  `causal_parent` names (8.4 and 8.5);
+- each supervisory rule that fired, by its `id`, and the one `no_match` of a pass where
+  none fired.
 
 **It reports the queue and judges nothing of it.** A pair after a Failed one shows where
 it ran. The reading does not check the FIFO order, the budget or the cycle check. Those
 are the harness's, under Spec 15 section 10, and a reading that judged them would be a
 second implementation of them.
 
-**Time.** Spec 15's VB-TIME sets a 50 ms target for one internal match's non-model time,
-and the code act reports a measured figure. **Where a match's record carries a
-monotonic pair, its time is that pair**, read as section 5 reads an admin act's, and
-reported per match. Where it does not, the reading reports no time and derives none from
-the wall clock (OPEN-S15-3).
+**Time.** VB-TIME's figure for one match is read from the record alone: the envelope's
+`monotonic_ns`, less `started_ns`, less `script_ns` and `translate_ns` where they stand
+(`weaver-trace-Spec` section 3). For a translated pass's first record `started_ns` is
+taken when the pass began, before the adapter's decode, so subtracting `translate_ns`
+leaves the non-model time. The reading reports that figure per match, and judges it
+against nothing, since VB-TIME is a measured figure, reported. It derives no time from
+the wall clock.
+
+**How the rebuild treats it.** `match` crosses as `turn.path` does, by the election and
+as an envelope only. **The preload carries no pair for either kind under any election.**
+Today it carries the paths a `keys` entry names for them. The code act carries the
+envelope by the election and no pair, as the tee does, and leaves every other kind's
+election as section 3 says. Under `all_kinds` with no entry for the kind, today's
+preload already crosses a `match` with `"pairs":{}`, and a narrow election not naming it
+drops it, measured on a copy of `tests/fixtures/two-loads.ndjson`. `turn.path` takes the
+same path through the code.
 
 ### 8.3 `state.clear`, and the rebuild through an `install-tables` run
 
 **The record.** An `install-tables` run is a `Seeding` run in the tables form
 (`weaver-admin-operator-contract` section 8.18). It restores the save point the next
-load would seat. After the restore and before its first `state.write`, it authors one
-turnless `state.clear` record naming the eight tables. Then it authors one turnless
-`state.write` for each table's rows. Only a tables-form `Seeding` run authors a
-`state.clear`. The tee's floor carries the clear to the member whole, whatever the
-election, as it carries a turnless `state.write`. The member deletes every row of the
-eight tables in one transaction with the record's own event row, then lands the writes.
+load would seat, and its `load` names that save point as its `lineage`, spelled as a
+serving load's. It has no `message.system`. Directly after its `admin.act` records it
+authors one turnless `state.clear`, whose payload is `tables`, the eight in this order:
+`vocabulary`, `gate_input`, `state_output`, `model_output`, `supervisory`,
+`risky_words`, `tools`, `settings`. Then it authors one turnless `state.write` per table
+entry, in the entries' order, and it opens no turn. Only a tables-form `Seeding` run
+authors a `state.clear`. The record tells that run from a prompt-form or state-form
+`Seeding` run by its `load`'s `lineage` and by the clear, since the other two name
+neither (`weaver-trace-Spec` section 3).
 
 **The rebuild carries the clear whole, under every recorded election, in its landing
-place.** It is the `state.write` floor of section 3 extended to a second kind, for the
-reason that floor gives: the clear is part of the holding a rebuild exists to land. A
-rebuild that dropped it would land the new rows over the restored ones, and the member
-rolls back a landing whose key the table already holds (`weaver-state-Spec` section 4).
-**Today's preload would drop it or empty it.** An election that does not name
-`state.clear` drops it. Under `all_kinds`, which WeaverAgent's real records elect, it
-crosses with its envelope alone and no member naming the tables. A diagnostic preload
-carries no clear, as it carries no `state.write`.
+place**, with one pair, `tables`. It crosses the tee whole whatever the election
+(`weaver-trace-Spec` section 11), because it is a change of state and the store's event
+rows must hold it whatever the operator elected, as they hold a write. It is section 3's
+`state.write` floor extended to a second kind. **Today's preload drops it or empties
+it.** An election that does not name `state.clear` drops it. Under `all_kinds`, which
+WeaverAgent's real records elect, it crosses with `"pairs":{}`, measured on a copy of
+the two-load record. That is the second defect. A diagnostic preload carries no clear,
+as it carries no `state.write`.
 
-**The run's own writes stay its own.** The rebuild keeps each event's run and sequence as
-recorded (section 4), so the member can tell the run's writes from the restored writes
-of the earlier laying, which often carry the same keys and values. The harness's
-read-back tells them apart the same way (section 8.18 there).
+**The rebuild follows the restore the tables-form run made, with no new code.** The
+run's `load` names its `lineage`, and section 4's chain follows a `load`'s `lineage` as
+it follows a serving load's. So a rebuild through the run holds the restored save
+point's holdings, then the run's `state.clear` and its writes, and keeps every other
+event and entry and the prompt, as the install does (`weaver-state-Spec` section 3).
 
-**The rebuild follows the restore the tables-form run made.** Section 4 rebuilds a run
-from the holdings its `load` names. A `load` that names no `lineage` held nothing. That
-is true of a state-form `Seeding` run, which restores no save point, and the merged
-trace Spec says no `Seeding` run's `load` names a `lineage`. **A tables-form run restores
-one.** If its `load` names no `lineage`, section 4 rebuilds that run from nothing. Then a
-rebuild through an `install-tables` would hold the eight tables and nothing else: no
-other row, no entry, no event, and no prompt. Those are exactly what the install keeps.
-This crate needs the tables-form `load` to name the save point it restored, as a
-serving `load` names its `lineage` (OPEN-S15-4). Until that is written, an ordinary
-preload refuses a chain through a run holding a `state.clear`, naming the run and the
-clear's sequence, rather than land a state that no restore holds.
+**The clear empties no table in a rebuild.** A rebuild reproduces the event and field
+rows, and no declared table's rows in this act (`weaver-state-Spec` section 3), and the
+eight tables are declared tables. So in a rebuild the clear lands its event row, the
+run's writes land theirs, and no table stands for the clear to empty. This is the one
+exception to section 4's claim that a rebuild lands what a restore to the same position
+holds: a restore holds the eight tables' rows, and a rebuild does not. The exception is
+the same wherever a declared table's rows would land, and 8.5 meets it again.
+
+**The run's own writes stay its own.** The rebuild keeps each event's run and sequence
+as recorded (section 4), so the member can tell the run's writes from the restored
+writes of the earlier laying, which often carry the same keys and values. In event and
+field rows a second write of a key lands beside the first, as a loop's does. A restore
+after the install holds both too, since the install keeps every event, so the rebuild
+and the restore agree there. The harness's read-back tells them apart the same way
+(section 8.18 there).
 
 **A cut never falls inside the run.** A `Seeding` run opens no turn, and section 4's
 cut is a turn's close, so no position lies between the clear and the run's last write.
@@ -1954,121 +2020,145 @@ This agrees with the harness, which takes no save point there. **A tables-form r
 load the member refused publishes no save point.** No `load` then names it, and it
 lands nothing, as section 4's refused seed lands nothing.
 
-**What it refuses**, before any opener, naming the run and the sequence:
-- a `state.clear` that stands in a turn;
+**What it refuses**, before any opener, naming the run and the sequence, since the
+record of a tables-form install cannot hold any of these (`weaver-trace-Spec` sections 3
+and 5):
+- a `state.clear` in a turn;
 - a second `state.clear` in one run;
-- a `state.clear` after a `state.write` of its own run;
-- a `state.clear` in a run the record does not mark as a tables-form `Seeding` run,
-  since only that run authors one, and a clear carried whole from any other run would
-  empty the eight tables in the rebuild. How the record marks the run is OPEN-S15-5;
-- a `state.clear` whose payload is not the shape the trace Spec writes (OPEN-S15-5).
+- a `state.clear` that does not stand directly after its run's `load` and `admin.act`
+  records, so one after a `message.system` or a `state.write` of its run is refused. A
+  `fault` between them is not counted, since the recorder's pressure `fault` stands
+  where the pressure met the run (8.1);
+- a `state.clear` whose run's `load` names no `lineage`. A tables-form install always
+  restores one, since `install-tables` refuses `NoSavePoint` where none stands (section
+  8.18 there, step 4);
+- a `state.clear` in a run that opens a turn;
+- a `state.clear` whose `tables` is not exactly the eight above in that order, or whose
+  payload is not an object holding `tables` as a list of strings.
 
-### 8.4 The origin on a `state.write` envelope
+A clear carried whole from a run that is not a tables-form install would empty the eight
+tables wherever the member stands them, so each of these is refused, not carried.
 
-**The record.** The harness sets the origin on everything an action saves, and the
-origin rides the `state.write` event's envelope (Spec 15, VB-ORIGIN and VB-SAVE). It is
-`weaver-trace-Spec-amendment` TRACE-ENVELOPE's `origin` member, spelled `operator`,
-`external`, `model`, `loop`, `tool` or `runtime`, after `kind`, beside `channel`. It
-lands at the foundation cutover, or earlier with Spec 15's code act (Spec 15 section 9).
+### 8.4 The origin of what a state record holds
 
-**The rebuild carries the origin as the tee carries it, and in no other way.** Today's
-parse ignores an envelope member it does not know, so an origin parses past it. But
-today's distillate names only the session, run, turn, kind and sequence, so a preload
-would drop the origin. A store rebuilt that way would hold the world's text with no
-origin, and a recall of it would come back unmarked. That is what VB-ORIGIN forbids:
-"Text typed into the agent and stored comes back on a recall still marked as the
-world's." So the distillate carries `origin`, and `channel` where the tee carries it,
-spelled and placed as the tee's copy spells and places them (OPEN-S15-6). **The origin
-is never inferred**, not from the content, the kind or the run's binding. That is the
-perturbation TRACE-ENVELOPE names for itself. **A `state.write` the record wrote without
-an origin crosses without one.** It is never given a default.
+**The record.** A `state.write` names the origin of what it holds as `origin` in its
+payload, spelled `operator`, `external`, `model`, `loop`, `tool` or `runtime`, and a
+derived item or a copy names its sources as `derived_from`, a list of `run` and
+`sequence` (`weaver-trace-Spec` section 3, on Spec 15 VB-ORIGIN). Every `state.write`
+the harness authors from Spec 15's code act on carries `origin`, and an install's
+turnless write carries `operator`. `derived_from` is absent on an original. Both are
+absent on every record written before that act, and the absence means only that the
+origin was not recorded. `state.append` carries both by the same rule. At the
+foundation cutover the envelope carries `origin` too, and the payload's stays beside it.
 
-**What `transcript` shows.** Each save or append a match made, under its match, with its
-key or table and its origin as the envelope spells it.
+**The rebuild carries both as the tee carries them, and today's preload already does.**
+They cross the tee as the write's other members do, one pair each (`weaver-trace-Spec`
+section 11), and section 3's floor carries every top-level member of a `state.write`'s
+payload. Measured on a copy of the two-load record, a write with `"origin":"loop"`
+crosses as `"pairs":{"key":"k","origin":"loop","value":"v"}` under `all_kinds` and
+under an election naming no kind. The member keeps both with the write's event row, so a
+save point holds them (`weaver-state-Spec` section 4). **The origin is never inferred**,
+not from the content, the kind or the run's binding. That is the perturbation
+TRACE-ENVELOPE names for itself. **A write the record wrote without an origin crosses
+without one.** It is never given a default. A reader that needs an origin for such a
+write takes the least trusted, `external` (`weaver-trace-Spec` section 3), but the
+rebuild needs none, and it lands the write as recorded. Whether the preload's envelope
+carries the envelope's `origin` after the cutover is that act's, since the payload's
+crosses either way.
 
-**It refuses nothing on the origin.** Before the cutover a loop's `write` may carry no
-origin beside an action's save that carries one, so a run mixing the two is not a
-defect this crate can name (OPEN-S15-6). A record written before the member existed
-carries it on none, and reads as before.
+**What `transcript` shows.** Each save or append under the match that made it, with its
+key or table, its `origin` and its `derived_from` as written, and no origin where the
+record wrote none.
+
+**It refuses nothing on the origin.** A loop's write and an action's save may stand in
+one run, and a record written before the member existed carries it on none and reads
+as before.
 
 ### 8.5 An append to a declared table
 
-**The record.** An action row's `append` lands a row in one of the agent's declared
-tables through a named append (Spec 15, VB-APPEND). The trace records the append first,
-naming the table, the named append, the values and the origin, and the member then runs
-it. A refused append answers `LandingRefused`, and its record stands.
+**The record.** An action row's append lands a row in one of the agent's declared tables
+through a named append (Spec 15, VB-APPEND). The harness authors `state.append` before
+it asks the member to run the append, so the record holds every append asked, a refused
+one included. It is turned, and its payload is `table`, `append`, `values` (one object
+of column to value, at most 61440 bytes spelled), `origin` and `derived_from`. An
+`acted` match names a landed append by `causal_parent`, and an `append_refused` match
+names a refused one the same way. An append with neither was asked by a worker that died
+before its match ended.
 
-**The rebuild cannot land it yet.** "No act rebuilds a declared table from the record
-yet" (`weaver-state-Spec` section 3, as Spec 15 VB-APPEND cites it). A save point holds
-the appended rows. So a rebuild along a chain holding an append would hold less than a
-restore to the same position holds. That defeats section 4's claim. **Until WeaverAgent
-writes how an append reaches the store from the record, an ordinary preload refuses a
-chain holding an append**, before any opener, naming its run and sequence (OPEN-S15-7).
-A refused append would then cross as a refused landing and land nothing. So the reader
-also needs the record to tie an append to its refusal (OPEN-S15-8).
+**The rebuild carries it whole, under every recorded election, in its landing place**,
+one pair per top-level payload member, as the tee does (`weaver-trace-Spec` section 11),
+so the store's event rows hold it. **Today's preload drops it or empties it**, as it
+does a clear. That is the third defect. **The rebuild lands its event row, and stands no
+declared table's row from it.** A rebuild reproduces no declared table's rows in this
+act (`weaver-state-Spec` section 3), so a restore to a position after an append holds
+the appended row and a rebuild to that position does not. That is 8.3's exception again,
+met by every append. When WeaverAgent writes the rebuild of a declared table from these
+records, in `weaver-state-Spec` section 3, it reads each `state.append` the record
+holds, and the preload has already carried it.
 
 **What `transcript` shows.** The append under its match: the table, the named append,
-the origin, the values as the record spelled them, and its refusal where the record ties
-one to it.
+the origin and `derived_from`, the values as the record spelled them, and whether it
+landed or was refused, by the match that names it. An append no match names is shown
+as it stands.
 
-### 8.6 What this section asks of WeaverAgent
+**It refuses nothing on an append**, since the record ties each append to its end, and
+an append with no end is the record of a worker that died.
 
-Each is one interface question, carried to WeaverAgent by the planning seat. The
-document that would move is `weaver-trace-Spec` section 3, 5 or 11, unless named
-otherwise.
+### 8.6 What WeaverAgent answered
 
-- **OPEN-S15-1. The kinds of the turn's path.** Spec 15 section 1 says the trace Spec
-  "gains the kind". Is it one kind whose payload names the state word, or one kind per
-  state? What is each kind's spelling? Is each turned or turnless? A late answer
-  dropped at an unload has no turn left: which kind records the drop? Which records may
-  stand in a held turn between its `Held` and its end, such as a record of the
-  operator's stop?
-- **OPEN-S15-2. Whether the turn's path crosses into state.** Do these kinds take the
-  election as every kind does, or does section 11 give them a floor or a never-cross
-  rule? A `Held` record carries the person's English, and a `Refused` record carries a
-  uid.
-- **OPEN-S15-3. The members of a match's record.** Which member names the pass (the side,
-  and for an answer the sequence of the action that answered)? Which names the pair's
-  place in its text, the chain's parent match and hop, the row, the `action_kind`, and
-  the bound a Stopped match names with its value? Does a match carry a monotonic pair,
-  as an admin act does, so VB-TIME can be read from the record?
-- **OPEN-S15-4. The tables-form `load`'s lineage.** Does the `load` of an
-  `install-tables` run name the save point it restored as its `lineage`, spelled as a
-  serving `load`'s? `weaver-trace-Spec` section 3 now says a `Seeding` run's `load`
-  carries none. If the tables form names it elsewhere, where, and how does
-  `weaver-state-Spec` section 3's rebuild follow it?
-- **OPEN-S15-5. The `state.clear` payload.** What does the record name: the eight tables
-  as a list of names, in a fixed order? Does the member delete the tables the record
-  names, or the eight whatever it names? How is a tables-form run told from a
-  state-form one on the record: by the clear alone, or by a member of its `load`?
-- **OPEN-S15-6. The origin on the tee's copy.** Before the cutover, does the tee's
-  distillate of a `state.write` carry the envelope's `origin`, as which member, and in
-  what place among the envelope members? Does every `state.write` carry it, or only an
-  action's save? Does the member keep it with the event row, so a restore holds it?
-  Does an Install state's turnless `state.write` carry `operator`? At the cutover
-  TRACE-COPY copies the envelope whole: does that copy carry `channel` as well, so the
-  preload carries both?
-- **OPEN-S15-7. An append on the record, and in the store.** What kind records an
-  append, and what are its members? Does the tee carry it? When the rebuild of a
-  declared table from the record is written, which document holds it:
-  `weaver-state-Spec` section 3, or `weaver-harness-state-contract` section 2?
-- **OPEN-S15-8. An append's refusal.** How does the record tie a refused append to its
-  `LandingRefused`: by the Failed match's `causal_parent`, by a member naming the
-  append's sequence, or otherwise?
+Each question was carried to WeaverAgent by the planning seat on 2026-12-16 and answered
+by WeaverAgent #810, merged the same day. The verdict on each is conforms: the merged
+text answers it, and this section was revised to the answer.
+- **OPEN-S15-1. The kinds of the turn's path.** One kind, `turn.path`, tagged by
+  `state`, turned but for `answer_dropped`, which records a late answer an unload
+  dropped. Between a `held` and its end only a `fault` may stand (8.1).
+- **OPEN-S15-2. Whether the turn's path crosses into state.** By the election, as an
+  envelope only, `match` too. No election carries a payload member (8.1, 8.2).
+- **OPEN-S15-3. The members of a match's record.** Written in full, with the pass's
+  text once per pass, and a monotonic `started_ns` from which VB-TIME's figure is read
+  (8.2).
+- **OPEN-S15-4. The tables-form `load`'s lineage.** It names the save point it restored
+  as `lineage`, spelled as a serving load's, and `weaver-state-Spec` section 3's rebuild
+  follows it. The interim refusal of a chain through a clear is lifted (8.3).
+- **OPEN-S15-5. The `state.clear` payload.** `tables`, the eight in a fixed order, and
+  the member refuses any other. The tables form is told by its `load`'s `lineage` and
+  by the clear (8.3).
+- **OPEN-S15-6. The origin on the tee's copy.** It rides the payload until the cutover,
+  as `origin` with `derived_from`, crosses as the write's other members do, and is kept
+  with the event row (8.4).
+- **OPEN-S15-7. An append on the record, and in the store.** `state.append`, crossing
+  whole. The rebuild of a declared table from the record is written in
+  `weaver-state-Spec` section 3 when it lands. The interim refusal of a chain holding an
+  append is lifted (8.5).
+- **OPEN-S15-8. An append's refusal.** The `append_refused` match names the append by
+  `causal_parent`, as an `acted` match names a landed one (8.2, 8.5).
+
+Two findings of this seat's review of WeaverAgent #810 were also met before it merged: a
+replay sets aside `match`'s `translate_ns` with the other clock values
+(`weaver-harness-loop-contract` section 6, step 1), and VB-TIME's figure subtracts
+`translate_ns`, with `started_ns` taken before the adapter's decode.
 
 ### 8.7 What the code act here must catch
 
 Each claim above is held by a perturbation in the code act that writes it. Each test
 fails on the main of that day and passes on the act's branch:
-- `transcript` writes a line for each turn-path record. Removing the line fails it. An
-  end with no `Held`, a second end, or a later turn after an unended `Held` is read
-  rather than refused, and that fails.
-- A `state.clear` crosses whole under an election naming no kind and under `all_kinds`.
-  Removing the floor fails it. A clear in a turn, a second clear, or a clear after a
-  write is carried rather than refused, and that fails. A chain through a tables-form
-  run lands its restored holdings, or is refused while OPEN-S15-4 stands. A clear in a
-  run not marked as a tables-form `Seeding` run is carried rather than refused, and that
-  fails.
-- A `state.write`'s origin crosses as the tee spells it. Dropping it, defaulting it, or
-  inferring it from the content fails.
-- A chain holding an append refuses while OPEN-S15-7 stands. Landing it silently fails.
+- `transcript` writes a line for each `turn.path` record, and the pass, match and
+  landing lines of 8.2. Removing a line fails it.
+- An end with no `held`, a second end, or any record but a `fault` between a `held` and
+  its end is read rather than refused, and that fails. An `answer_dropped` counted as an
+  end fails.
+- VB-TIME's figure is read from the record. Leaving out `translate_ns` or `script_ns`
+  where it stands, or reading the wall clock, fails.
+- A `turn.path` and a `match` cross by the election as envelopes only. Carrying a path a
+  `keys` entry names for either fails.
+- A `state.clear` and a `state.append` cross whole under an election naming no kind and
+  under `all_kinds`. Removing either floor fails.
+- A chain through a tables-form run lands its restored save point's holdings, then the
+  clear and the run's writes. Dropping the restored holdings fails.
+- A clear in a turn, a second clear, a clear not directly after its run's `load` and
+  `admin.act` records, a clear whose run's `load` names no `lineage`, a clear in a run
+  that opens a turn, or a clear whose `tables` is not the eight in order is carried
+  rather than refused, and that fails. A clear after a `fault` that follows its run's
+  `admin.act` records is refused, and that fails.
+- A `state.write`'s `origin` and `derived_from` cross as the record spells them.
+  Dropping them, defaulting the origin, or inferring it from the content fails.
