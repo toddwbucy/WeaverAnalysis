@@ -730,3 +730,117 @@ fn the_loop_v6_records_read_as_written() {
         "run r sequence 4: a loop.ask record stands between the held at sequence 2 and its end",
     );
 }
+
+/// **A channel's conversation shows where the record sets it and on each turn
+/// it starts**, per `weaver-analysis-Spec` section 8.8 as of WeaverAgent #819:
+/// a `conversation.set` is a line of its own at its run's level, carrying
+/// `channel`, `conversation` and `uid`, a `null` (a cleared conversation)
+/// included, and a turn's start carries `conversation` beside `source` and
+/// `loop`, a `null` included. **A `conversation.set` inside a hold is
+/// refused**: `weaver-trace-Spec` section 3 names only two `fault` records
+/// that may stand between a `held` and its end. That refusal is a guard that
+/// passes on main, whose hold refuses every kind but a `fault`.
+///
+/// Perturbations: drop `conversation.set` from the kinds that take a line, or
+/// any of its three members; drop `conversation` from the start's members.
+/// Watched under each.
+#[test]
+fn a_conversation_shows_where_it_was_set() {
+    let text = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full(
+            "r",
+            1,
+            "conversation.set",
+            None,
+            None,
+            "1",
+            r#"{"channel":2,"conversation":"support-week-51","uid":1000}"#,
+        ),
+        full(
+            "r",
+            2,
+            "turn.started",
+            Some("t-1"),
+            None,
+            "2",
+            r#"{"request":"hi","source":{"dialer":1001,"groups":[1001],"route":2},"loop":"support","conversation":"support-week-51"}"#,
+        ),
+        full("r", 3, "turn.closed", Some("t-1"), None, "3", r#"{"close":"completed"}"#),
+        full(
+            "r",
+            4,
+            "conversation.set",
+            None,
+            None,
+            "4",
+            r#"{"channel":2,"conversation":null,"uid":1000}"#,
+        ),
+        full(
+            "r",
+            5,
+            "turn.started",
+            Some("t-2"),
+            None,
+            "5",
+            r#"{"request":"again","source":{"dialer":1001,"groups":[1001],"route":2},"loop":"support","conversation":null}"#,
+        ),
+        full("r", 6, "turn.closed", Some("t-2"), None, "6", r#"{"close":"completed"}"#),
+    ]
+    .concat();
+    let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &text));
+    let kinds: Vec<&str> = list.iter().map(|l| l["kind"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "conversation.set",
+            "turn.started",
+            "turn.closed",
+            "conversation.set",
+            "turn.started",
+            "turn.closed"
+        ]
+    );
+    assert_eq!(
+        list[0]["record"],
+        serde_json::json!({"channel":2,"conversation":"support-week-51","uid":1000})
+    );
+    assert!(list[0].get("turn").is_none(), "a run-level line");
+    assert_eq!(list[1]["record"]["conversation"], "support-week-51");
+    assert_eq!(
+        list[3]["record"],
+        serde_json::json!({"channel":2,"conversation":null,"uid":1000})
+    );
+    assert_eq!(
+        list[4]["record"],
+        serde_json::json!({"source":{"dialer":1001,"groups":[1001],"route":2},"loop":"support","conversation":null})
+    );
+
+    let held = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full("r", 1, "turn.started", Some("t-1"), None, "1", r#"{"request":"hi"}"#),
+        full(
+            "r",
+            2,
+            "turn.path",
+            Some("t-1"),
+            None,
+            "2",
+            r#"{"state":"held","by":"hold","risky":[],"hold_ms":60000,"deadline_ns":"60000000002","deadline_wall_ms":1}"#,
+        ),
+        full(
+            "r",
+            3,
+            "conversation.set",
+            None,
+            None,
+            "3",
+            r#"{"channel":2,"conversation":"x","uid":1000}"#,
+        ),
+    ]
+    .concat();
+    refused_with(
+        &held,
+        "run r sequence 3: a conversation.set record stands between the held at sequence 2 and its end",
+    );
+}

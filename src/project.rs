@@ -240,13 +240,17 @@ pub fn project_with<'a>(
         // **A `state.clear` and a `state.append` cross whole too**, by the
         // same section as of WeaverAgent #810 (2026-12-16) and Spec section
         // 8.3 and 8.5: each is a change of state, and the store's event rows
-        // hold it whatever the operator elected, as they hold a write.
+        // hold it whatever the operator elected, as they hold a write. **So
+        // does a `conversation.set`**, by the same section as of WeaverAgent
+        // #819 (2026-12-16) and Spec section 8.8: a channel's current
+        // conversation is on the record, and a rebuild needs no restore to
+        // find it.
         if (event.envelope.kind == "message.system" && event.envelope.turn.is_none())
             || event.envelope.kind == "message.restored"
             || (mode == Mode::Recorded
                 && matches!(
                     event.envelope.kind.as_str(),
-                    "state.write" | "state.clear" | "state.append"
+                    "state.write" | "state.clear" | "state.append" | "conversation.set"
                 ))
         {
             if let Some(payload) = &event.payload {
@@ -259,8 +263,31 @@ pub fn project_with<'a>(
             }
         } else {
             let entry = election.keys.iter().find(|e| e.kind == event.envelope.kind);
-            if !election.all_kinds && entry.is_none() {
+            // **A `turn.started` carrying `conversation` crosses with its
+            // turn's keys under every election**, per `weaver-trace-Spec`
+            // section 11 as of WeaverAgent #819 and Spec section 8.8: the tee
+            // adds `source`, `loop` and `conversation` as pairs before the
+            // election, wherever they stand, and the member lands the store's
+            // `turn` row from them. `conversation`, a `null` included, is the
+            // record's own marker (`weaver-state-Spec` section 3): a
+            // `turn.started` without it was written by a tee without this
+            // floor and crosses by the election alone, as that tee carried it.
+            let keyed = mode == Mode::Recorded
+                && event.envelope.kind == "turn.started"
+                && event
+                    .payload
+                    .as_deref()
+                    .and_then(|p| value_at(p, "conversation"))
+                    .is_some();
+            if !election.all_kinds && entry.is_none() && !keyed {
                 continue;
+            }
+            if keyed && let Some(payload) = &event.payload {
+                for member in ["source", "loop", "conversation"] {
+                    if let Some(value) = value_at(payload, member) {
+                        selected.insert(member.to_string(), value);
+                    }
+                }
             }
             // **A `turn.path` and a `match` cross by the election as their
             // envelopes only**, per `weaver-trace-Spec` sections 3 and 11 as of
