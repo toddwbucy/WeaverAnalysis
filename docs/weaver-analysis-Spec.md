@@ -1709,9 +1709,7 @@ trace dependency, rather than through a new link from this crate.
 - A turn's keys and a channel's conversation, section 8.8
   (`a_conversation_and_a_turns_keys_cross_under_every_election` in `tests/driver.rs`;
   `a_conversation_shows_where_it_was_set` in `tests/transcript.rs`): each holds a
-  bullet of 8.8, watched to fail under the perturbations its comment names. The
-  transcript's refusal of a `conversation.set` inside a hold is a guard that passes on
-  main.
+  bullet of 8.8, watched to fail under the perturbations its comment names.
 - Preflight: absent or conflicting evidence, mixed source sessions, invalid cuts,
   and source-named cuts refuse without an opener and leave existing holdings intact.
   The CLI watch checks that the preload's standard output receives no byte, rather than
@@ -1943,10 +1941,11 @@ the record cannot hold it:
   and turn;
 - a second `released` or `refused` for one hold. An `answer_dropped` is no end of a
   hold, and is not counted;
-- any record of the run between a `held` and its end but a `fault`. Nothing runs while a
-  turn is held, and `weaver-trace-Spec` section 3 names the two records that may stand
-  there: a `fault` the hold's `refused` then names by `causal_parent`, and the
-  recorder's own pressure `fault`. The operator's stop is no record of its own: the
+- any record of the run between a `held` and its end but a `fault` or a
+  `conversation.set`. Nothing runs while a turn is held, and `weaver-trace-Spec` section
+  3 names the two records that may stand there: a `fault` the hold's `refused` then
+  names by `causal_parent`, and the recorder's own pressure `fault`. A
+  `conversation.set` may stand there too, as of WeaverAgent #819 (8.8). The operator's stop is no record of its own: the
   `refused` that names `stop` is its record, and admin's `admin.act` for it comes at the
   next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
@@ -2305,6 +2304,9 @@ section 3, `weaver-admin-operator-contract` section 8.19):
   where the operator cleared it; and `uid`. It is turnless, `subsystem` `admin`, and the
   harness authors it: one per channel with a conversation at each serving run's opening,
   directly after the `admin.act` records, and one at each change a serving worker takes.
+  A `Seeding` run serves no turn and authors none, so 8.3's check of a tables-form run,
+  which admits only its `load` and `admin.act` records before its `state.clear`, is
+  unchanged.
 
 **The store's `turn` table is a store table**, one row per turn, keyed by run and turn,
 holding `channel` (`source.route`), `dialer` (`source.dialer`), `conversation` and
@@ -2337,12 +2339,13 @@ the preloaded `turn.started` pairs.
 **What `transcript` shows.** A `turn.started` line carries `conversation` under
 `record` beside `source` and `loop`, a `null` included. A `conversation.set` is a line
 of its own at its run's level, carrying `channel`, `conversation` and `uid`, a `null`
-included. **A `conversation.set` between a `held` and its end is refused** by 8.1's
-rule, since `weaver-trace-Spec` section 3 names only two `fault` records that may stand
-there. `weaver-admin-operator-contract` section 8.19 lets a serving worker take a change
-while it serves and does not say whether it may while a turn is held. If it may, the
-trace Spec's list of what stands inside a hold must grow, and this rule with it: a
-question for WeaverAgent.
+included. **A `conversation.set` may stand between a `held` and its end**, and 8.1's
+rule reads it clean. `weaver-admin-harness-contract` section 3 has the harness author
+one when it takes a change "at rest or a turn in flight", and a held turn is in flight.
+It is the channel's record, not the held turn's own, so "the turn authors nothing of
+its own" stands. `weaver-trace-Spec` section 3 still names only two `fault` records
+that may stand inside a hold. The two WeaverAgent texts disagree, so this crate follows
+the contract's row, and the trace Spec's list is a gap for WeaverAgent to close.
 
 **Owed, not done: the rebuild's `turn` rows measured.** That the member lands a `turn`
 row from a preloaded `turn.started` as it does from a live one is read from
@@ -2353,7 +2356,7 @@ compared with the record's `turn.started` members.
 
 **What the code act holds**, each by a perturbation in `tests/driver.rs` and
 `tests/transcript.rs`, failing on the main of 2026-12-16 and passing on the act's
-branch, but the guard named:
+branch:
 - A `conversation.set` crosses whole under an election naming no kind. Removing it from
   the whole-line rule fails.
 - A `turn.started` carrying `conversation` crosses with its three pairs under an
@@ -2363,7 +2366,8 @@ branch, but the guard named:
   `turn.started` by the floor fails.
 - The transcript shows a `conversation.set` line and a start's `conversation`, a
   `null` included. Dropping the line, or any of its members, fails.
-- A `conversation.set` inside a hold is refused. It is a guard that passes on main.
+- A `conversation.set` inside a hold reads clean, and another turn's start after it is
+  still refused. Refusing the `conversation.set` there fails.
 
 ```graph
 node: analysis-turn-keys-cross

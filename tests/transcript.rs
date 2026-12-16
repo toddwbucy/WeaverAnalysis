@@ -736,13 +736,15 @@ fn the_loop_v6_records_read_as_written() {
 /// a `conversation.set` is a line of its own at its run's level, carrying
 /// `channel`, `conversation` and `uid`, a `null` (a cleared conversation)
 /// included, and a turn's start carries `conversation` beside `source` and
-/// `loop`, a `null` included. **A `conversation.set` inside a hold is
-/// refused**: `weaver-trace-Spec` section 3 names only two `fault` records
-/// that may stand between a `held` and its end. That refusal is a guard that
-/// passes on main, whose hold refuses every kind but a `fault`.
+/// `loop`, a `null` included. **A `conversation.set` inside a hold reads
+/// clean and is shown**: `weaver-admin-harness-contract` section 3 has the
+/// harness author one when it takes a change with a turn in flight, a held
+/// turn included. The hold stays enforced around it: another turn's start
+/// after it is still refused.
 ///
 /// Perturbations: drop `conversation.set` from the kinds that take a line, or
-/// any of its three members; drop `conversation` from the start's members.
+/// any of its three members; drop `conversation` from the start's members;
+/// refuse a `conversation.set` inside a hold again. Watched under each.
 /// Watched under each.
 #[test]
 fn a_conversation_shows_where_it_was_set() {
@@ -839,8 +841,20 @@ fn a_conversation_shows_where_it_was_set() {
         ),
     ]
     .concat();
+    let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &held));
+    assert_eq!(list.last().unwrap()["kind"], "conversation.set");
+    let later = held
+        + &full(
+            "r",
+            4,
+            "turn.started",
+            Some("t-2"),
+            None,
+            "4",
+            r#"{"request":"next"}"#,
+        );
     refused_with(
-        &held,
-        "run r sequence 3: a conversation.set record stands between the held at sequence 2 and its end",
+        &later,
+        "run r sequence 4: a turn.started record stands between the held at sequence 2 and its end",
     );
 }
