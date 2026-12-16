@@ -1943,12 +1943,12 @@ the record cannot hold it:
   hold, and is not counted;
 - any record of the run between a `held` and its end but a `fault` or a turnless
   `conversation.set`. Nothing runs while a turn is held, and `weaver-trace-Spec` section
-  3 names the two records that may stand there: a `fault` the hold's `refused` then
-  names by `causal_parent`, and the recorder's own pressure `fault`. A turnless
-  `conversation.set` may stand there too, as of WeaverAgent #819 (8.8), and one that
-  names a turn is refused, since the kind is turnless. The operator's stop is no record
-  of its own: the `refused` that names `stop` is its record, and admin's `admin.act` for
-  it comes at the next load. So a record of a later turn of the run after a `held` with no end is
+  3 names the three run-level records that may stand there, as of WeaverAgent #822: a
+  `fault` the hold's `refused` then names by `causal_parent`, the recorder's own
+  pressure `fault`, and a turnless `conversation.set` (8.8). One that names a turn is
+  refused, since the kind is turnless. The operator's stop is no record of its own: the
+  `refused` that names `stop` is its record, and admin's `admin.act` for it comes at the
+  next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
 
 **How the rebuild treats it.** `turn.path` crosses the state tee by the election, as an
@@ -2345,13 +2345,15 @@ the preloaded `turn.started` pairs.
 of its own at its run's level, carrying `channel`, `conversation` and `uid`, a `null`
 included. **A turnless `conversation.set` may stand between a `held` and its end**,
 and 8.1's rule reads it clean. One that names a turn is refused there, since the kind is
-turnless. `weaver-admin-harness-contract` section 3 has the harness author
-one when it takes a change "at rest or a turn in flight", and a held turn is in flight.
-It is the channel's record, not the held turn's own, so "the turn authors nothing of
-its own" stands. `weaver-trace-Spec` section 3 still names only two `fault` records
-that may stand inside a hold. The two WeaverAgent texts disagree, so this crate follows
-the contract's row, and the trace Spec's list is a gap for WeaverAgent to close. **The
-question is open** with WeaverAgent as of 2026-12-16.
+turnless. `weaver-admin-harness-contract` section 3 has the harness author one when it
+takes a change "at rest or a turn in flight", and a held turn is in flight. It is the
+channel's record, not the held turn's own, so "the turn authors nothing of its own"
+stands. **The question is settled by WeaverAgent #822** (2026-12-16): its
+`weaver-trace-Spec` section 3 names three run-level records that may stand inside a
+hold, the third "`conversation.set` where admin's `set-conversation` reaches the worker
+during the hold", which "is turnless and carries no turn". This crate's rule is that
+list. Before #822 the section named only the two `fault` records, and the two
+WeaverAgent texts disagreed.
 
 **Owed, not done: the rebuild's `turn` rows measured.** That the member lands a `turn`
 row from a preloaded `turn.started` as it does from a live one is read from
