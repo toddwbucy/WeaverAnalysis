@@ -41,6 +41,7 @@
 
 pub mod acts;
 pub mod capture;
+pub mod clear;
 pub mod declare;
 pub mod deposit;
 pub mod field;

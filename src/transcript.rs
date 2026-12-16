@@ -1,3 +1,5 @@
+//! conforms: analysis-spec-15-records-are-read
+//!
 //! One run's transcript, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: its turn boundaries, its messages and its generations, one
 //! JSON line each, in the order the record landed them.
@@ -17,6 +19,19 @@
 //! sequence as `measured`. A generation whose measurement never landed still
 //! shows its text, with no index, since `signals` wrote no entry for it, and
 //! a measurement with no output before it in its turn stands where it landed.
+//!
+//! **The records `state-management-spec-15` adds are read as section 8 of the
+//! Spec says**, as of WeaverAgent #810 (2026-12-16). A `turn.path` and a
+//! `match` stand where they landed, their members spliced as the record
+//! spelled them under `record`, and a `match` carries VB-TIME's figure read
+//! from the record alone. A `state.write` or a `state.append` a match names
+//! by `causal_parent` stands directly under that match, naming it, and an
+//! append no match names stands where it landed. A write no match names is a
+//! loop's or an install's and is not this section's. The hold's state table
+//! is held: an end with no `held`, a second end, or any record but a `fault`
+//! between a `held` and its end refuses, naming the run and the sequence.
+
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -50,6 +65,27 @@ pub struct Line {
     /// The sequence of the measurement that closed the generation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub measured: Option<String>,
+    /// The run of a line from another run: the next run's `load` that names
+    /// this run as its `prior_run`, shown where a `held` has no end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// The envelope's `causal_parent`, on a `match` line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub causal_parent: Option<String>,
+    /// The members of a Spec 15 record, each spliced as the record spelled it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record: Option<BTreeMap<String, Box<RawValue>>>,
+    /// VB-TIME's figure for one match: the envelope's `monotonic_ns`, less
+    /// `started_ns`, less `script_ns` and `translate_ns` where they stand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vb_time_ns: Option<u64>,
+    /// On a save or an append, the sequence of the match that names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named_by: Option<String>,
+    /// On a save or an append a match names: `landed` where the match acted,
+    /// `refused` where it failed `save_refused` or `append_refused`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing: Option<&'static str>,
 }
 
 impl Line {
@@ -67,6 +103,12 @@ impl Line {
             finish: None,
             output_count: None,
             measured: None,
+            run: None,
+            causal_parent: None,
+            record: None,
+            vb_time_ns: None,
+            named_by: None,
+            landing: None,
         }
     }
 }
@@ -79,7 +121,78 @@ struct Envelope {
     run: String,
     turn: Option<String>,
     kind: String,
+    #[serde(default)]
+    causal_parent: Option<serde_json::Value>,
+    #[serde(default)]
+    monotonic_ns: Option<serde_json::Value>,
     payload: Option<Box<RawValue>>,
+}
+
+/// The members `weaver-trace-Spec` section 3 writes for each kind of Spec 15
+/// that the transcript shows, as of WeaverAgent #810. A member it does not
+/// name is ignored, as section 2 ignores one.
+fn members(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "turn.path" => &[
+            "state",
+            "english",
+            "in_a_row",
+            "risky",
+            "ste",
+            "hold_ms",
+            "deadline_ns",
+            "deadline_wall_ms",
+            "line",
+            "uid",
+            "cause",
+            "by",
+            "of_turn",
+            "of_sequence",
+        ],
+        "match" => &[
+            "state",
+            "side",
+            "answer_of",
+            "at",
+            "text",
+            "text_bytes",
+            "pair",
+            "hop",
+            "parent",
+            "row",
+            "action_kind",
+            "action",
+            "bound",
+            "cause",
+            "translation",
+            "translate_ns",
+            "started_ns",
+            "script_ns",
+        ],
+        "state.write" => &["key", "origin", "derived_from"],
+        "state.append" => &["table", "append", "values", "origin", "derived_from"],
+        _ => &[],
+    }
+}
+
+/// A decimal spelling of a `u64`, as the trace spells a monotonic reading,
+/// or a JSON number where the record wrote one.
+fn reading(value: &serde_json::Value) -> Option<u64> {
+    match value {
+        serde_json::Value::String(text) => {
+            let value: u64 = text.parse().ok()?;
+            (value.to_string() == *text).then_some(value)
+        }
+        other => other.as_u64(),
+    }
+}
+
+/// Where a run's hold stands, by its `held` record.
+enum Hold {
+    /// Held, with no end yet.
+    Open,
+    /// Ended by the record at this sequence.
+    Ended(String),
 }
 
 /// A generation's output line, open until a measurement in its turn closes it.
@@ -101,6 +214,15 @@ pub struct Transcript {
     /// Whether any line of the run was drained, so a run the record holds
     /// with nothing to show is told from a run it does not hold.
     pub seen: bool,
+    /// Each turn's hold, by its turn.
+    holds: HashMap<String, Hold>,
+    /// The turn and sequence of the run's `held` with no end yet.
+    open_hold: Option<(String, String)>,
+    /// Each `state.write` and `state.append` line, by its sequence, with
+    /// whether it is a write.
+    landings: HashMap<String, (usize, bool)>,
+    /// Each landing line a match names, to that match's line.
+    named: HashMap<usize, usize>,
 }
 
 impl Transcript {
@@ -113,10 +235,66 @@ impl Transcript {
             entries: 0,
             second: None,
             seen: false,
+            holds: HashMap::new(),
+            open_hold: None,
+            landings: HashMap::new(),
+            named: HashMap::new(),
         }
     }
 
+    /// The lines as the transcript writes them: each save or append a match
+    /// names directly under that match, an append no match names where it
+    /// landed, and a write no match names left out.
+    pub fn finish(&mut self) {
+        let landing: HashMap<usize, bool> = self.landings.values().copied().collect();
+        let mut under: HashMap<usize, usize> = HashMap::new();
+        for (&landed, &by) in &self.named {
+            under.insert(by, landed);
+        }
+        let mut lines: Vec<Option<Line>> = std::mem::take(&mut self.lines)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut out = Vec::with_capacity(lines.len());
+        for index in 0..lines.len() {
+            if let Some(&write) = landing.get(&index)
+                && (self.named.contains_key(&index) || write)
+            {
+                continue;
+            }
+            if let Some(line) = lines[index].take() {
+                out.push(line);
+            }
+            if let Some(&landed) = under.get(&index)
+                && let Some(line) = lines[landed].take()
+            {
+                out.push(line);
+            }
+        }
+        self.lines = out;
+    }
+
     fn observe(&mut self, envelope: Envelope) -> Step {
+        // **A `held` with no end is shown as it stands**, and the next run's
+        // `load`, whose `reset` names the died run as `prior_run`, is shown
+        // beside it, per Spec section 8.1: a reader of the trace alone has no
+        // other account of the end.
+        if let (Some(asked), Some(_)) = (&self.asked, &self.open_hold)
+            && *asked != envelope.run
+            && envelope.kind == "load"
+            && let Some(reset) = envelope
+                .payload
+                .as_deref()
+                .and_then(|p| value_at(p, "reset"))
+            && value_at(reset, "prior_run").map(RawValue::get)
+                == Some(serde_json::json!(asked).to_string().as_str())
+        {
+            let mut line = Line::new("load", None, envelope.sequence);
+            line.run = Some(envelope.run);
+            line.record = Some(BTreeMap::from([("reset".to_string(), reset.to_owned())]));
+            self.lines.push(line);
+            return Step::Continue;
+        }
         match (&self.asked, &self.run) {
             (Some(asked), _) if *asked != envelope.run => return Step::Continue,
             (None, None) => self.run = Some(envelope.run.clone()),
@@ -127,6 +305,12 @@ impl Transcript {
             _ => {}
         }
         self.seen = true;
+        if let Err(why) = self.hold(&envelope) {
+            return Step::Refuse(format!(
+                "run {} sequence {}: {why}",
+                envelope.run, envelope.sequence
+            ));
+        }
         let payload = envelope.payload.as_deref();
         let spliced = |key: &str| {
             payload
@@ -182,10 +366,131 @@ impl Transcript {
                     self.entries += 1;
                 }
             }
+            "turn.path" | "match" | "state.write" | "state.append" => {
+                let record: BTreeMap<String, Box<RawValue>> = members(kind)
+                    .iter()
+                    .filter_map(|member| spliced(member).map(|v| ((*member).to_string(), v)))
+                    .collect();
+                let mut line = Line::new(kind, envelope.turn, envelope.sequence.clone());
+                if kind == "match" {
+                    // A sequence is a decimal string; any other spelling names
+                    // no record, and the line reads as it stands.
+                    line.causal_parent = envelope
+                        .causal_parent
+                        .as_ref()
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string);
+                    line.vb_time_ns = vb_time(envelope.monotonic_ns.as_ref(), &record);
+                    if let Some(parent) = &line.causal_parent
+                        && let Some(&(landed, _)) = self.landings.get(parent)
+                    {
+                        let state = record.get("state").map(|v| v.get());
+                        let cause = record.get("cause").map(|v| v.get());
+                        let landing = match (state, cause) {
+                            (Some(r#""acted""#), _) => Some("landed"),
+                            (
+                                Some(r#""failed""#),
+                                Some(r#""save_refused""# | r#""append_refused""#),
+                            ) => Some("refused"),
+                            _ => None,
+                        };
+                        // **Only an acted or a refused save or append is the
+                        // match's landing** (Spec section 8.2). A match that
+                        // names a write by `causal_parent` and ended otherwise
+                        // moves nothing, so a loop's write stays out.
+                        if let Some(landing) = landing {
+                            let named = &mut self.lines[landed];
+                            named.named_by = Some(envelope.sequence.clone());
+                            named.landing = Some(landing);
+                            self.named.insert(landed, self.lines.len());
+                        }
+                    }
+                }
+                line.record = Some(record);
+                if kind.starts_with("state.") {
+                    self.landings
+                        .insert(envelope.sequence, (self.lines.len(), kind == "state.write"));
+                }
+                self.lines.push(line);
+            }
             _ => {}
         }
         Step::Continue
     }
+
+    /// The hold's state table, per Spec section 8.1 and
+    /// `weaver-admin-operator-contract` section 8.17: what the record cannot
+    /// hold refuses.
+    fn hold(&mut self, envelope: &Envelope) -> Result<(), String> {
+        let state = (envelope.kind == "turn.path")
+            .then_some(envelope.payload.as_deref())
+            .flatten()
+            .and_then(|p| value_at(p, "state"))
+            .map(|v| v.get().to_string());
+        let end = matches!(state.as_deref(), Some(r#""released""# | r#""refused""#));
+        if let Some((turn, held)) = &self.open_hold {
+            let ends_it = end && envelope.turn.as_deref() == Some(turn.as_str());
+            if !ends_it && envelope.kind != "fault" {
+                return Err(format!(
+                    "a {} record stands between the held at sequence {held} and its end, \
+                     where only a fault may stand",
+                    envelope.kind
+                ));
+            }
+        }
+        if state.as_deref() == Some(r#""held""#) {
+            if let Some(turn) = &envelope.turn {
+                self.holds.insert(turn.clone(), Hold::Open);
+                self.open_hold = Some((turn.clone(), envelope.sequence.clone()));
+            }
+        } else if end {
+            let hold = envelope.turn.as_ref().and_then(|turn| self.holds.get(turn));
+            match hold {
+                Some(Hold::Open) => {
+                    let turn = envelope.turn.clone().expect("held in a turn");
+                    self.holds
+                        .insert(turn, Hold::Ended(envelope.sequence.clone()));
+                    self.open_hold = None;
+                }
+                Some(Hold::Ended(first)) => {
+                    return Err(format!(
+                        "a second end of the hold its turn ended at sequence {first}"
+                    ));
+                }
+                None => {
+                    return Err(
+                        "a released or refused with no held before it for its run and turn"
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// VB-TIME's figure for one match, read from the record alone, per Spec
+/// section 8.2 and `weaver-trace-Spec` section 3: the envelope's
+/// `monotonic_ns`, less `started_ns`, less `script_ns` and `translate_ns`
+/// where they stand. Absent where a reading is missing or not a number, or
+/// where the difference would fall below zero: the reading reports the
+/// figure and derives none from the wall clock.
+fn vb_time(
+    monotonic: Option<&serde_json::Value>,
+    record: &BTreeMap<String, Box<RawValue>>,
+) -> Option<u64> {
+    let value = |member: &str| {
+        record
+            .get(member)
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok())
+    };
+    let mut figure = reading(monotonic?)?.checked_sub(reading(&value("started_ns")?)?)?;
+    for member in ["script_ns", "translate_ns"] {
+        if let Some(spent) = value(member) {
+            figure = figure.checked_sub(reading(&spent)?)?;
+        }
+    }
+    Some(figure)
 }
 
 impl Reader for Transcript {
