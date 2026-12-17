@@ -1710,6 +1710,9 @@ trace dependency, rather than through a new link from this crate.
   (`a_conversation_and_a_turns_keys_cross_under_every_election` in `tests/driver.rs`;
   `a_conversation_shows_where_it_was_set` in `tests/transcript.rs`): each holds a
   bullet of 8.8, watched to fail under the perturbations its comment names.
+  `the_measured_turn_records_preload_as_measured` in `tests/driver.rs` holds the
+  preload of the three records 8.8's measurement used, its stream held by the sha256
+  of the stream WeaverAgent's door landed.
 - Preflight: absent or conflicting evidence, mixed source sessions, invalid cuts,
   and source-named cuts refuse without an opener and leave existing holdings intact.
   The CLI watch checks that the preload's standard output receives no byte, rather than
@@ -1848,7 +1851,9 @@ section 4.
   answered by WeaverAgent #810, merged that day, and section 8.6 gives each answer. The
   code section 8 elects was written the same day.
 - **The `turn` table and `conversation.set`, closed 2026-12-16.** Section 8.8 says what
-  the preload carries for them. One measurement is owed there, to WeaverAgent's code.
+  the preload carries for them. Its one owed measurement, the rebuild's `turn` rows,
+  was made on 2026-12-17 against WeaverAgent's B9 (`8fe62b99`): the expected rows, the
+  serving path's, a restore's and this crate's preload's were equal.
   On 2026-12-17 the start's floor was aligned with B3's tee (WeaverAgent #826): it keys
   on any of `source`, `loop` and `conversation`, not on `conversation` alone.
 
@@ -2366,12 +2371,55 @@ during the hold", which "is turnless and carries no turn". This crate's rule is 
 list. Before #822 the section named only the two `fault` records, and the two
 WeaverAgent texts disagreed.
 
-**Owed, not done: the rebuild's `turn` rows measured.** That the member lands a `turn`
-row from a preloaded `turn.started` as it does from a live one is read from
-`weaver-state-Spec` section 3 ("The row rebuilds from the record alone"). No harness
-writes `conversation` yet. When WeaverAgent's code lands, the measurement is a rebuild
-through a record holding the marker, with the store's `turn` rows read back and
-compared with the record's `turn.started` members.
+**Measured on 2026-12-17: the rebuild's `turn` rows.** WeaverAgent's B9 (#827, merged
+to its act branch at `8fe62b99`) lands one `turn` row per `turn.started` that carries
+`conversation`. Its `weaver-state-Spec` section 3 says the row rebuilds from the record
+for the keys `run` and `turn` and the values `channel`, `dialer`, `conversation` and
+`loop`, and not `event_id`, the store's own row number. The measurement asks whether
+this crate's preload stream, carried to WeaverAgent's real preload door, lands the same
+rows.
+
+- **The records.** WeaverAgent's own recorder at `8fe62b99` wrote three records,
+  differing only in the `load`'s `tee` election: naming no kind, naming
+  `turn.started` with `request`, and `all_kinds`. They stand in `tests/fixtures` as
+  `turn-keys-none.ndjson`, `turn-keys-request.ndjson` and `turn-keys-all.ndjson`, held
+  by their sha256. No harness authors the three members yet (WeaverAgent's D1 and
+  D4b do), so no served record exists. Each record holds a turnless
+  `conversation.set`, then four starts:
+  - `t-1`, keyed on channel 2 with conversation `"billing"`;
+  - `t-2`, on channel 0 with `null`;
+  - `t-3`, Loop 0's own turn, with `conversation` `null` alone;
+  - `t-4`, an older start holding none of the three. It is artificial in a run whose
+    other starts carry the members, and stands only to test the marker.
+- **The instrument.** It links WeaverAgent at `8fe62b99`, so it stands outside this
+  repository, whose manifest test refuses any `weaver-*` dependency. It starts
+  WeaverAgent's member as WeaverAgent's own preload-door instrument does, in a user
+  namespace, and reads each member's rows from a save point it answers with. For each
+  record it compares four sets of `turn` rows:
+  - E, read from the record's `turn.started` payloads by section 3's rule;
+  - L, a serving member fed every line through WeaverAgent's tee;
+  - R, a member handed L's save point at its spawn;
+  - B, a diagnostic member whose preload door received this crate's
+    `preload <record> -` stream, byte for byte.
+- **The result: E, L, R and B are equal for all three records.** Each has three rows:
+  - `t-1`: channel 2, dialer 1000, conversation `"billing"`, loop `"gate"`;
+  - `t-2`: channel 0, dialer 1001, conversation null, loop `"gate"`;
+  - `t-3`: every value null.
+
+  `t-4` lands no row. The event rows with their pairs are equal too, in L, R and B: 5,
+  6 and 12 events. The door admitted the stream and sealed it. This was the first time
+  this crate's stream met the real door since 2026-10-04, when WeaverAgent's
+  instrument stopped driving this binary.
+- **The instrument can fail.** Two altered streams each made B differ: one with
+  `t-1`'s conversation altered, one with `t-2`'s `conversation` pair dropped.
+- **What CI holds.** `the_measured_turn_records_preload_as_measured` in
+  `tests/driver.rs` holds this crate's half. The preload of each fixture carries the
+  keyed starts with exactly their members as pairs, and `t-4` by the election alone.
+  Its whole stream's sha256 is the stream's the door landed, so a change that moves it
+  means the measurement is run again.
+- **The limits.** The measurement is against WeaverAgent's act branch, not its `main`,
+  and against records its recorder wrote, not a served run. It is to be repeated
+  through a served run once D1 and D4b land.
 
 **What the code act holds**, each by a perturbation in `tests/driver.rs` and
 `tests/transcript.rs`, failing on the main of 2026-12-16 and passing on the act's
