@@ -263,22 +263,23 @@ pub fn project_with<'a>(
             }
         } else {
             let entry = election.keys.iter().find(|e| e.kind == event.envelope.kind);
-            // **A `turn.started` carrying `conversation` crosses with its
-            // turn's keys under every election**, per `weaver-trace-Spec`
-            // section 11 as of WeaverAgent #819 and Spec section 8.8: the tee
-            // adds `source`, `loop` and `conversation` as pairs before the
-            // election, wherever they stand, and the member lands the store's
-            // `turn` row from them. `conversation`, a `null` included, is the
-            // record's own marker (`weaver-state-Spec` section 3): a
-            // `turn.started` without it was written by a tee without this
-            // floor and crosses by the election alone, as that tee carried it.
+            // **A `turn.started` holding any of `source`, `loop` and
+            // `conversation` crosses with them under every election**, per
+            // `weaver-trace-Spec` section 11 as of WeaverAgent #819, B3's tee
+            // (#826) and Spec section 8.8: the tee adds the three as pairs
+            // before the election, wherever they stand, and keys the start on
+            // any of them, a `null` included. A start holding none of them
+            // crosses by the election alone, as it does in the tee. The member
+            // lands the store's `turn` row from the pairs, and `conversation`
+            // is the marker for that row (`weaver-state-Spec` section 3), not
+            // for this floor.
             let keyed = mode == Mode::Recorded
                 && event.envelope.kind == "turn.started"
-                && event
-                    .payload
-                    .as_deref()
-                    .and_then(|p| value_at(p, "conversation"))
-                    .is_some();
+                && event.payload.as_deref().is_some_and(|p| {
+                    ["source", "loop", "conversation"]
+                        .iter()
+                        .any(|member| value_at(p, member).is_some())
+                });
             if !election.all_kinds && entry.is_none() && !keyed {
                 continue;
             }
