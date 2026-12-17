@@ -2294,3 +2294,105 @@ fn a_conversation_and_a_turns_keys_cross_under_every_election() {
             .all(|member| frame["pairs"].get(member).is_none())
     }));
 }
+
+/// **The three records the `turn` rows were measured from**, as WeaverAgent's
+/// recorder wrote them at WeaverAgent `8fe62b99` (2026-12-17), copied byte for
+/// byte and held by their sha256. They differ only in the `load`'s `tee`
+/// election: naming no kind, naming `turn.started` with `request`, and
+/// `all_kinds`. Each holds a turnless `conversation.set`, a `turn.started`
+/// keyed on channel 2 with conversation `"billing"` (`t-1`), one on channel 0
+/// with `null` (`t-2`), Loop 0's own with `conversation` `null` alone (`t-3`),
+/// and `t-4`, artificial, an older start holding none of the three.
+const TURN_KEYS: [(&str, &str, &str); 3] = [
+    (
+        include_str!("fixtures/turn-keys-none.ndjson"),
+        "075e68998fd8be4536918c9b2feebd3d78cd0888a59374c4cbb8c07200e7b24a",
+        "c5277b55b882c038250064385822fd7aa2fd4df648cf8f6f0abf53087444cc6c",
+    ),
+    (
+        include_str!("fixtures/turn-keys-request.ndjson"),
+        "d2248b9bca703798a32863c449a723ed23ae60215f49db91a41f17ad74f65847",
+        "f7a2a1bc8418183fab762d75c4aacb472bbd66c903f726b64a6f971a58856f4d",
+    ),
+    (
+        include_str!("fixtures/turn-keys-all.ndjson"),
+        "27b51794c7ee85dbf2b2fd612d346b802c52365b3197b0261007099bd4d4891b",
+        "69ad5c45d7075ea42291f851d18bc476fc535ecdfa5de40d6cdfc0f3e49761aa",
+    ),
+];
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// **This crate's half of the `turn` rows' measurement**, per
+/// `weaver-analysis-Spec` section 8.8 as of 2026-12-17. Our ordinary preload
+/// of each recorded fixture carries `t-1` to `t-3` with exactly the members
+/// each holds as pairs, beside any the election names, a `null` as `null`;
+/// it carries `t-4` by the election alone. The whole stream is the one
+/// carried to WeaverAgent's preload door in the measurement, held by its
+/// sha256: a change to it means the measurement is run again before the
+/// digest moves. Perturbations: the projection's keyed floor dropped,
+/// `conversation` left out of the pairs it carries, or `turn.started` crossed
+/// as its envelope only, and the stream differs. Keying on `conversation`
+/// alone passes here, since every keyed start of these records holds it; the
+/// test of section 8.8 above holds that case.
+#[test]
+fn the_measured_turn_records_preload_as_measured() {
+    let t1 = serde_json::json!({"source":{"dialer":1000,"groups":[1000,900],"route":2},"loop":"gate","conversation":"billing"});
+    let t2 = serde_json::json!({"source":{"dialer":1001,"groups":[1001],"route":0},"loop":"gate","conversation":null});
+    let t3 = serde_json::json!({"conversation":null});
+    for (index, (record, record_sha256, stream_sha256)) in TURN_KEYS.iter().enumerate() {
+        assert_eq!(
+            sha256_hex(record.as_bytes()),
+            *record_sha256,
+            "fixture {index}"
+        );
+        let (wire, report) = Door::loaded(record, &[]);
+        assert_eq!(report["mode"], "recorded");
+        let stream: String = wire.iter().map(|line| format!("{line}\n")).collect();
+        assert_eq!(
+            sha256_hex(stream.as_bytes()),
+            *stream_sha256,
+            "fixture {index}: the stream the door landed"
+        );
+        let starts: Vec<(serde_json::Value, serde_json::Value)> = frames_of(&wire, "turn.started")
+            .into_iter()
+            .map(|frame| (frame["envelope"]["turn"].clone(), frame["pairs"].clone()))
+            .collect();
+        let with = |keys: &serde_json::Value, request: &str| {
+            let mut pairs = keys.clone();
+            pairs["request"] = serde_json::json!(request);
+            pairs
+        };
+        let expected = match index {
+            0 => vec![
+                ("t-1", t1.clone()),
+                ("t-2", t2.clone()),
+                ("t-3", t3.clone()),
+            ],
+            1 => vec![
+                ("t-1", with(&t1, "hi")),
+                ("t-2", with(&t2, "there")),
+                ("t-3", with(&t3, "wind down")),
+                ("t-4", serde_json::json!({"request":"older"})),
+            ],
+            _ => vec![
+                ("t-1", t1.clone()),
+                ("t-2", t2.clone()),
+                ("t-3", t3.clone()),
+                ("t-4", serde_json::json!({})),
+            ],
+        };
+        let expected: Vec<(serde_json::Value, serde_json::Value)> = expected
+            .into_iter()
+            .map(|(turn, pairs)| (serde_json::json!(turn), pairs))
+            .collect();
+        assert_eq!(starts, expected, "fixture {index}");
+        assert_eq!(
+            frames_of(&wire, "conversation.set")[0]["pairs"],
+            serde_json::json!({"channel":2,"conversation":"billing","uid":1000})
+        );
+    }
+}
