@@ -274,11 +274,11 @@ pub fn project_with<'a>(
             // floor and crosses by the election alone, as that tee carried it.
             let keyed = mode == Mode::Recorded
                 && event.envelope.kind == "turn.started"
-                && event
-                    .payload
-                    .as_deref()
-                    .and_then(|p| value_at(p, "conversation"))
-                    .is_some();
+                && event.payload.as_deref().is_some_and(|p| {
+                    ["source", "loop", "conversation"]
+                        .iter()
+                        .any(|member| value_at(p, member).is_some())
+                });
             if !election.all_kinds && entry.is_none() && !keyed {
                 continue;
             }
