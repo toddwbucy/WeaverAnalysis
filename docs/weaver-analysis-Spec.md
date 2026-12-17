@@ -1849,6 +1849,8 @@ section 4.
   code section 8 elects was written the same day.
 - **The `turn` table and `conversation.set`, closed 2026-12-16.** Section 8.8 says what
   the preload carries for them. One measurement is owed there, to WeaverAgent's code.
+  On 2026-12-17 the start's floor was aligned with B3's tee (WeaverAgent #826): it keys
+  on any of `source`, `loop` and `conversation`, not on `conversation` alone.
 
 ## 8. The records state-management Spec 15 adds
 
@@ -2323,18 +2325,27 @@ setting, not a store row, and is on the record as `conversation.set`.
 floor:
 - **a `conversation.set` crosses whole under every election**, one pair per payload
   member, as `state.write` does;
-- **a `turn.started` that carries `conversation`, a `null` included, crosses under
-  every election**, with `source`, `loop` and `conversation` as pairs where they stand,
+- **a `turn.started` holding any of `source`, `loop` and `conversation`, a `null`
+  included, crosses under every election**, with those of the three it holds as pairs,
   and any pair the election names beside them. A `null` crosses as `null`, and an
   absent member crosses absent, so the member's reader keeps the two apart;
-- **a `turn.started` without `conversation` crosses by the election alone**, as before.
-  It was written by a tee without the floor, which carried it by the election, so a
-  rebuild of it keeps the event rows that tee wrote. This is this repository's reading,
-  accepted by the planning seat on 2026-12-16. `weaver-state-Spec` section 3's marker
-  decides only whether a `turn` row lands, and the trace Spec does not say whether a
-  `turn.started` without the three crosses an election that excludes the kind. A
-  `turn.started` carrying `source` and `loop` but no `conversation` is read the same
-  way. No harness wrote one.
+- **a `turn.started` holding none of the three crosses by the election alone**, as
+  before.
+
+This is the floor B3's tee builds (WeaverAgent #826, merged to WeaverAgent's act
+branch on 2026-12-17): `distill` keys a start on any of the three and carries them
+"wherever they stand", and `weaver-trace-Spec` section 11 says the same. Until
+2026-12-17 this crate keyed on `conversation` alone. That reading was accepted on
+2026-12-16, when no tee was built. It is revised by the planning seat's word of
+2026-12-17, because the projection rebuilds what the tee carried, and the tee carries
+a start holding `source` or `loop` without `conversation`. No record holding any of
+the three was written without that floor. WeaverAgent #814 changed documents only. On
+WeaverAgent's main at `5c0820f9` (2026-12-17) the record's `TurnStarted` holds
+`request` alone. #826 adds the three members to the type and the floor to the tee in
+one change, and no harness authors them until WeaverAgent's D1 to D5.
+`conversation` stays the marker of `weaver-state-Spec` section 3, which decides only
+whether a `turn` row lands: a start with `source` and `loop` and no `conversation`
+crosses with its two pairs and lands no row.
 
 A diagnostic preload is unchanged: it keeps its own election, and the replay reads no
 `turn` row. **This crate lands no `turn` row itself.** The member builds the rows from
@@ -2367,12 +2378,16 @@ compared with the record's `turn.started` members.
 branch:
 - A `conversation.set` crosses whole under an election naming no kind. Removing it from
   the whole-line rule fails.
-- A `turn.started` carrying `conversation` crosses with its three pairs under an
-  election naming no kind and under `all_kinds`, and with an elected pair beside them
-  under one naming a path. A keyed start without `source` and `loop` crosses without
-  them, never as `null`. Dropping the floor, or leaving `conversation` out of its pairs, fails.
-- A `turn.started` without `conversation` crosses by the election alone. Taking every
-  `turn.started` by the floor fails.
+- A `turn.started` holding any of the three crosses with them under an election
+  naming no kind and under `all_kinds`, and with an elected pair beside them under one
+  naming a path. A start holding some of them crosses with those alone, never with a
+  `null` for the others: `conversation` alone, `source` and `loop`, `source` alone and
+  `loop` alone are each tested. Dropping the floor, keying on any one member alone,
+  keying outside an ordinary reconstruction, or leaving `conversation` out of its
+  pairs, fails. The cases of a start with no `conversation` were added on 2026-12-17
+  and failed against the rule keyed on `conversation` alone.
+- A `turn.started` holding none of the three crosses by the election alone. Taking
+  every `turn.started` by the floor fails.
 - The transcript shows a `conversation.set` line and a start's `conversation`, a
   `null` included. Dropping the line, or any of its members, fails.
 - A turnless `conversation.set` inside a hold reads clean, one naming a turn is
