@@ -14,8 +14,3 @@ devices = [0]
 context-capacity = 16384
 max-tokens-per-turn = 1024
 seed = 451234785645
-
-[trace-sink]
-create = true
-kind = "file"
-path = "/tmp/diag.ndjson"

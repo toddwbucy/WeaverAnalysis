@@ -46,8 +46,6 @@ fn inputs() -> AnalystInputs {
         readout: false,
         field_depth: None,
         surprisal: false,
-        sink_path: "/tmp/diag.ndjson".to_string(),
-        sink_kind: weaver_analysis::SinkKind::File,
     }
 }
 
@@ -131,36 +129,25 @@ fn a_disagreeing_member_refuses_rather_than_picks() {
     );
 }
 
-/// **The sink's shape is the analyst's, and the derivation writes what was
-/// elected.** A pipe elects that the run retains nothing, a file declines
-/// that licence, and a derivation that could write only one shape would
-/// make the election this crate's.
+/// **A derived declaration carries no `trace-sink` table.** The agent's
+/// trace streams out of its admin service to Weaver Web, the declaration
+/// grammar dropped the table, and admin refuses a declaration naming it
+/// (WeaverAgent act S), so a derivation writing one would be refused whole.
 ///
-/// Perturbation: hardcode the file spelling and this fails on the pipe
-/// case. Watched under exactly that change.
+/// Perturbation: put the `trace-sink` insert back in `src/declare.rs` and
+/// this fails, as does the pinned surrogate fixture. Watched under exactly
+/// that change.
 #[test]
-fn the_derived_sink_carries_the_shape_the_analyst_elected() {
-    let piped = AnalystInputs {
-        sink_kind: weaver_analysis::SinkKind::Pipe,
-        ..inputs()
-    };
+fn a_derived_declaration_carries_no_trace_sink() {
     let declaration =
-        weaver_analysis::derive(&parse_record(SOURCE), &piped).expect("the record is whole");
-    assert_eq!(
-        at(&declared(&declaration), "trace-sink.kind").as_str(),
-        Some("pipe")
-    );
-    assert_eq!(
-        at(&declared(&declaration), "trace-sink.create").as_bool(),
-        Some(true),
-        "a pipe is created where absent"
-    );
-
-    let filed =
         weaver_analysis::derive(&parse_record(SOURCE), &inputs()).expect("the record is whole");
-    assert_eq!(
-        at(&declared(&filed), "trace-sink.kind").as_str(),
-        Some("file")
+    assert!(
+        !declared(&declaration).contains_key("trace-sink"),
+        "a derived declaration carries no trace-sink table: {declaration}"
+    );
+    assert!(
+        !declaration.contains("trace-sink"),
+        "nothing names a trace sink: {declaration}"
     );
 }
 
@@ -358,18 +345,19 @@ fn the_declaration_derives_every_source_run_fact() {
         "a diagnostic declaration carries no gate"
     );
 
-    // A sink path holding TOML-significant characters crosses as the value
-    // it is rather than as markup.
+    // A destination holding TOML-significant characters crosses as the
+    // value it is rather than as markup. It is the one free string of the
+    // analyst's the declaration still carries.
     let hostile = AnalystInputs {
-        sink_path: "/tmp/x = \"{y}\" [z]".to_string(),
+        destination: "s-x = \"{y}\" [z]".to_string(),
         ..inputs()
     };
     let declaration =
         weaver_analysis::derive(&parse_record(SOURCE), &hostile).expect("the record is whole");
     assert_eq!(
-        at(&declared(&declaration), "trace-sink.path").as_str(),
-        Some("/tmp/x = \"{y}\" [z]"),
-        "a TOML-significant path stays a value: {declaration}"
+        at(&declared(&declaration), "session").as_str(),
+        Some("s-x = \"{y}\" [z]"),
+        "a TOML-significant destination stays a value: {declaration}"
     );
 }
 
@@ -1352,7 +1340,7 @@ fn derive_requires_and_renders_a_distinct_destination() {
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
             .arg("derive")
             .arg(door.dir.join("record"))
-            .args(["--devices", "0", "--sink", "/tmp/diagnostic.ndjson"])
+            .args(["--devices", "0"])
             .args(as_args)
             .output()
             .unwrap();
@@ -1377,42 +1365,41 @@ fn derive_requires_and_renders_a_distinct_destination() {
     }
 }
 
-/// **A sink path carrying a control character refuses before anything is
-/// written**, per `weaver-types-Spec` section 2: a declared path carries none,
-/// and admin refuses the declaration that would otherwise be written.
+/// **A `--sink` argument refuses by name and writes nothing.** The
+/// declaration carries no `trace-sink` table any more (WeaverAgent act S), so
+/// a caller still naming a sink is told so rather than having the path
+/// dropped without a word.
 ///
-/// Perturbation: remove the control-character check from `run_derive` and the
-/// derivation writes its declaration. Watched under exactly that removal.
+/// Perturbation: accept `--sink` and discard its value in `run_derive` and
+/// the derivation writes its declaration. Watched under exactly that change.
 #[test]
-fn a_sink_path_carrying_a_control_character_refuses_and_writes_nothing() {
+fn a_sink_argument_refuses_by_name_and_writes_nothing() {
     let door = Door::new();
     std::fs::write(door.dir.join("record"), SOURCE).unwrap();
     let out = door.dir.join("derived.toml");
-    for sink in ["/tmp/trace\n", "/tmp/tr\u{7}ace"] {
-        let result = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
-            .arg("derive")
-            .arg(door.dir.join("record"))
-            .args([
-                "--as",
-                "diagnostic",
-                "--devices",
-                "0",
-                "--sink",
-                sink,
-                "--out",
-            ])
-            .arg(&out)
-            .output()
-            .unwrap();
-        assert!(!result.status.success(), "{sink:?} derived");
-        assert!(
-            String::from_utf8_lossy(&result.stderr).contains("control character"),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(!out.exists(), "{sink:?} wrote a declaration");
-        assert!(result.stdout.is_empty(), "{sink:?} printed a declaration");
-    }
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("derive")
+        .arg(door.dir.join("record"))
+        .args([
+            "--as",
+            "diagnostic",
+            "--devices",
+            "0",
+            "--sink",
+            "/tmp/trace.ndjson",
+            "--out",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(!result.status.success(), "--sink derived");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("unknown argument --sink"),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!out.exists(), "--sink wrote a declaration");
+    assert!(result.stdout.is_empty(), "--sink printed a declaration");
 }
 
 // A child may refuse before reading stdin. Its status and stderr still decide

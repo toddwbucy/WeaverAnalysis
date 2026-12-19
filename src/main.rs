@@ -81,8 +81,8 @@ fn main() -> std::process::ExitCode {
         Some(("acts", [record])) => run_acts(record),
         Some(("transcript", rest)) => run_transcript(rest),
         _ => refused(
-            "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> --sink <path> \
-             [--sink-kind file|pipe] [--readout] [--field-depth <n>] [--surprisal] \
+            "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
+             [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
              | preload <trace> - [--through <run>:<turn>] [--as <session>] [--diagnostic] \
              | signals <record> [spike-bar] [--deposit <path>] \
@@ -114,8 +114,6 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         readout: false,
         field_depth: None,
         surprisal: false,
-        sink_path: String::new(),
-        sink_kind: weaver_analysis::declare::SinkKind::File,
     };
     let mut out: Option<String> = None;
     let refused = |why: String| {
@@ -153,23 +151,6 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
                 };
                 inputs.destination = value.clone();
             }
-            "--sink" => {
-                let Some(value) = it.next().filter(|v| !v.starts_with("--")) else {
-                    return refused("--sink takes a path".to_string());
-                };
-                inputs.sink_path = value.clone();
-            }
-            "--sink-kind" => {
-                let Some(value) = it.next().filter(|v| !v.starts_with("--")) else {
-                    return refused("--sink-kind takes file or pipe".to_string());
-                };
-                match weaver_analysis::declare::SinkKind::parse(value) {
-                    Some(kind) => inputs.sink_kind = kind,
-                    None => {
-                        return refused(format!("--sink-kind is file or pipe, not {value}"));
-                    }
-                }
-            }
             "--readout" => inputs.readout = true,
             "--surprisal" => inputs.surprisal = true,
             "--field-depth" => {
@@ -199,28 +180,13 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
             }
         }
     }
-    let (Some(trace), false, false) = (
-        trace,
-        inputs.devices.is_empty(),
-        inputs.sink_path.is_empty(),
-    ) else {
+    let (Some(trace), false) = (trace, inputs.devices.is_empty()) else {
         eprintln!(
             "{}",
-            serde_json::json!({"analysis_refusal": "derive takes <trace>, --devices, and --sink"})
+            serde_json::json!({"analysis_refusal": "derive takes <trace> and --devices"})
         );
         return std::process::ExitCode::FAILURE;
     };
-    // **A sink path carrying a control character is refused before anything
-    // is written**, per `weaver-types-Spec` section 2's election that a path
-    // in a declaration carries none: every reader in the suite must agree on
-    // what a path is, and admin would refuse the declaration this writes.
-    if inputs.sink_path.chars().any(char::is_control) {
-        eprintln!(
-            "{}",
-            serde_json::json!({"analysis_refusal": "the sink path carries a control character, which weaver-types-Spec section 2 elects a declared path never carries"})
-        );
-        return std::process::ExitCode::FAILURE;
-    }
     let Ok(text) = read_stream(&trace) else {
         eprintln!(
             "{}",

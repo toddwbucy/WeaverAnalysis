@@ -60,7 +60,7 @@ pub mod stream;
 pub mod transcript;
 
 pub use capture::{Capture, Comparison, Provenance, compare};
-pub use declare::{AnalystInputs, DeriveRefusal, SinkKind, derive};
+pub use declare::{AnalystInputs, DeriveRefusal, derive};
 pub use field::{Address, Answer, FieldReader};
 pub use lens::{
     Lens, LensRefusal, Manifest, Unembedding, WeightsDigest, manifest_path_for, read_manifest,
