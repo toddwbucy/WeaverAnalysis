@@ -72,8 +72,8 @@ the operator's ruling of 2026-10-05.
 
 To exercise the binary rather than its tests, `target/debug/weaver-analysis` with no
 arguments prints the usage line; `read tests/fixtures/diagnostic-certified.ndjson`
-answers `certified`; `derive tests/fixtures/serving-source.ndjson --as s --devices 0
---sink /tmp/x` prints a declaration. A live serving trace from a WeaverAgent box is
+answers `certified`; `derive tests/fixtures/serving-source.ndjson --as s --devices 0`
+prints a declaration. A live serving trace from a WeaverAgent box is
 refused by `read` (not a diagnostic-trace) and, when it holds several runs, by `derive`
 (`MemberDisagrees` naming the two runs). Read a refusal before treating it as a defect:
 each names its ground.

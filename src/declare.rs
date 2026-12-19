@@ -4,17 +4,19 @@
 //! section 3's third projection and the charter's section 3 as amended on
 //! issue #394: every fact of the source run comes from the record, so the
 //! diagnostic run is correct to the run and never to the analyst's memory.
-//! Four members are the analyst's inputs - device placement, the readers'
-//! elections, the diagnostic sink, and destination - and one, the tool set,
-//! takes the fixed spelling the Spec names for a member the record does not
-//! carry and a run under this binding never reads.
+//! Three members are the analyst's inputs - device placement, the readers'
+//! elections, and destination - and one, the tool set, takes the fixed
+//! spelling the Spec names for a member the record does not carry and a run
+//! under this binding never reads. No `trace-sink` table is written: the
+//! agent's trace streams out of its admin service to Weaver Web, and the
+//! declaration grammar dropped the table (WeaverAgent act S).
 
 use crate::record::{Event, value_at};
 
-/// The analyst's four inputs, the charter's exceptions each for its own
+/// The analyst's three inputs, the charter's exceptions each for its own
 /// reason: the record deliberately names no silicon, the readers are the
-/// analyst's question, the sink is the new record's home, and the destination
-/// names the diagnostic session separately from the source evidence.
+/// analyst's question, and the destination names the diagnostic session
+/// separately from the source evidence.
 #[derive(Debug, Clone)]
 pub struct AnalystInputs {
     pub destination: String,
@@ -22,39 +24,6 @@ pub struct AnalystInputs {
     pub readout: bool,
     pub field_depth: Option<u32>,
     pub surprisal: bool,
-    pub sink_path: String,
-    /// **The sink's shape is part of the analyst's input**, per
-    /// `weaver-analysis-Spec` section 3: a pipe elects that the run
-    /// retains nothing and the reading is taken as the stream drains, a
-    /// file declines that licence and keeps a capture. A derivation that
-    /// could write only one shape would make the election this crate's.
-    pub sink_kind: SinkKind,
-}
-
-/// The shapes admin opens, of those an analyst elects here. The floor
-/// carries a third, the socket, which no reading has asked for yet and
-/// which this crate does not derive rather than deriving it untested.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum SinkKind {
-    File,
-    Pipe,
-}
-
-impl SinkKind {
-    pub fn parse(text: &str) -> Option<SinkKind> {
-        match text {
-            "file" => Some(SinkKind::File),
-            "pipe" => Some(SinkKind::Pipe),
-            _ => None,
-        }
-    }
-
-    fn declared(self) -> &'static str {
-        match self {
-            SinkKind::File => "file",
-            SinkKind::Pipe => "pipe",
-        }
-    }
 }
 
 /// Why a derivation refused, naming the member: disagreement is a question
@@ -230,10 +199,6 @@ pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, Derive
     decoder.insert("tunable-values".into(), tunable.into());
     let mut spu = toml::Table::new();
     spu.insert("decoder".into(), decoder.into());
-    let mut sink = toml::Table::new();
-    sink.insert("kind".into(), inputs.sink_kind.declared().into());
-    sink.insert("path".into(), inputs.sink_path.clone().into());
-    sink.insert("create".into(), true.into());
 
     let mut declaration = toml::Table::new();
     declaration.insert("session".into(), inputs.destination.clone().into());
@@ -244,7 +209,6 @@ pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, Derive
     // 2026-10-16 and its parse refuses it by name.
     declaration.insert("tool-set".into(), toml::Value::Array(Vec::new()));
     declaration.insert("spu-instruction".into(), spu.into());
-    declaration.insert("trace-sink".into(), sink.into());
     Ok(toml::to_string(&declaration).expect("a table of strings, numbers and tables writes"))
 }
 

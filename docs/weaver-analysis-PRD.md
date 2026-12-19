@@ -160,12 +160,12 @@ effective sampling and its bounds name, the source session's own name -
 because every value an analyst re-types into a
 declaration is a chance to be correct to memory instead of to the run,
 which is the record-silent-property defect class entering through the
-config file. Four facts stay the analyst's to declare, each for its own
+config file. Three facts stay the analyst's to declare, each for its own
 reason. **Device placement**, because the record deliberately names no
 silicon and a replay on other silicon is a legitimate act the record must
 not forbid. **The readers' elections**, riding the declaration per apex
-section 8, the analyst's question and never the source's property. **The
-diagnostic sink**, the new record's home. **The diagnostic destination session**,
+section 8, the analyst's question and never the source's property. **The diagnostic
+destination session**,
 a name distinct from the source because a new selection creates different holdings.
 The derived declaration and the diagnostic preload name that same destination. A member
 the record does
@@ -206,13 +206,11 @@ from anything here. Whether the reading trails the run or runs beside it
 follows the same way. **No separate diagnostic delivery contract is introduced
 and none is owed**, because a sink's reader is downstream of it rather than a
 party to it, which is the position every consumer of a serving trace already
-occupies, per `weaver-trace-PRD` section 1. **What governs the sink is
-unchanged and reaches both kinds**: the declaration carries `trace-sink` under
-either binding per `weaver-types-Spec` section 2, admin opens it by its
-discriminant and holds its custody per `weaver-admin-Spec` section 5, and
-`weaver-admin-operator-contract` section 3 governs what crosses out and whose
-durability it is. This crate inherits that arrangement rather than standing
-outside it.
+occupies, per `weaver-trace-PRD` section 1. **The declaration carries no
+`trace-sink` table under either binding**: the agent's trace streams out of its
+admin service to Weaver Web, the declaration grammar dropped the table, and admin
+refuses a declaration that names it (WeaverAgent act S). This crate's derivation
+writes none and inherits that arrangement rather than standing outside it.
 
 **Where the sink is a file, the kept record is the capture artifact, and
 this clause is what a kept capture must carry to be one.** Per the cell
