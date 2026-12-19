@@ -488,16 +488,13 @@ from: weaver-analysis
 to: analysis-declaration-derives-from-the-record
 ```
 
-**Four members are the analyst's inputs and two take fixed values.**
-Device placement, the readers' elections, the diagnostic sink, and the distinct
-diagnostic destination arrive from the invocation, per the charter's four exceptions.
-**The sink's
-input carries its shape and not only its name**: the charter has this
-crate assume no discriminant, so the analyst who elects a pipe is electing
-that the run retains nothing and the reading is taken as the stream
-drains, and the analyst who elects a file is declining that licence and
-keeping a capture. A derivation that could only write one shape would
-make that election the crate's rather than the operator's. `binding-kind` is
+**Three members are the analyst's inputs and two take fixed values.**
+Device placement, the readers' elections, and the distinct diagnostic destination
+arrive from the invocation, per the charter's three exceptions. **No `trace-sink`
+table is written**: the agent's trace streams out of its admin service to Weaver Web,
+the declaration grammar dropped the table, and admin refuses a declaration naming it
+(WeaverAgent act S). `derive` takes no sink argument and refuses `--sink` by name.
+`binding-kind` is
 `diagnostic` by construction and `tool-set` takes the empty list - the fixed values
 for members the record does not carry and a run under this binding never reads,
 stated here so the derivation writes a spelling rather than a guess. **No
