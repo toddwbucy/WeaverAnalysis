@@ -1365,41 +1365,47 @@ fn derive_requires_and_renders_a_distinct_destination() {
     }
 }
 
-/// **A `--sink` argument refuses by name and writes nothing.** The
-/// declaration carries no `trace-sink` table any more (WeaverAgent act S), so
-/// a caller still naming a sink is told so rather than having the path
-/// dropped without a word.
+/// **A retired sink argument refuses by name, wherever it stands, and writes
+/// nothing.** The declaration carries no `trace-sink` table any more
+/// (WeaverAgent act S), so a caller still naming a sink is told so rather
+/// than having the path dropped without a word, or `--sink` taken for the
+/// trace when it stands first.
 ///
 /// Perturbation: accept `--sink` and discard its value in `run_derive` and
-/// the derivation writes its declaration. Watched under exactly that change.
+/// the derivation writes its declaration; drop the retired arm and the case
+/// with `--sink` first names `/tmp/trace.ndjson` instead. Watched under
+/// exactly those changes.
 #[test]
 fn a_sink_argument_refuses_by_name_and_writes_nothing() {
     let door = Door::new();
-    std::fs::write(door.dir.join("record"), SOURCE).unwrap();
+    let record = door.dir.join("record");
+    std::fs::write(&record, SOURCE).unwrap();
+    let record = record.to_str().expect("a UTF-8 path").to_string();
     let out = door.dir.join("derived.toml");
-    let result = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
-        .arg("derive")
-        .arg(door.dir.join("record"))
-        .args([
-            "--as",
-            "diagnostic",
-            "--devices",
-            "0",
-            "--sink",
-            "/tmp/trace.ndjson",
-            "--out",
-        ])
-        .arg(&out)
-        .output()
-        .unwrap();
-    assert!(!result.status.success(), "--sink derived");
-    assert!(
-        String::from_utf8_lossy(&result.stderr).contains("unknown argument --sink"),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    assert!(!out.exists(), "--sink wrote a declaration");
-    assert!(result.stdout.is_empty(), "--sink printed a declaration");
+    let out_arg = out.to_str().expect("a UTF-8 path").to_string();
+    for (retired, arguments) in [
+        ("--sink", vec![&record[..], "--sink", "/tmp/trace.ndjson"]),
+        ("--sink", vec!["--sink", "/tmp/trace.ndjson", &record[..]]),
+        ("--sink-kind", vec![&record[..], "--sink-kind", "pipe"]),
+    ] {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+            .arg("derive")
+            .args(&arguments)
+            .args(["--as", "diagnostic", "--devices", "0", "--out", &out_arg])
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{arguments:?} derived");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(&format!("{retired} is retired")),
+            "{arguments:?}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(!out.exists(), "{arguments:?} wrote a declaration");
+        assert!(
+            result.stdout.is_empty(),
+            "{arguments:?} printed a declaration"
+        );
+    }
 }
 
 // A child may refuse before reading stdin. Its status and stderr still decide

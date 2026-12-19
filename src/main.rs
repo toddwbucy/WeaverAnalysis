@@ -151,6 +151,16 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
                 };
                 inputs.destination = value.clone();
             }
+            // **A retired sink argument refuses by name, wherever it
+            // stands.** The declaration carries no `trace-sink` table
+            // (WeaverAgent act S), and a caller still naming one is told so
+            // rather than having its token taken for the trace or its path
+            // dropped without a word.
+            retired @ ("--sink" | "--sink-kind") => {
+                return refused(format!(
+                    "{retired} is retired: the declaration carries no trace-sink table, the trace streaming to Weaver Web"
+                ));
+            }
             "--readout" => inputs.readout = true,
             "--surprisal" => inputs.surprisal = true,
             "--field-depth" => {
