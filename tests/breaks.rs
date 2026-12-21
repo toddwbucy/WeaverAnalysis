@@ -468,3 +468,37 @@ fn signals_refuses_a_break_that_may_have_taken_the_opening() {
         "{error}"
     );
 }
+
+#[test]
+fn compare_runs_checks_the_left_side_too() {
+    let scratch = Scratch::new();
+    let events = events(TWO_LOADS);
+    let first = run_of(events[0]);
+    let split = events.iter().position(|e| run_of(e) != first).unwrap();
+    let gapped = scratch.write(
+        "left-gapped.feed",
+        &wrapped(&events[..split], Some(2), &[Put::Body("gap", GAP)], true),
+    );
+    let open = scratch.write(
+        "left-open.feed",
+        &wrapped(&events[..split], None, &[], false),
+    );
+    let right = scratch.write("right.feed", &wrapped(&events[split..], None, &[], true));
+    let incomparable = |left: &str| {
+        let out = verb(&["compare-runs", left, &right]);
+        assert_eq!(out.status.code(), Some(1), "{left}");
+        assert!(out.stdout.is_empty(), "{left}");
+        let detail: Value = serde_json::from_slice(&out.stderr).unwrap();
+        detail["incomparable"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        incomparable(&gapped),
+        format!("run {first} holds a break at line 6 of {gapped}, its first, a gap: {SENTENCE}")
+    );
+    assert_eq!(
+        incomparable(&open),
+        format!(
+            "run {first}'s file {open} holds no `end`: a run still being written is not compared"
+        )
+    );
+}

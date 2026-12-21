@@ -2234,13 +2234,14 @@ trace dependency, rather than through a new link from this crate.
   run's file missing its `end`, watched to fail when the `end` is not asked for.
   Diagnostic `signals` reads past a break after the bracket's close and asks for no
   `end`, and a serving series reads across a break without its digest, each watched.
-  `compare-runs` answers incomparable over a run with a break and one without its
-  `end`, watched to fail when the check is removed, and checks each side in its own
-  input where both carry a run of one name, watched to fail when the right side is
-  looked for in the left input. `signals` refuses a break before a run's file's first
-  event, watched to fail when the refusal is removed and when the count of breaks
-  before the first event is not kept. `lens` makes the same refusal by
-  the same code and has no test of its own, since no fixture carries a lens.
+  `compare-runs` answers incomparable over a run with a break and one without its `end`,
+  watched to fail when the check is removed, and checks each side in its own input where
+  both carry a run of one name, watched to fail when the right side is looked for in the
+  left input. Each side is watched: a break or a missing `end` in the left input, the
+  right clean, fails when the left side's check is removed. `signals` refuses a break
+  before a run's file's first event, watched to fail when the refusal is removed and
+  when the count of breaks before the first event is not kept. `lens` makes the same
+  refusal by the same code and has no test of its own, since no fixture carries a lens.
 - The transcript says each break at its place (`tests/breaks.rs`): its line stands
   between an output and its measurement and the two are not joined, watched to fail
   when the line is dropped and when the join is made across it. A break before the
