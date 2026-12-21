@@ -234,8 +234,8 @@ The record carries the drawn tokens as identifiers and each generation's text wh
 no per-token text, so no reading derives one.
 
 **A break in a run's file is a `transcript` line of its own, as of 2026-12-21.** It
-stands at the break's place, carrying `run` and `break`: the break's `line`, `kind` and
-`sentence`, as the header's `feeds` names them (section 2.4). No line joins a turn
+stands at the break's place, carrying `run` and `break`: the break as the header's
+`feeds` names it (section 2.4). No line joins a turn
 across it. The numbering of section 2.2's entries holds across a `gap` as it stands.
 A generation whose `model.measurement` a `gap` took has no entry, and its line no
 `generation`, as for any measurement that never landed. One whose `model.request` a
@@ -376,8 +376,10 @@ the `load` event carrying them since 2026-09-06 for this reason, and that charte
 list moves with this act. **The record's runner rides beside them, as of 2026-12-21**:
 the `load` event's `runner`, `interpreter` and `tree-sha256`, crosses whole as the
 record spelled it, in the code identity as `runner`, present only where the record
-carries one (`weaver-trace-Spec` section 3). Its absence means a run with no runner, or
-an emitter older than 2026-12-21
+carries one. The member is the operator's approval of 2026-12-21. `weaver-trace-Spec`
+section 3 does not carry it yet, since WeaverAgent writes it there in its runner step,
+not yet started. Its absence means a run with no runner, or an emitter older than
+2026-12-21
 - **the task's verdict** where the record carries one, the predicate the task answered,
   `passed`, whether it held, and `ratio`, the run's `measured` count over the task's
   `denominator`, per issue #523. **The ratio crosses as its two terms and never as a
@@ -495,17 +497,20 @@ them where they were. The header carries:
   and what the feed's envelope showed (`weaver-analysis-Spec` sections 2 and 5):
   - `form`, `feed` for a run's file from Weaver Web's store or `record` for a bare
     record. A bare record's entry carries nothing more.
-  - `first` and `last`, the line numbers, `first_prev`, the first line's `prev`, and
-    `last_hash`, the sha256 of the copy's last whole line, whether or not it is an `end`.
+  - `first` and `last`, the feed numbers of the copy's first and last feed lines,
+    `first_prev`, the first's `prev`, and `last_hash`, the sha256 of that last feed
+    line, whether or not it is an `end`. A line past it that is no feed line, or does
+    not parse, is said as its break and is never the last.
   - `end_hash` and `end_reason`, the sha256 of the run's `end` line and its `reason`,
     where the copy holds the `end`.
   - `started`, `on_full` and `buffer`, as the run's `run` line names them.
   - `unknown`, the count of bodies the emitter does not know.
-  - `breaks`, each with its `line`, its `kind` and its `sentence`. The kinds are
-    `not_feed`, `skip`, `repeat`, `order`, `chain`, `feed_line`, `gap`, `malformed`,
-    `partial`, `suffix`, `run_line` and `after_end`, as `weaver-analysis-Spec` section 2
-    names them. A copy whose run's `end` was not in it says so by `end_reason`'s
-    absence, not by a break.
+  - `breaks`, each with its `position` in the copy, its `line` where the line holds a
+    feed number, its `kind` and its `sentence`, and an `after_end` with its `count`. The
+    kinds are `not_feed`, `skip`, `repeat`, `order`, `chain`, `feed_line`, `unparsed`,
+    `gap`, `malformed`, `partial`, `suffix`, `run_line` and `after_end`, as
+    `weaver-analysis-Spec` section 2 names them and spells their sentences. A copy whose
+    run's `end` was not in it says so by `end_reason`'s absence, not by a break.
 
   Present where `records` is. Where it is not, the same member rides a closing line of
   its own, the reading's last, whose one member is `feeds` and which carries no

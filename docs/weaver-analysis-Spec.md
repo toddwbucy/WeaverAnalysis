@@ -116,7 +116,8 @@ opens no database.
 
 **Which verbs take several files:**
 - **One run's file:** `signals`, `field`, `read` and `derive`, each reading one run.
-- **One capture, by path alone:** `lens`, which takes no `-` (below).
+- **One capture, by path alone:** `lens`, which takes no `-`, wherever its reading runs
+  (section 7).
 - **One or more, in feed order, read as one record:** `runs`, `acts`, `transcript` and
   `preload`.
   - A session's runs lie in several files, and `preload --through` cuts across them.
@@ -357,12 +358,11 @@ above binds the event inside it unchanged.
 file is read as bytes, split at each newline, and UTF-8 is judged line by line. So a line
 whose bytes are not UTF-8 is a `not_feed` break, or a `partial` one where it is the last
 line and has no newline. A copy cut inside a character, as a copy taken mid-write can
-be, still reads to that line. The bare record's road is
-unchanged.
-- **Its shape:** it begins `{"n":`, an integer from 1, `,"prev":"`, 64 lowercase
-  hexadecimal digits, `","`, the body's name and `":`, and it ends `}`. The service
-  writes each line once with no whitespace and in that order, so a byte check is exact
-  and no parse decides it.
+be, still reads to that line. The bare record's road is unchanged.
+- **Its shape:** it begins `{"n":`, a decimal integer from 1 with no leading zero,
+  `,"prev":"`, 64 lowercase hexadecimal digits, `","`, the body's name and `":`, and it
+  ends `}`. The service writes each line once with no whitespace and in that order, so a
+  byte check is exact and no parse decides it.
 - **Its hash:** the sha256 of those bytes.
 - **The chain:** each line's `prev` is checked against the hash of the line before it.
   The first line's `prev` cannot be checked from inside a run's file, since the line
@@ -395,6 +395,14 @@ unchanged.
   and it is read as one.
 - **A body this crate does not know** is kept in its place, checked in the chain and
   counted, and is read by no reader, as section 8.5.1 asks of a catcher.
+- **A body that passes the shape check and does not parse is an `unparsed` break.**
+  That covers a body that is not JSON, a `run`, `gap`, `end` or `on_full` lacking a
+  member section 8.5.1 names, and an `event` body that is not one event with its
+  envelope. **It never falls to the bare record's skip of a malformed line**: a silent
+  skip of an unreadable event is the defect this part exists to end.
+- **An `end` naming a reason this crate does not know** still ends the run. Its reason
+  crosses as spelled, and it is counted with the unknown bodies. Section 8.5.1 adds a
+  reason only by amendment, as it adds a body.
 
 **A run's file opens with its `run` line and closes with its `end` line.**
 - A copy whose first feed line is not a `run` holds a suffix of the run, and says so as
@@ -420,11 +428,14 @@ header spells it by:
 - a partial last line, `partial`;
 - a copy whose first feed line is not its run's `run` line, `suffix`;
 - a `run` line that is not the copy's first feed line, `run_line`;
+- a body that passes the shape check and does not parse, `unparsed`;
 - any line after the run's `end`, `after_end`.
 
 The last two are a copy holding more than one run's lines, or holding lines past its
 run. Weaver Web closes a run's file at its `end`, and at a `run` line that comes while
-the run is open. So neither shape is a run, and neither is read as one.
+the run is open. So neither shape is a run, and neither is read as one. **Events past a
+`run_line`, or after the run's `end`, reach no reader.** The run read is the lines
+before them, and the break says what was not read.
 
 A copy without the run's `end` is said by the `end`'s absence and is not a break: a run
 still open is not a fault of the copy.
@@ -437,28 +448,57 @@ still open is not a fault of the copy.
   line after it is judged, on both its `n` and its `prev`, against the last line in
   order. That is the first copy of a repeated number, which stands, as
   `weaver-web-Spec` section 7.11 keeps the line held first.
-- **A `not_feed` line** holds no number and no `prev` the check can trust. The feed line
-  after it is not judged on its `n` or its `prev`, as after a skip, and the check
-  resumes from it.
+- **A `not_feed` line** holds no number and no `prev` the check can trust, and it does
+  not count toward the chain or the numbering. The feed line after it is judged on its
+  `n` and its `prev` against the last line in order, as any line is. So a hole or a
+  repeat just past it is still said. Where its `n` says a line is missing, the skip rule
+  above holds, and its `prev` is not judged.
+- **An `unparsed` line** passed the shape check, so its number and its bytes stand: it
+  counts toward the chain and the numbering as any feed line does, and only its body is
+  not read.
 - **Lines after the run's `end`** are one `after_end` break, naming the first such line
   and how many follow. No other break is said of them: a `run` line or a partial line
   among them is part of that one break.
 
-**The sentences follow `weaver-web-Spec` section 7.11** where it says the same thing, so
-that a tab and the catalog never say one loss two ways:
-- a `gap` under `mark_gap` is "the agent dropped {lines} lines ({bytes} bytes) while its
-  buffer was full";
-- a `gap` under `hold` is "the agent's service closed the run's intake, a flow line not
-  taken within 10 seconds: {lines} lines ({bytes} bytes) read and not kept, and what the
-  worker wrote after is lost";
-- a `malformed` line is "line {n} was not carried: the agent's line was {bytes} bytes and
-  not one JSON object, or past the bound; its digest is {sha256}".
+**Each break carries its `position`**, the line's place in the copy counted from 1, and
+**its `line`**, the feed number, wherever the line holds one. It also carries its kind
+and its sentence. **The sentences follow `weaver-web-Spec` section 7.11** where it says
+the same thing, so that a tab and the catalog never say one loss two ways. The rest are
+this crate's own, marked so below, since 7.11's sentences for a skip and a repeat speak
+of what the service was asked and sent, which a copy cannot know.
+- **`gap` under `mark_gap`** (7.11's): "the agent dropped {lines} lines ({bytes} bytes)
+  while its buffer was full".
+- **`gap` under `hold`** (7.11's): "the agent's service closed the run's intake, a flow
+  line not taken within 10 seconds: {lines} lines ({bytes} bytes) read and not kept, and
+  what the worker wrote after is lost".
+- **`malformed`** (7.11's): "line {n} was not carried: the agent's line was {bytes}
+  bytes and not one JSON object, or past the bound; its digest is {sha256}".
+- **`chain`** (7.11's): "line {n} does not follow line {n-1}: the chain breaks here".
+- **`skip`** (this crate's), naming the first line missing: "line {n} is not in this
+  copy", or "lines {first} to {last} are not in this copy".
+- **`repeat`** (this crate's), naming the second copy: "line {n} stands twice in this
+  copy: the first stands".
+- **`order`** (this crate's), naming the line: "line {n} stands out of its place, after
+  line {m}".
+- **`not_feed`** (this crate's), naming the position alone: "the copy's line at position
+  {position} is not a feed line: it is not read".
+- **`unparsed`** (this crate's): "line {n}'s {body} does not parse: it is not read".
+- **`feed_line`** (this crate's): "line {n} opens a feed inside a run's file".
+- **`partial`** (this crate's), naming the position alone: "the copy's last line, at
+  position {position}, has no newline: it is not read".
+- **`suffix`** (this crate's), naming the copy's first feed line: "the copy begins at
+  line {n}, not at its run's `run` line".
+- **`run_line`** (this crate's), naming the `run` line: "line {n} opens another run:
+  what follows is not read".
+- **`after_end`** (this crate's), naming the first line past the `end` and carrying
+  `count`, the lines past it: "{count} lines follow the run's `end` at line {n}: they
+  are not read".
 
 **A `gap` is said by the setting in force when it came**, as `weaver-web-Spec` section
 7.11 says it: the `run` line's setting, or the last `on_full` before the `gap`. Where the
-copy holds neither, as a `suffix` can, the setting is not in the copy, and the sentence
-says so: "the agent's service did not carry {lines} lines ({bytes} bytes); the setting
-in force is not in this copy".
+copy holds neither, as a `suffix` can, the setting is not in the copy, and the sentence,
+this crate's own, says so: "the agent's service did not carry {lines} lines ({bytes}
+bytes); the setting in force is not in this copy".
 
 **One case names the wrong cause under that rule, and it is raised rather than worked
 around.** Section 8.5.4 writes a count still pending from `mark_gap` as its `gap` after
@@ -1215,7 +1255,7 @@ storage.
 
 **On a stream the analyst names the positions, and the default spread is the file's
 alone.** A spread over the whole record cannot be chosen without the whole record, and a
-reader that buffered to find one would have kept what the pipe exists not to keep, so a
+reader that buffered to find one would have kept what a drain exists not to keep, so a
 stream with no named positions refuses rather than silently retaining. **The file's
 default spread is eight positions**, defined here since 2026-09-04 because the clause
 named one and nothing defined it, which left the file branch refusing with an empty
@@ -1447,9 +1487,11 @@ the rest of the code identity are the operator's, per the charter's section 3, w
 already has this crate read the device model from a deposit to bound a licence.
 
 **The record's runner crosses beside its `stack`, as of 2026-12-21.**
-- **The member:** WeaverAgent's runner step adds `runner` to the `load` event's
-  elections (`weaver-trace-Spec` section 3). It is present only where the agent has the
-  runner, and it holds `interpreter` and `tree-sha256`.
+- **The member:** `runner`, on the operator's approval of 2026-12-21, is a member of
+  the `load` event's elections that WeaverAgent's runner step will write. It is present
+  only where the agent has the runner, and it holds `interpreter` and `tree-sha256`.
+  `weaver-trace-Spec` section 3 does not carry it yet: WeaverAgent writes it there in
+  the runner step, not yet started, and this clause cites that section once it does.
 - **Why it crosses:** it is code identity the record carries, as the organ binaries are.
 - **How it crosses:** whole, as the record spelled it, in the summary's code identity
   beside `stack`, and absent where the record holds none.
@@ -1734,8 +1776,10 @@ diagnostic record before writing a line.
 2026-12-21, per `weaver-analysis-web-contract` section 2.4, in a member of its own,
 `feeds`. It holds one entry per input, in invocation order, each carrying:
 - `form`: `feed` or `record`;
-- for the feed form, `first` and `last` (the line numbers), `first_prev`, and
-  `last_hash`, the sha256 of the copy's last whole line, whether or not it is an `end`;
+- for the feed form, `first` and `last`, the feed numbers of the copy's first and last
+  feed lines, `first_prev`, the first's `prev`, and `last_hash`, the sha256 of that last
+  feed line, whether or not it is an `end`. A `not_feed`, `unparsed` or `partial` line
+  past it is said as its break and is never the last;
 - `end_hash` and `end_reason`, where the copy holds the run's `end`;
 - the `run` line's `started`, `on_full` and `buffer`;
 - `unknown`, the count of bodies this crate does not know;
@@ -1768,19 +1812,27 @@ So no break a reading drained is left unsaid.
   So `transcript`'s `generation` index still joins the summary's entry.
 - **`compare-runs`:** answers incomparable where either run holds a break, naming the
   run and the line. Two runs that each lost lines are not two runs of equal evidence.
-- **`acts`, `field` and `lens`:** read what stands and carry the breaks in the header,
-  or on the closing line where the header cannot. `lens` and `field` already refuse a
-  missing column by name.
+- **`acts` and `field`:** read what stands and carry the breaks in the header, or on the
+  closing line where the header cannot. `field` already refuses a missing column by
+  name.
 
-**`read`, `compare`, `derive` and `preload` refuse over a copy holding any break, or
-missing its run's `end`**, naming the first break or the missing `end`. A copy without
-its `end` may be a run still being written, and closed runs are what these verbs read.
+**`read`, `compare`, `derive` and `preload` refuse over a run's file holding any break,
+or missing its `end`**, naming the first break or the missing `end`. A copy without its
+`end` may be a run still being written, and closed runs are what these verbs read. A
+bare record has no `end` line, so the missing-end refusal is the feed form's alone.
 `compare-runs` answers incomparable over the same. Each would otherwise be correct to a
 run that never was:
 - a certification gate read over lines the copy does not hold;
 - two captures compared where either is missing lines;
 - a replay composed from a run missing lines;
 - a declaration composed from a run missing lines.
+
+**`signals` and `lens` over a diagnostic record refuse as `read` does**, over any break
+they drain before the bracket's close. Each gates on certification, as `read` does, and
+a reading of a certified replay over lines the copy does not hold would picture a run
+that never was. What follows the close they do not drain, so it is said on their
+closing line only as far as they drained. Over a serving record `signals` reads what
+stands, and the run loses its digest (above).
 
 ```graph
 node: analysis-a-break-stops-the-gating-verbs
@@ -2064,7 +2116,8 @@ above, with its row in the inventory below, as its test lands.
   - accept a line that is not a feed line.
 - **The event crosses byte for byte** (`analysis-feed-event-crosses-byte-for-byte`).
   Each fixture wrapped as a run's file gives the readings and run digests of its bare
-  record. This fails when the body is re-encoded.
+  record, apart from the header's `records` and `feeds`, which name each input as read.
+  This fails when the body is re-encoded.
 - **Every break is said** (`analysis-feed-says-every-break`). Each break kind of
   section 2, built into a run's file, is named in the header, or on the closing line
   for `field` and for diagnostic `signals` and `lens`. This fails when any one is
@@ -2074,7 +2127,8 @@ above, with its row in the inventory below, as its test lands.
   skipped.
 - **A break stops the gating verbs** (`analysis-a-break-stops-the-gating-verbs`).
   `read`, `compare`, `derive` and `preload` refuse over a run's file holding a `gap`,
-  and over one missing its `end`. This fails when either refusal is removed.
+  and over one missing its `end`, and `signals` and `lens` over a diagnostic run's file
+  holding a `gap` before its close. This fails when any refusal is removed.
 - **The runner crosses whole**, beside `stack`. The output is byte-equal with and
   without `runner` everywhere else.
 - **The real service output** is two recordings of WeaverAgent's trace contract test,
