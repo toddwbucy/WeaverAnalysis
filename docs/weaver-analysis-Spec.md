@@ -133,14 +133,15 @@ opens no database.
   holding both runs, as `two-loads.ndjson` does.
 - **Two:** `compare`, a capture for each side.
 
-The usage line widens to this in the code sub-act that wires the feed in (section 6).
+The usage line names these counts, as of 2026-12-21.
 
 **A bare record is read on either road**: the recorder's lines with no feed envelope.
 That covers this repository's fixtures, the evidence from before version 11, and the
 measurement drivers' output.
 - **A path** may name either form, and the first line of either form decides which
   (section 2).
-- **Standard input** stays for a bare record, as before.
+- **Standard input** stays for a bare record, as before. It is read by the same rule, so
+  its first line of either form decides, and it stands only as the sole input.
 
 Section 2 states the feed's parse, and section 5 what a reading says of it.
 
@@ -345,7 +346,10 @@ above binds the event inside it unchanged.
 
 **Two forms are read, and the first line of either form tells them apart.**
 - A feed line opens `{"n":`, and the input is a run's file from Weaver Web's store.
-- A line whose envelope stands at the top level is a bare record, read as before.
+- A line whose envelope stands at the top level is a bare record, read as before. That
+  is a line holding a `sequence`, a `run` and a `kind`, as the most lenient reader
+  takes it: `signals` and `runs` read a record written before the envelope carried
+  `session`, so the form asks for no `session` either.
 - Lines of neither form before that line are what each form makes of them: a bare
   record skips them, as the reader rules above skip a malformed line, and a run's file
   says each as a break.
@@ -1806,7 +1810,9 @@ and `lens` over a diagnostic record, which stop at the bracket's close.
 - **The closing line's one member is `feeds`.** It carries no `header`, so it is told
   from the reading's own lines by that member alone.
 - **Each entry is the header's entry, with `drained`.** That is the last line number
-  the reading drained of that input, absent where it drained the input to its end.
+  the reading drained of that input, absent where it drained the input to its end. A
+  bare record's entry carries none, having no numbers, and an input the reading never
+  reached, since it stopped in an earlier one, has an empty entry.
 
 So no break a reading drained is left unsaid.
 
@@ -2121,25 +2127,35 @@ trace dependency, rather than through a new link from this crate.
   when a skip is accepted, and when a line with a leading zero in its number is
   accepted as a feed line. Each other rule of section 2's check, each body, each end
   of the run and each break kind with its sentence has its own test there, and each
-  test is watched by a perturbation of its own. The check is not yet in front of any
-  verb, which `act/trace-store`'s next part does.
+  test is watched by a perturbation of its own.
+- The event crosses byte for byte (`tests/store.rs`), as of 2026-12-21. Each fixture's
+  runs, each wrapped as a run's file, give the readings, the run digests and the
+  refusals of the bare record, apart from the header's `records` and `feeds` and the
+  closing line. That covers `runs`, `acts`, `transcript`, `signals`, `field`, `read`,
+  `derive`, `preload`, `compare` and `compare-runs`, `two-loads.ndjson` and
+  `admin-acts.ndjson` as several files read as one record. Watched to fail when the
+  body is re-encoded on the drain's road, and again on the road that holds a record
+  whole. `lens` takes the drain's road and is not in the comparison, since no fixture
+  here carries a lens and its weights.
+- Every break is said (`tests/store.rs`, beside `tests/feed.rs` above): run files
+  holding all thirteen kinds name each in the header's `feeds`, with its position and
+  its sentence, and no run read across one is whole. Watched to fail when one kind is
+  dropped from `feeds`. The closing line carries `feeds` for `field` and for
+  diagnostic `signals`, with `drained` where the reading stopped, watched to fail when
+  `field`'s closing line is dropped. `lens` writes it by the same code and has no test
+  of its own over a run's file.
+- A run is whole only from a clean file (`tests/store.rs`): a `gap` in one of
+  `two-loads`'s two files takes that file's run's digest and leaves the other's, watched
+  to fail when a break in one file takes every run's digest; and a file without its
+  `end` gives no digest in `runs` or `signals`, watched to fail when the `end` is not
+  asked for.
+- An absent input refuses (`tests/store.rs`): a path naming no file refuses every verb
+  by name and writes nothing, watched to fail when the input is skipped. Standard input
+  beside another input refuses, watched to fail when the check is removed.
 
 **Owed by `act/trace-store`, and not yet built.** Each claim the act adds to sections 2
 and 5 is watched by a perturbation. The code sub-acts move each item into the lists
 above, with its row in the inventory below, as its test lands.
-- **The event crosses byte for byte** (`analysis-feed-event-crosses-byte-for-byte`).
-  Each fixture wrapped as a run's file gives the readings and run digests of its bare
-  record, apart from the header's `records` and `feeds`, which name each input as read.
-  This fails when the body is re-encoded.
-- **Every break is said** (`analysis-feed-says-every-break`). Each break kind of
-  section 2, built into a run's file, is named in the header, or on the closing line
-  for `field` and for diagnostic `signals` and `lens`. This fails when any one is
-  dropped, and when the run is read as whole across one. Its first half is built: each
-  kind and its sentence, as the check finds it, is watched in `tests/feed.rs` above.
-  The header and the closing line are owed.
-- **An absent input refuses** (`analysis-feed-absent-input-refuses`). A path naming no
-  file refuses the reading by name and writes nothing. This fails when the input is
-  skipped.
 - **A break stops the gating verbs** (`analysis-a-break-stops-the-gating-verbs`).
   `read`, `compare`, `derive` and `preload` refuse over a run's file holding a `gap`,
   and over one missing its `end`, and `signals` and `lens` over a diagnostic run's file
@@ -2217,6 +2233,9 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-summary-reports-the-prefix-length` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-run-and-its-conditions` | perturbation: `src/main.rs`, `src/signals.rs`, `src/deposit.rs`, `tests/stream.rs`, `tests/driver.rs` |
 | `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs` |
+| `analysis-feed-event-crosses-byte-for-byte` | perturbation: `src/input.rs`, `src/main.rs`, `tests/store.rs` |
+| `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `tests/feed.rs`, `tests/store.rs` |
+| `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 
 **Where the records sit.** Records remain beside their clauses in sections 1
 through 5. The selection, preflight, destination, report, and summary records
