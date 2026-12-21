@@ -650,17 +650,28 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
             records.push(argument);
         }
     }
+    // **Every input is opened before either is read**, per
+    // `weaver-analysis-Spec` section 2 as of 2026-12-21: an absent second
+    // input refuses before the first is drained, and standard input stands
+    // only as the sole input.
+    let mut opened = match weaver_analysis::input::open_all(&records) {
+        Ok(sources) => sources.into_iter(),
+        Err(why) => return refuse(why),
+    };
     // Each input's read, in invocation order, for the header.
     let read = std::cell::RefCell::new(weaver_analysis::input::Inputs::default());
     let facts = std::cell::RefCell::new(weaver_analysis::header::Facts::default());
-    let collect = |path: &str| -> Result<weaver_analysis::runs::Collector, String> {
+    let collect = |path: &str,
+                   source: Box<dyn std::io::BufRead>|
+     -> Result<weaver_analysis::runs::Collector, String> {
         let mut collector = weaver_analysis::runs::Collector::default();
         let mut facts = facts.borrow_mut();
         let mut both = weaver_analysis::header::Both {
             facts: &mut facts,
             reader: &mut collector,
         };
-        let (drained, inputs) = weaver_analysis::input::drain(&[path], &mut both);
+        let (drained, inputs) =
+            weaver_analysis::input::drain_opened(&[path], vec![source], &mut both);
         let mut read = read.borrow_mut();
         read.entries.extend(inputs.entries);
         read.records.extend(inputs.records);
@@ -684,7 +695,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     };
     let pair = match (records.as_slice(), named) {
         ([one], named) => {
-            let collector = match collect(one) {
+            let collector = match collect(one, opened.next().expect("one input opened")) {
                 Ok(collector) => collector,
                 Err(why) => return refuse(why),
             };
@@ -719,7 +730,14 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
             }
         }
         ([left_path, right_path], named) => {
-            let (left, right) = match (collect(left_path), collect(right_path)) {
+            let (left_source, right_source) = (
+                opened.next().expect("two inputs opened"),
+                opened.next().expect("two inputs opened"),
+            );
+            let (left, right) = match (
+                collect(left_path, left_source),
+                collect(right_path, right_source),
+            ) {
                 (Ok(l), Ok(r)) => (l, r),
                 (Err(why), _) | (_, Err(why)) => return refuse(why),
             };
@@ -1178,10 +1196,14 @@ fn signals_arguments(arguments: &[String]) -> std::process::ExitCode {
 }
 
 fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::process::ExitCode {
-    if let Err(why) = weaver_analysis::input::open_all(&[record]) {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        return std::process::ExitCode::FAILURE;
-    }
+    // The input is opened before the deposit is read, and once.
+    let sources = match weaver_analysis::input::open_all(&[record]) {
+        Ok(sources) => sources,
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+            return std::process::ExitCode::FAILURE;
+        }
+    };
     let deposit = match deposit
         .map(weaver_analysis::deposit::Deposit::read)
         .transpose()
@@ -1198,7 +1220,7 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
         facts: &mut facts,
         reader: &mut reader,
     };
-    let (drained, inputs) = weaver_analysis::input::drain(&[record], &mut both);
+    let (drained, inputs) = weaver_analysis::input::drain_opened(&[record], sources, &mut both);
     if let weaver_analysis::Drained::Refused(why) = drained {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
@@ -1352,9 +1374,10 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
         Ok(address) => address,
         Err(why) => return refused(why),
     };
-    if let Err(why) = weaver_analysis::input::open_all(&[record.as_str()]) {
-        return refused(why);
-    }
+    let sources = match weaver_analysis::input::open_all(&[record.as_str()]) {
+        Ok(sources) => sources,
+        Err(why) => return refused(why),
+    };
     // **Each answer leaves as it completes**, so what the read holds is
     // never more than the one position it was asked for.
     // The first answer leaves before the drain has seen the input's end, so
@@ -1373,7 +1396,8 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
         }
     };
     let mut reader = weaver_analysis::FieldReader::new(address.clone(), run.clone(), &mut emit);
-    let (drained, inputs) = weaver_analysis::input::drain(&[record.as_str()], &mut reader);
+    let (drained, inputs) =
+        weaver_analysis::input::drain_opened(&[record.as_str()], sources, &mut reader);
     match drained {
         weaver_analysis::Drained::Refused(why) => return refused(why),
         weaver_analysis::Drained::Exhausted => reader.finish(),

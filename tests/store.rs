@@ -639,3 +639,97 @@ fn standard_input_stands_only_as_the_sole_input() {
             .contains("standard input stands only as the sole input")
     );
 }
+
+#[test]
+fn a_run_s_file_of_a_record_without_session_reads_as_its_bare_record() {
+    let scratch = Scratch::new();
+    let older: String = SERVING
+        .lines()
+        .map(|line| {
+            let mut value: Value = serde_json::from_str(line).unwrap();
+            value.as_object_mut().unwrap().remove("session");
+            value.to_string() + "\n"
+        })
+        .collect();
+    let bare = scratch.write("older.ndjson", older.as_bytes());
+    let file = run_files(&scratch, "older", &older).remove(0);
+    let (out, wrapped) = alike(&["runs", &bare], &["runs", &file]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let feeds = &header(&wrapped)["feeds"][0];
+    assert_eq!(
+        feeds["breaks"],
+        serde_json::json!([]),
+        "no event is unparsed"
+    );
+    alike(&["signals", &bare], &["signals", &file]);
+}
+
+#[test]
+fn compare_runs_opens_every_input_first() {
+    let scratch = Scratch::new();
+    let file = run_files(&scratch, "serving", SERVING).remove(0);
+    let out = verb(&["compare-runs", "-", &file]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("standard input stands only as the sole input"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A FIFO input is opened once: its open pairs the reader with the writer,
+/// and a second open would wait for a writer that already left.
+#[test]
+fn a_fifo_input_is_opened_once() {
+    let scratch = Scratch::new();
+    let mut record = runs_of(SERVING)[0].join("\n");
+    record.push('\n');
+    let fielded = FIELDED.to_owned();
+    for (arguments, text) in [
+        (vec!["signals"], record),
+        (vec!["field", "--position", "t-1:10"], fielded),
+    ] {
+        let fifo = scratch.missing(&format!("{}.fifo", arguments[0]));
+        let made = Command::new("mkfifo").arg(&fifo).status().unwrap();
+        assert!(made.success());
+        let mut command = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"));
+        command.arg(arguments[0]).arg(&fifo).args(&arguments[1..]);
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let written = std::thread::spawn({
+            let fifo = fifo.clone();
+            move || {
+                use std::io::Write;
+                let mut writer = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+                let _ = writer.write_all(text.as_bytes());
+            }
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break Some(status);
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let _ = written.join();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            status.is_some_and(|status| status.success()),
+            "{arguments:?} over a FIFO: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

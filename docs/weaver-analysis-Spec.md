@@ -405,7 +405,8 @@ be, still reads to that line. The bare record's road is unchanged.
 - **A body that passes the shape check and does not parse is an `unparsed` break.**
   That covers a body that is not JSON, a `run`, `gap`, `end` or `on_full` lacking a
   member section 8.5.1 names, and an `event` body that is not one event with its
-  envelope. **It never falls to the bare record's skip of a malformed line**: a silent
+  envelope, by the same test a bare line's form takes, so both roads admit the same
+  events. **It never falls to the bare record's skip of a malformed line**: a silent
   skip of an unreadable event is the defect this part exists to end.
 - **An `end` naming a reason this crate does not know** still ends the run. Its reason
   crosses as spelled, and it is counted with the unknown bodies. Section 8.5.1 adds a
@@ -1439,7 +1440,10 @@ read as one record, a break in one file takes no other run's digest.
 The digest stays sha256 over each `event` body whose envelope names the run and no
 other, each with its newline, in order: the rule above, applied to the bodies. So a
 whole run read from its file has the digest its bare record gives, and a store keyed by
-digest keeps its keys across the change of road. A reading that stops before the run's
+digest keeps its keys across the change of road. One edge stands apart: a bare record
+whose last line has no newline hashes that line without one, while the same event
+crossing from a run's file carries its newline, so the two digests of that run differ.
+The bare road is read as before, its digests unchanged. A reading that stops before the run's
 end, as `signals` over a diagnostic record stops at the bracket's close, has no digest
 on either road, as today: only a run opening with `load` is whole by the rule above.
 
@@ -2151,7 +2155,12 @@ trace dependency, rather than through a new link from this crate.
   asked for.
 - An absent input refuses (`tests/store.rs`): a path naming no file refuses every verb
   by name and writes nothing, watched to fail when the input is skipped. Standard input
-  beside another input refuses, watched to fail when the check is removed.
+  beside another input refuses, watched to fail when the check is removed, and so does
+  `compare-runs`, which opens both inputs before reading either, watched to fail when
+  it opens them one by one. Each input is opened once, so a FIFO is read as a file is,
+  watched for `field` over a FIFO to fail when it is opened twice.
+- A record written before the envelope carried `session` reads alike on both roads
+  (`tests/store.rs`), watched to fail when the `event` body is held to the full event.
 
 **Owed by `act/trace-store`, and not yet built.** Each claim the act adds to sections 2
 and 5 is watched by a perturbation. The code sub-acts move each item into the lists

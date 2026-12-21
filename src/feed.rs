@@ -37,8 +37,6 @@ use std::fmt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::record::Event;
-
 /// The two forms an input is read in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
@@ -65,8 +63,19 @@ impl Form {
 /// `runs` read a record written before the envelope carried one. So the bare
 /// road reads what it read before.
 pub fn line_form(line: &[u8]) -> Option<Form> {
+    if line.starts_with(FEED_OPENING) {
+        return Some(Form::Feed);
+    }
+    is_event(line).then_some(Form::Record)
+}
+
+/// Whether a line, or an `event` body, is one event with its envelope: one
+/// object holding a `sequence`, a `run` and a `kind`. The same test decides
+/// a bare line's form and an `event` body's parse, so the two roads admit
+/// the same events.
+fn is_event(bytes: &[u8]) -> bool {
     #[derive(Deserialize)]
-    struct Bare {
+    struct Envelope {
         #[serde(rename = "sequence")]
         _sequence: String,
         #[serde(rename = "run")]
@@ -74,12 +83,7 @@ pub fn line_form(line: &[u8]) -> Option<Form> {
         #[serde(rename = "kind")]
         _kind: String,
     }
-    if line.starts_with(FEED_OPENING) {
-        return Some(Form::Feed);
-    }
-    serde_json::from_slice::<Bare>(line)
-        .ok()
-        .map(|_| Form::Record)
+    bytes.starts_with(b"{") && serde_json::from_slice::<Envelope>(bytes).is_ok()
 }
 
 /// An input's form, decided by its first line of either form, or `None`
@@ -589,7 +593,7 @@ impl Checker {
         };
         match shape.name {
             "event" => {
-                if Event::parse(shape.body).is_some() {
+                if is_event(shape.body.as_bytes()) {
                     return Some(shape.body);
                 }
                 self.say(position, Some(n), unparsed);

@@ -225,11 +225,22 @@ fn run_of(line: &str) -> Option<String> {
 /// reader's end is asked once, after the last input or where the reader
 /// stopped.
 pub fn drain(paths: &[&str], reader: &mut dyn Reader) -> (Drained, Inputs) {
+    match open_all(paths) {
+        Ok(sources) => drain_opened(paths, sources, reader),
+        Err(why) => (Drained::Refused(why), Inputs::default()),
+    }
+}
+
+/// [`drain`] over inputs [`open_all`] already opened, each path beside its
+/// source. **Each input is opened once**: a FIFO's open is what pairs the
+/// reader with its writer, so a second open would meet a writer the first
+/// one let go.
+pub fn drain_opened(
+    paths: &[&str],
+    sources: Vec<Box<dyn BufRead>>,
+    reader: &mut dyn Reader,
+) -> (Drained, Inputs) {
     let mut inputs = Inputs::default();
-    let sources = match open_all(paths) {
-        Ok(sources) => sources,
-        Err(why) => return (Drained::Refused(why), inputs),
-    };
     let mut stopped = false;
     for (path, source) in paths.iter().zip(sources) {
         let mut entry = Entry::default();
