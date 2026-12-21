@@ -376,10 +376,10 @@ the `load` event carrying them since 2026-09-06 for this reason, and that charte
 list moves with this act. **The record's runner rides beside them, as of 2026-12-21**:
 the `load` event's `runner`, `interpreter` and `tree_sha256`, crosses whole as the
 record spelled it, in the code identity as `runner`, present only where the record
-carries one. The member is the operator's approval of 2026-12-21. `weaver-trace-Spec`
-section 3 does not carry it yet, since WeaverAgent writes it there in its runner step,
-not yet started. Its absence means a run with no runner, or an emitter older than
-2026-12-21
+carries one. The member is the operator's approval of 2026-12-21. WeaverAgent writes it
+in #879, a draft into its runner act and not yet merged, and `weaver-trace-Spec` section
+3 does not carry it yet. Its absence means a run with no runner, or an emitter older
+than 2026-12-21
 - **the task's verdict** where the record carries one, the predicate the task answered,
   `passed`, whether it held, and `ratio`, the run's `measured` count over the task's
   `denominator`, per issue #523. **The ratio crosses as its two terms and never as a

@@ -182,6 +182,7 @@ struct Run {
     depth: Option<u32>,
     lineage: Option<Box<RawValue>>,
     stack: Option<Box<RawValue>>,
+    runner: Option<Box<RawValue>>,
     first_started: bool,
     pending: Option<Generation>,
     prefix: Option<u64>,
@@ -301,6 +302,9 @@ impl Signals {
                     .filter(|v| v.get() != "null")
                     .map(RawValue::to_owned);
                 run.stack = member("stack")
+                    .filter(|v| v.get() != "null")
+                    .map(RawValue::to_owned);
+                run.runner = member("runner")
                     .filter(|v| v.get() != "null")
                     .map(RawValue::to_owned);
             }
@@ -457,9 +461,11 @@ impl Signals {
                     field_depth: run.depth,
                     lineage: run.lineage.clone(),
                     device_model,
-                    code_identity: self
-                        .deposit
-                        .code_identity(run.stack.clone(), libraries_recorded),
+                    code_identity: self.deposit.code_identity(
+                        run.stack.clone(),
+                        run.runner.clone(),
+                        libraries_recorded,
+                    ),
                     engine,
                     device,
                     emission: generation.emission,
