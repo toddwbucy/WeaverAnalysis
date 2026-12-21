@@ -1070,3 +1070,85 @@ fn a_gap_is_said_by_the_setting_its_drop_happened_under() {
         vec![dropped]
     );
 }
+
+/// **A skip leaves the setting out of the copy** (`weaver-analysis-Spec`
+/// section 2): the line it names may have held an `on_full` or a kept line.
+#[test]
+fn a_skip_leaves_the_setting_and_its_window_out_of_the_copy() {
+    let events = events();
+    let sentences = |lines: Vec<Line>, hidden: usize| -> Vec<String> {
+        let mut lines = build(2, ZEROS, lines);
+        lines.remove(hidden);
+        let (_, report) = read(&lines);
+        assert!(
+            report.breaks.iter().any(|b| b.name() == "skip"),
+            "the hidden line is a skip"
+        );
+        report
+            .breaks
+            .iter()
+            .filter(|b| b.name() == "gap")
+            .map(Break::sentence)
+            .collect()
+    };
+    let dropped = "the agent dropped 1 lines (9 bytes) while its buffer was full";
+    let unknown = "the agent's service did not carry 1 lines (9 bytes); the setting in force is \
+                   not in this copy";
+    let gap = || body("gap", r#"{"lines":1,"bytes":9}"#);
+    // A hidden `on_full` naming `mark_gap`: no `hold` is said.
+    assert_eq!(
+        sentences(
+            vec![
+                run("hold"),
+                event(events[0]),
+                body("on_full", r#""mark_gap""#),
+                gap()
+            ],
+            2
+        ),
+        vec![unknown]
+    );
+    // A hidden kept line under `hold` may close the window `mark_gap` stood
+    // in: no `mark_gap` drop is said.
+    assert_eq!(
+        sentences(
+            vec![
+                run("mark_gap"),
+                event(events[0]),
+                body("on_full", r#""hold""#),
+                event(events[1]),
+                gap()
+            ],
+            3
+        ),
+        vec![unknown]
+    );
+    // A line kept after the hole, under no setting the copy holds.
+    assert_eq!(
+        sentences(
+            vec![
+                run("hold"),
+                event(events[0]),
+                event(events[1]),
+                event(events[2]),
+                gap()
+            ],
+            2
+        ),
+        vec![unknown]
+    );
+    // An `on_full` in the copy after the hole names the setting again.
+    assert_eq!(
+        sentences(
+            vec![
+                run("hold"),
+                event(events[0]),
+                event(events[1]),
+                body("on_full", r#""mark_gap""#),
+                gap()
+            ],
+            2
+        ),
+        vec![dropped]
+    );
+}

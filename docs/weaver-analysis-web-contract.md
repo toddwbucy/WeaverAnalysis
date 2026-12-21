@@ -297,7 +297,9 @@ holds both its `run` line and its `end`, and no break anywhere in that run's fil
 - **The digest's bytes:** each `event` body whose envelope names the run and no other,
   each with its newline. Those are the worker's lines byte for byte. So a whole run's
   digest is the one its bare record gives, and a row keyed by it keeps its key across
-  the change of road.
+  the change of road. One edge stands apart: a bare record whose last line has no
+  newline hashes that line without one, while the same event from a run's file carries
+  its newline, so the two digests of that run differ.
 
 **The seated prefix's length crosses the same way: on every generation's entry, and once
 per run in the reader's row.** It is the resident length before the run's first turn's

@@ -127,6 +127,9 @@ opens no database.
     `preload - -`.
   - Each file's envelope is checked on its own (section 2), and the events follow in
     the files' order.
+  - Each file's lines are its own, as of 2026-12-21. A bare record whose last line has
+    no newline ends that line at its file's end, and the next file opens a line of its
+    own, so no two files' lines are read as one.
   - The reading verbs' header names each file in `records` and in `feeds`. `preload`
     writes no header, so its report on standard error carries `feeds`.
 - **One or two:** `compare-runs` takes a run's file for each side, or one bare record
@@ -536,9 +539,13 @@ the `gap` itself:
   `mark_gap`.
 - **Not in the copy** otherwise: where the copy holds no setting at the window's start,
   as a `suffix` can, or an `on_full` in the window does not parse, and `mark_gap` never
-  stood. The sentence, this crate's own, says so: "the agent's service did not carry
-  {lines} lines ({bytes} bytes); the setting in force is not in this copy". An `on_full`
-  that does not parse leaves the setting not in the copy until a later one that does.
+  stood. A `skip` leaves the setting and the window out of the copy, as of 2026-12-21:
+  the lines it names may have held an `on_full` or a kept line, so a `gap` after it is
+  said as `mark_gap` only where an `on_full` in the copy names `mark_gap` after it, and
+  as `hold` only from a kept line after an `on_full` in the copy that names `hold`. The
+  sentence, this crate's own, says so: "the agent's service did not carry {lines} lines
+  ({bytes} bytes); the setting in force is not in this copy". An `on_full` that does not
+  parse leaves the setting not in the copy until a later one that does.
 
 So a tab and the catalog say one loss one way.
 
@@ -2211,7 +2218,12 @@ trace dependency, rather than through a new link from this crate.
   beside another input refuses, watched to fail when the check is removed, and so does
   `compare-runs`, which opens both inputs before reading either, watched to fail when
   it opens them one by one. Each input is opened once, so a FIFO is read as a file is,
-  watched for `field` over a FIFO to fail when it is opened twice.
+  watched for `field` over a FIFO to fail when it is opened twice, and to fail rather
+  than wait when the verb exits before it opens the FIFO.
+- Each input's lines are its own (`tests/store.rs`), as of 2026-12-21: `preload` over
+  `two-loads`'s two runs as two bare files, the first with no newline after its last
+  line, writes the stream and the report of the record read whole, watched to fail
+  when the two files' lines are joined.
 - A record written before the envelope carried `session` reads alike on both roads
   (`tests/store.rs`), watched to fail when the `event` body is held to the full event.
 - A run's file whose events name two runs vouches for neither (`tests/store.rs`,
@@ -2227,7 +2239,9 @@ trace dependency, rather than through a new link from this crate.
   is said as a `mark_gap` drop, and one after an event kept under `hold` as a `hold`
   closure. Watched to fail when `mark_gap` named in the window is not kept, when a kept
   event does not close the window, when the setting at the `gap` is read in its place,
-  and when an `on_full` that does not parse leaves the setting known.
+  and when an `on_full` that does not parse leaves the setting known. A `skip` leaves
+  the setting and the window out of the copy, watched to fail when the skip keeps
+  either, and an `on_full` in the copy after the hole names the setting again.
 - The runner crosses whole (`tests/runner.rs`), as of 2026-12-21, over
   `load-runner.ndjson`: `two-loads.ndjson` with `runner` added to its first run's
   `load`, every other byte the real record's, and the tree digest a made one. The member

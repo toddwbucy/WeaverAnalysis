@@ -301,7 +301,16 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     {
         return refused(why);
     }
-    let text: String = wholes.iter().map(|whole| whole.text.as_str()).collect();
+    // **Each input's lines are its own**, per `weaver-analysis-Spec` section
+    // 1 as of 2026-12-21: a bare record whose last line has no newline ends
+    // that line at its input's end, and the next input opens a line of its own.
+    let mut text = String::new();
+    for whole in &wholes {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&whole.text);
+    }
     let feeds: Vec<weaver_analysis::input::FeedsEntry> = wholes
         .iter()
         .map(|whole| whole.entry.feeds_entry())

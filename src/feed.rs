@@ -628,6 +628,13 @@ impl Checker {
             Some((last, _)) if n > last + 1 => {
                 let last = *last;
                 self.holes.push((last + 1, n - 1));
+                // **A skip leaves the setting out of the copy**, per
+                // `weaver-analysis-Spec` section 2 as of 2026-12-21: the
+                // lines it names may have held an `on_full` or a kept line,
+                // so neither the setting nor the window since the last kept
+                // line is in the copy, until the copy names them again.
+                self.setting = None;
+                self.since_kept = Since::default();
                 self.say(position, Some(last + 1), Kind::Skip { last: n - 1 });
             }
             Some((_, last_hash)) => {

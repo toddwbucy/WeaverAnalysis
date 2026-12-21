@@ -730,14 +730,40 @@ fn a_fifo_input_is_opened_once() {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
-        let _ = written.join();
         let out = child.wait_with_output().unwrap();
         assert!(
             status.is_some_and(|status| status.success()),
             "{arguments:?} over a FIFO: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+        // Joined only once the child is known to have read: a child that
+        // never opens the FIFO leaves the writer's open blocked, and the
+        // assertion above must still name what the child said.
+        let _ = written.join();
     }
+}
+
+/// **Each input's lines are its own** (`weaver-analysis-Spec` section 1): a
+/// bare record whose last line has no newline ends there, and the next
+/// input's first line is not joined to it.
+#[test]
+fn an_input_s_last_line_never_joins_the_next_input_s_first() {
+    let scratch = Scratch::new();
+    let runs = runs_of(TWO_LOADS);
+    assert_eq!(runs.len(), 2);
+    let whole = scratch.write("two-loads.ndjson", TWO_LOADS.as_bytes());
+    let first = scratch.write("first.ndjson", runs[0].join("\n").as_bytes());
+    let mut second = runs[1].join("\n");
+    second.push('\n');
+    let second = scratch.write("second.ndjson", second.as_bytes());
+    let (a, b) = (
+        verb(&["preload", &whole, "-"]),
+        verb(&["preload", &first, &second, "-"]),
+    );
+    assert!(a.status.success(), "{}", String::from_utf8_lossy(&a.stderr));
+    assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
+    assert_eq!(a.stdout, b.stdout, "the preload's stream is the same bytes");
+    assert_eq!(report(&a.stderr), report(&b.stderr));
 }
 
 #[test]
