@@ -753,3 +753,98 @@ fn an_unknown_end_reason_still_ends_the_run() {
         vec![&Kind::AfterEnd { end: 3, count: 1 }]
     );
 }
+
+#[test]
+fn a_line_holding_both_shapes_is_a_feed_line() {
+    let both = br#"{"n":1,"session":"s","run":"r","sequence":"1","kind":"k"}"#;
+    assert!(
+        weaver_analysis::record::Event::parse(std::str::from_utf8(both).unwrap()).is_some(),
+        "the line carries a top-level envelope"
+    );
+    assert_eq!(feed::line_form(both), Some(Form::Feed));
+}
+
+#[test]
+fn another_run_numbered_from_the_start_is_one_run_line() {
+    let e = events();
+    let mut lines = build(
+        2,
+        ZEROS,
+        vec![run("hold"), event(e[0]), event(e[1]), event(e[2])],
+    );
+    lines.extend(build(
+        2,
+        ZEROS,
+        vec![run("hold"), event(e[3]), end("closed")],
+    ));
+    let (crossed, report) = read(&lines);
+    assert_eq!(
+        said(&report),
+        vec![(
+            5,
+            Some(2),
+            "run_line",
+            "line 2 opens another run: what follows is not read".into()
+        )]
+    );
+    assert_eq!(crossed, e[..3].to_vec());
+}
+
+#[test]
+fn a_second_copy_of_a_line_out_of_its_place_is_a_repeat() {
+    let mut lines = whole();
+    lines.swap(4, 5);
+    let copy = lines[5].clone();
+    lines.insert(6, copy);
+    let (_, report) = read(&lines);
+    let kinds: Vec<_> = report.breaks.iter().map(Break::name).collect();
+    assert_eq!(kinds, vec!["skip", "order", "repeat"]);
+    assert_eq!(report.breaks[2].line, Some(6));
+}
+
+#[test]
+fn an_on_full_that_does_not_parse_leaves_the_setting_not_in_the_copy() {
+    let lines = build(
+        2,
+        ZEROS,
+        vec![
+            run("mark_gap"),
+            body("on_full", r#""drop""#),
+            body("gap", r#"{"lines":1,"bytes":9}"#),
+            body("on_full", r#""mark_gap""#),
+            body("gap", r#"{"lines":2,"bytes":8}"#),
+        ],
+    );
+    let (_, report) = read(&lines);
+    let sentences: Vec<_> = report.breaks.iter().map(Break::sentence).collect();
+    assert_eq!(
+        sentences,
+        vec![
+            "line 3's on_full does not parse: it is not read".to_owned(),
+            "the agent's service did not carry 1 lines (9 bytes); the setting in force is not \
+             in this copy"
+                .to_owned(),
+            "the agent dropped 2 lines (8 bytes) while its buffer was full".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn an_unparsed_line_can_be_the_last_in_order() {
+    let e = events();
+    let lines = build(
+        2,
+        ZEROS,
+        vec![run("hold"), event(e[0]), body("event", r#"{"x":1}"#)],
+    );
+    let (_, report) = read(&lines);
+    assert_eq!(
+        report.breaks.iter().map(Break::name).collect::<Vec<_>>(),
+        vec!["unparsed"]
+    );
+    let last_hash = sha(lines[2].as_bytes());
+    assert_eq!(
+        (report.last, report.last_hash.as_deref()),
+        (Some(4), Some(last_hash.as_str()))
+    );
+}

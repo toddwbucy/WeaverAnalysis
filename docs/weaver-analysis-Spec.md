@@ -420,7 +420,7 @@ section 7.11 and section 8.5.1 have it. A break is each of these, with the kind 
 header spells it by:
 - a line not a feed line, `not_feed`;
 - a skip in the numbering, `skip`;
-- a number standing twice, `repeat`;
+- a number standing twice, `repeat`, its first copy in order or out of it;
 - a number below the next one expected that the copy does not already hold, `order`;
 - a `prev` that is not the last line's hash, `chain`;
 - a `feed` line in a run's file, `feed_line`;
@@ -434,7 +434,9 @@ header spells it by:
 
 The last two are a copy holding more than one run's lines, or holding lines past its
 run. Weaver Web closes a run's file at its `end`, and at a `run` line that comes while
-the run is open. So neither shape is a run, and neither is read as one. **Events past a
+the run is open. So neither shape is a run, and neither is read as one. A `run` line
+past the copy's first feed line is a `run_line` whatever its number, so a run from
+another instance's feed, numbered from 1 again, is one break. **Events past a
 `run_line`, or after the run's `end`, reach no reader.** The run read is the lines
 before them, and the break says what was not read.
 

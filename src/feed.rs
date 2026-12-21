@@ -281,8 +281,9 @@ pub struct Report {
     pub first: Option<u64>,
     pub first_prev: Option<String>,
     /// The last line in order: its number and its hash, whether or not it is
-    /// the `end`. A line said as `not_feed`, `repeat`, `order` or `partial`
-    /// is never the last.
+    /// the `end`. A line said as `not_feed`, `repeat`, `order`, `run_line`
+    /// or `partial` is never the last, while an `unparsed` line, which counts
+    /// toward the chain, can be.
     pub last: Option<u64>,
     pub last_hash: Option<String>,
     pub end: Option<End>,
@@ -469,21 +470,27 @@ impl Checker {
             return Ok(None);
         };
         let n = shape.n;
+        let first = self.last.is_none();
+        // Another run's `run` line stops the reading whatever its number, so
+        // a run from another instance's feed, numbered from 1 again, is one
+        // `run_line` and not a `repeat` or an `order` line apiece.
+        if !first && shape.name == "run" {
+            self.stopped = true;
+            self.say(position, Some(n), Kind::RunLine);
+            return Ok(None);
+        }
         if self.seen.contains(&n) {
             self.say(position, Some(n), Kind::Repeat);
             return Ok(None);
         }
-        let first = self.last.is_none();
         if let Some((last, _)) = &self.last
             && n <= *last
         {
             let after = *last;
             self.say(position, Some(n), Kind::Order { after });
-            return Ok(None);
-        }
-        if !first && shape.name == "run" {
-            self.stopped = true;
-            self.say(position, Some(n), Kind::RunLine);
+            // The copy holds the number now, though out of its place, so a
+            // second copy of it is a `repeat`.
+            self.seen.insert(n);
             return Ok(None);
         }
         let hash = sha256_hex(line);
