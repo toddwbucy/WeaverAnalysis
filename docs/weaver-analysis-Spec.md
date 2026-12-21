@@ -2237,8 +2237,10 @@ trace dependency, rather than through a new link from this crate.
   with and without it: `runs`, `acts`, `transcript` of each run, `signals`,
   `compare-runs`, `preload`, the refusals of `read` and `field`, and `derive` over the
   first run, their standard output and their standard error alike, apart from the
-  input's digest and length and the first run's digest. Watched to fail when reading
-  the member moves another.
+  input's digest and length and the first run's digest. The member and its tree digest
+  are counted in each reading before they are set aside: once on each of the first
+  run's summary entries, and nowhere else. Watched to fail when reading the member moves
+  another, and when it stands on an entry or in a reading it is not owed.
 - A break stops the gating verbs (`tests/breaks.rs`), as of 2026-12-21: `read`,
   `compare`, `derive`, `preload` and diagnostic `signals` refuse over a run's file
   holding a break, naming its first, watched to fail when each verb's refusal is removed

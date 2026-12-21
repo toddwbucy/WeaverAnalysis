@@ -181,17 +181,37 @@ fn no_reading_changes_but_by_the_runner_itself() {
         }
         text
     };
-    for (arguments, swap) in [
-        (vec!["runs"], false),
-        (vec!["acts"], false),
-        (vec!["transcript", "--run", &names[0]], false),
-        (vec!["transcript", "--run", &names[1]], false),
-        (vec!["signals"], false),
-        (vec!["compare-runs"], false),
-        (vec!["preload", "-"], false),
-        (vec!["read"], false),
-        (vec!["field", "--position", "t-1:10"], false),
-        (vec!["derive", "--as", "s", "--devices", "0"], true),
+    // **The member stands only where it is owed**: once on each of the
+    // first run's summary entries, and nowhere in any other reading. The count
+    // is asserted before the member is set aside, so a leak cannot hide in it.
+    let owed = {
+        let out = verb(&["signals", &with]);
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let summary: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+        summary["generations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|generation| generation["run"] == names[0].as_str())
+            .count()
+    };
+    assert!(owed > 0, "the first run has entries to carry the member");
+    let member = format!(r#","runner":{RUNNER}"#);
+    let tree = serde_json::from_str::<Value>(RUNNER).unwrap()["tree_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (arguments, swap, stands) in [
+        (vec!["runs"], false, 0),
+        (vec!["acts"], false, 0),
+        (vec!["transcript", "--run", &names[0]], false, 0),
+        (vec!["transcript", "--run", &names[1]], false, 0),
+        (vec!["signals"], false, owed),
+        (vec!["compare-runs"], false, 0),
+        (vec!["preload", "-"], false, 0),
+        (vec!["read"], false, 0),
+        (vec!["field", "--position", "t-1:10"], false, 0),
+        (vec!["derive", "--as", "s", "--devices", "0"], true, 0),
     ] {
         let (left, right) = if swap {
             (&with_first, &without_first)
@@ -205,6 +225,14 @@ fn no_reading_changes_but_by_the_runner_itself() {
         };
         let (a, b) = (call(left), call(right));
         assert_eq!(a.status.code(), b.status.code(), "{arguments:?}");
+        let all = [a.stdout.as_slice(), a.stderr.as_slice()].concat();
+        let all = String::from_utf8_lossy(&all);
+        assert_eq!(all.matches(&member).count(), stands, "{arguments:?}");
+        assert_eq!(
+            all.matches(&tree).count(),
+            stands,
+            "{arguments:?}: the tree digest stands nowhere but in the member"
+        );
         assert_eq!(
             back(&a.stdout),
             String::from_utf8_lossy(&b.stdout),
