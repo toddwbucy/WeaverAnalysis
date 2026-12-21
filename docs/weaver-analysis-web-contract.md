@@ -374,7 +374,7 @@ driver by pinned version, and the engine libraries by sha256, per `weaver-analys
 section 3. **The record is the authority for the organ binaries** where both name them,
 the `load` event carrying them since 2026-09-06 for this reason, and that charter's own
 list moves with this act. **The record's runner rides beside them, as of 2026-12-21**:
-the `load` event's `runner`, `interpreter` and `tree-sha256`, crosses whole as the
+the `load` event's `runner`, `interpreter` and `tree_sha256`, crosses whole as the
 record spelled it, in the code identity as `runner`, present only where the record
 carries one. The member is the operator's approval of 2026-12-21. `weaver-trace-Spec`
 section 3 does not carry it yet, since WeaverAgent writes it there in its runner step,

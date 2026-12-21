@@ -1506,7 +1506,7 @@ already has this crate read the device model from a deposit to bound a licence.
 **The record's runner crosses beside its `stack`, as of 2026-12-21.**
 - **The member:** `runner`, on the operator's approval of 2026-12-21, is a member of
   the `load` event's elections that WeaverAgent's runner step will write. It is present
-  only where the agent has the runner, and it holds `interpreter` and `tree-sha256`.
+  only where the agent has the runner, and it holds `interpreter` and `tree_sha256`.
   `weaver-trace-Spec` section 3 does not carry it yet: WeaverAgent writes it there in
   the runner step, not yet started, and this clause cites that section once it does.
 - **Why it crosses:** it is code identity the record carries, as the organ binaries are.

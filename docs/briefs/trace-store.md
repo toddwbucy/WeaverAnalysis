@@ -43,7 +43,7 @@ first.
 - **Closed runs first.** An open copy is read to its end, saying the run's `end` was not
   in the copy. A partial last line is said and never parsed.
 - **`runner` is carried as a record fact beside `stack`.** This is the load's new
-  Elections member, `{"interpreter":..,"tree-sha256":..}`. `lens` leaves it out, and
+  Elections member, `{"interpreter":..,"tree_sha256":..}`. `lens` leaves it out, and
   `derive` carries nothing of it.
 - **The owed rewrite of the sink passages folds into the Spec child.**
 
