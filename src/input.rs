@@ -276,9 +276,45 @@ fn drain_one(
     reader: &mut dyn Reader,
     entry: &mut Entry,
 ) -> Result<Step, String> {
-    let mut undecided: Vec<Vec<u8>> = Vec::new();
     let mut checker: Option<Checker> = None;
+    let drained = drain_lines(path, source, reader, entry, &mut checker);
+    // **What the envelope showed is kept where the input refuses too**, so
+    // a reading that wrote before the refusal can say how far it drained.
+    let report = checker.map(Checker::finish);
+    let step = match drained {
+        Ok(step) => step,
+        Err(why) => {
+            entry.report = report.and_then(Result::ok);
+            return Err(why);
+        }
+    };
+    if entry.form.is_none() {
+        return Err(format!(
+            "the input {} holds no line of either form, a feed line or a record's event",
+            shown(path)
+        ));
+    }
+    if let Some(report) = report {
+        entry.report = Some(report.map_err(|refusal| {
+            format!("the input {} is not a run's file: {refusal}", shown(path))
+        })?);
+    }
+    entry.ended = step == Step::Continue;
+    Ok(step)
+}
+
+/// The lines of one input handed on, until its end, the reader's stop or a
+/// refusal.
+fn drain_lines(
+    path: &str,
+    source: &mut dyn BufRead,
+    reader: &mut dyn Reader,
+    entry: &mut Entry,
+    checker: &mut Option<Checker>,
+) -> Result<Step, String> {
+    let mut undecided: Vec<Vec<u8>> = Vec::new();
     let mut raw = Vec::new();
+    let mut position = 0u64;
     let mut step = Step::Continue;
     loop {
         raw.clear();
@@ -287,6 +323,7 @@ fn drain_one(
             Ok(_) => {}
             Err(error) => return Err(format!("the stream failed: {error}")),
         }
+        position += 1;
         if entry.form.is_none() {
             let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
             match feed::line_form(line) {
@@ -297,10 +334,10 @@ fn drain_one(
                 Some(form) => {
                     entry.form = Some(form);
                     if form == Form::Feed {
-                        checker = Some(Checker::new());
+                        *checker = Some(Checker::new());
                     }
                     for held in std::mem::take(&mut undecided) {
-                        step = hand(path, &held, checker.as_mut(), reader, entry)?;
+                        step = hand(path, &held, None, checker.as_mut(), reader, entry)?;
                         if step != Step::Continue {
                             break;
                         }
@@ -311,31 +348,22 @@ fn drain_one(
                 }
             }
         }
-        step = hand(path, &raw, checker.as_mut(), reader, entry)?;
+        step = hand(path, &raw, Some(position), checker.as_mut(), reader, entry)?;
         if step != Step::Continue {
             break;
         }
     }
-    if entry.form.is_none() {
-        return Err(format!(
-            "the input {} holds no line of either form, a feed line or a record's event",
-            shown(path)
-        ));
-    }
-    if let Some(checker) = checker {
-        entry.report = Some(checker.finish().map_err(|refusal| {
-            format!("the input {} is not a run's file: {refusal}", shown(path))
-        })?);
-    }
-    entry.ended = step == Step::Continue;
     Ok(step)
 }
 
 /// One line handed on: through the feed check where the input is a run's
-/// file, as read where it is a bare record.
+/// file, as read where it is a bare record. `position` is the line's place
+/// in the input, given for a line read after the form was decided: a line
+/// held before it is of neither form, so never a feed line.
 fn hand(
     path: &str,
     raw: &[u8],
+    position: Option<u64>,
     checker: Option<&mut Checker>,
     reader: &mut dyn Reader,
     entry: &mut Entry,
@@ -359,6 +387,11 @@ fn hand(
             Ok(reader.line(&line))
         }
         None => {
+            if let Some(position) = position
+                && feed::line_form(raw.strip_suffix(b"\n").unwrap_or(raw)) == Some(Form::Feed)
+            {
+                return Err(bare_holds_feed_line(path, position));
+            }
             let line = std::str::from_utf8(raw)
                 .map_err(|_| "the stream failed: stream did not contain valid UTF-8".to_string())?;
             Ok(reader.line(line))
@@ -367,9 +400,11 @@ fn hand(
 }
 
 /// One input read whole, for the verbs that hold their record whole: the
-/// bytes as read, the record text its events make, and its entry.
+/// digest and size of the bytes as read, the record text its events make,
+/// and its entry. **The bytes are not kept beside the text**: a bare
+/// record's bytes become its text, so an input is held once.
 pub struct Whole {
-    pub bytes: Vec<u8>,
+    pub record: RecordRead,
     pub text: String,
     pub entry: Entry,
 }
@@ -402,9 +437,15 @@ pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
         ended: true,
         ..Entry::default()
     };
+    let record = RecordRead::of_bytes(&bytes);
     let text = match form {
-        Form::Record => String::from_utf8(bytes.clone())
-            .map_err(|_| format!("the input {} does not read: it is not UTF-8", shown(path)))?,
+        Form::Record => {
+            if let Some(position) = feed_line_in(&bytes) {
+                return Err(bare_holds_feed_line(path, position));
+            }
+            String::from_utf8(bytes)
+                .map_err(|_| format!("the input {} does not read: it is not UTF-8", shown(path)))?
+        }
         Form::Feed => {
             let (events, report) = feed::read(&bytes).map_err(|refusal| {
                 format!("the input {} is not a run's file: {refusal}", shown(path))
@@ -423,5 +464,30 @@ pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
             text
         }
     };
-    Ok(Whole { bytes, text, entry })
+    Ok(Whole {
+        record,
+        text,
+        entry,
+    })
+}
+
+/// The place, counted from 1 over every line, of a bare record's first
+/// feed line, if it holds one.
+fn feed_line_in(bytes: &[u8]) -> Option<u64> {
+    bytes
+        .split(|byte| *byte == b'\n')
+        .position(|line| feed::line_form(line) == Some(Form::Feed))
+        .map(|at| at as u64 + 1)
+}
+
+/// **A bare record holding a feed line is neither form**, per
+/// `weaver-analysis-Spec` section 2 as of 2026-12-21: the feed lines after a
+/// stray event are refused by name, never skipped, as the feed road says
+/// every foreign line.
+fn bare_holds_feed_line(path: &str, position: u64) -> String {
+    format!(
+        "the input {} is neither form: it opens as a bare record, and its line at position \
+         {position} is a feed line",
+        shown(path)
+    )
 }

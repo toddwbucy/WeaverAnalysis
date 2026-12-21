@@ -968,3 +968,46 @@ fn an_empty_push_is_no_line() {
     assert_eq!(said(&report), vec![]);
     assert!(report.end.is_some());
 }
+
+#[test]
+fn an_event_naming_a_second_run_is_said_once_per_run_and_read_on() {
+    let events = events();
+    let other = |line: &str| {
+        let mut value: serde_json::Value = serde_json::from_str(line).unwrap();
+        value["run"] = "r-other".into();
+        value.to_string()
+    };
+    let (second, third) = (other(events[1]), other(events[2]));
+    let mut lines = vec![run("mark_gap"), event(events[0])];
+    lines.push(body("event", second.clone()));
+    lines.push(body("event", third.clone()));
+    lines.push(end("closed"));
+    let (read, report) = read(&build(2, &sha(b"line 1"), lines));
+    assert_eq!(
+        read,
+        vec![events[0].to_owned(), second, third],
+        "each event is read on"
+    );
+    let first_run: serde_json::Value = serde_json::from_str(events[0]).unwrap();
+    assert_eq!(
+        said(&report),
+        vec![(
+            3,
+            Some(4),
+            "second_run",
+            format!(
+                "line 4's event names the run r-other, not {}: a run's file holds one run, so \
+                 no run of this file is whole",
+                first_run["run"].as_str().unwrap()
+            )
+        )]
+    );
+}
+
+#[test]
+fn a_line_opening_on_whitespace_is_neither_form() {
+    let event_line = format!(" {}", events()[0]);
+    let feed_line = format!(" {}", whole()[0]);
+    assert_eq!(feed::line_form(event_line.as_bytes()), None);
+    assert_eq!(feed::line_form(feed_line.as_bytes()), None);
+}

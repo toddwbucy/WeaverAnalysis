@@ -353,6 +353,15 @@ above binds the event inside it unchanged.
 - Lines of neither form before that line are what each form makes of them: a bare
   record skips them, as the reader rules above skip a malformed line, and a run's file
   says each as a break.
+- **A bare record holding a feed line is neither form, and refuses**, naming the input
+  and the feed line's position. A stray event before a run's file would otherwise make
+  the input bare and skip every feed line after it without a word. The feed road says
+  every foreign line, and the bare road refuses the one foreign line it cannot skip
+  silently.
+- **A line opening on whitespace is neither form**, as the edge stands: `{"n":` and the
+  bare line's `{` are read at the line's first byte. A record written with leading
+  whitespace on every line refuses as holding no line of either form, and one so
+  written on some lines is decided by its first line that opens on `{`.
 - An input holding no line of either form refuses, naming the input.
 - Each input is read in its own form, and the header of section 5 names the form.
 - The two forms are kept side by side on the operator's approval of 2026-12-21, so the
@@ -437,18 +446,23 @@ header spells it by:
 - a copy whose first feed line is not its run's `run` line, `suffix`;
 - a `run` line that is not the copy's first feed line, `run_line`;
 - a body that passes the shape check and does not parse, `unparsed`;
-- any line after the run's `end`, `after_end`.
+- any line after the run's `end`, `after_end`;
+- an event naming a run other than the one the file's first event named, `second_run`,
+  said once for each such run, its events read on.
 
-The last two are a copy holding more than one run's lines, or holding lines past its
-run. Weaver Web closes a run's file at its `end`, and at a `run` line that comes while
-the run is open. So neither shape is a run, and neither is read as one. A `run` line
-past the copy's first feed line is a `run_line` whatever its number, so a run from
-another instance's feed, numbered from 1 again, is one break. A byte-identical copy of
-the run's own `run` line is a `repeat` and not a `run_line`: the service writes each
-line once, so a held number whose bytes hash the same is the same line, whatever its
-body. **Events past a
-`run_line`, or after the run's `end`, reach no reader.** The run read is the lines
-before them, and the break says what was not read.
+**A run's file holds one run.** Its `run` line names no run, so the events alone say
+which, and a file whose events name two cannot vouch for either: each run read from it
+is not whole, by the wholeness rule of section 5, since the file holds a break.
+
+A `run_line` and an `after_end` are a copy holding more than one run's lines, or holding
+lines past its run. Weaver Web closes a run's file at its `end`, and at a `run` line
+that comes while the run is open. So neither shape is a run, and neither is read as one.
+A `run` line past the copy's first feed line is a `run_line` whatever its number, so a
+run from another instance's feed, numbered from 1 again, is one break. A byte-identical
+copy of the run's own `run` line is a `repeat` and not a `run_line`: the service writes
+each line once, so a held number whose bytes hash the same is the same line, whatever
+its body. **Events past a `run_line`, or after the run's `end`, reach no reader.** The
+run read is the lines before them, and the break says what was not read.
 
 A copy without the run's `end` is said by the `end`'s absence and is not a break: a run
 still open is not a fault of the copy.
@@ -506,6 +520,9 @@ of what the service was asked and sent, which a copy cannot know.
 - **`after_end`** (this crate's), naming the first line past the `end` and carrying
   `count`, the lines past it: "{count} lines follow the run's `end` at line {end}:
   they are not read", where `{end}` is the `end` line's own number.
+- **`second_run`** (this crate's), naming the first event of the other run: "line
+  {n}'s event names the run {run}, not {first}: a run's file holds one run, so no run
+  of this file is whole", where `{first}` is the run the file's first event named.
 
 **A `gap` is said by the setting in force when it came**, as `weaver-web-Spec` section
 7.11 says it: the `run` line's setting, or the last `on_full` before the `gap`. Where the
@@ -1817,6 +1834,10 @@ and `lens` over a diagnostic record, which stop at the bracket's close.
   the reading drained of that input, absent where it drained the input to its end. A
   bare record's entry carries none, having no numbers, and an input the reading never
   reached, since it stopped in an earlier one, has an empty entry.
+- **A refusal after the reading wrote closes what it wrote.** Where `field` refuses
+  after its first answer left, the closing line is written before the refusal, its
+  entries as far as the reading drained, and `lens` does the same. A refusal before
+  any line was written writes nothing.
 
 So no break a reading drained is left unsaid.
 
@@ -2142,7 +2163,7 @@ trace dependency, rather than through a new link from this crate.
   whole. `lens` takes the drain's road and is not in the comparison, since no fixture
   here carries a lens and its weights.
 - Every break is said (`tests/store.rs`, beside `tests/feed.rs` above): run files
-  holding all thirteen kinds name each in the header's `feeds`, with its position and
+  holding all fourteen kinds name each in the header's `feeds`, with its position and
   its sentence, and no run read across one is whole. Watched to fail when one kind is
   dropped from `feeds`. The closing line carries `feeds` for `field` and for
   diagnostic `signals`, with `drained` where the reading stopped, watched to fail when
@@ -2161,6 +2182,17 @@ trace dependency, rather than through a new link from this crate.
   watched for `field` over a FIFO to fail when it is opened twice.
 - A record written before the envelope carried `session` reads alike on both roads
   (`tests/store.rs`), watched to fail when the `event` body is held to the full event.
+- A run's file whose events name two runs vouches for neither (`tests/store.rs`,
+  `tests/feed.rs`): both runs are listed, neither whole, and `second_run` is said once,
+  watched to fail when it is not said.
+- A bare record holding a feed line refuses by name on both roads (`tests/store.rs`),
+  watched to fail when either road's check is removed. A line opening on whitespace is
+  neither form (`tests/feed.rs`), watched to fail when the first byte is not asked for.
+- `field`'s refusal after its first answer writes the closing line first
+  (`tests/store.rs`), watched to fail when it does not.
+- A bare record held whole is held once (`tests/held_once.rs`, which counts the
+  allocator's bytes): unwrapping 8 MiB grows the heap by less than a quarter of it,
+  watched to fail when the bytes are copied into the text.
 
 **Owed by `act/trace-store`, and not yet built.** Each claim the act adds to sections 2
 and 5 is watched by a perturbation. The code sub-acts move each item into the lists

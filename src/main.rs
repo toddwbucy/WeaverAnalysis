@@ -102,7 +102,7 @@ fn wholes_read(wholes: &[weaver_analysis::input::Whole]) -> weaver_analysis::inp
         entries: wholes.iter().map(|whole| whole.entry.clone()).collect(),
         records: wholes
             .iter()
-            .map(|whole| Some(weaver_analysis::header::RecordRead::of_bytes(&whole.bytes)))
+            .map(|whole| Some(whole.record.clone()))
             .collect(),
     }
 }
@@ -1399,7 +1399,15 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
     let (drained, inputs) =
         weaver_analysis::input::drain_opened(&[record.as_str()], sources, &mut reader);
     match drained {
-        weaver_analysis::Drained::Refused(why) => return refused(why),
+        // A refusal after the first answer left closes what it wrote, with
+        // `feeds` as far as the reading drained, per `weaver-analysis-Spec`
+        // section 5 as of 2026-12-21.
+        weaver_analysis::Drained::Refused(why) => {
+            if reader.answered > 0 {
+                outln!("{}", inputs.closing_line());
+            }
+            return refused(why);
+        }
         weaver_analysis::Drained::Exhausted => reader.finish(),
         weaver_analysis::Drained::Stopped => {}
     }

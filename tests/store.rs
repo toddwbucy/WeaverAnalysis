@@ -510,7 +510,12 @@ fn every_break_kind_is_named_in_the_header() {
     open.pop();
     let mut partial = bytes(&open);
     partial.extend_from_slice(b"{\"n\":9");
+    // One file whose events name two runs.
+    let loads = runs_of(TWO_LOADS);
+    let both: Vec<&str> = loads[0].iter().chain(&loads[1]).copied().collect();
+    let two_named = Feed::new().run_file(&both);
     let paths = [
+        scratch.write("two-named.feed", &bytes(&two_named)),
         scratch.write("many.feed", &bytes(&many)),
         scratch.write("suffix.feed", &bytes(&suffix)),
         scratch.write("two-runs.feed", &bytes(&two_runs)),
@@ -556,6 +561,7 @@ fn every_break_kind_is_named_in_the_header() {
         "run_line",
         "unparsed",
         "after_end",
+        "second_run",
     ];
     assert_eq!(kinds, all.iter().map(|k| k.to_string()).collect());
 }
@@ -732,4 +738,77 @@ fn a_fifo_input_is_opened_once() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+}
+
+#[test]
+fn a_run_s_file_whose_events_name_two_runs_vouches_for_neither() {
+    let scratch = Scratch::new();
+    let loads = runs_of(TWO_LOADS);
+    let both: Vec<&str> = loads[0].iter().chain(&loads[1]).copied().collect();
+    let file = scratch.write("both.feed", &bytes(&Feed::new().run_file(&both)));
+    let out = verb(&["runs", &file]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let entries: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(entries.len(), 2, "both runs are listed");
+    for entry in &entries {
+        assert_eq!(entry["whole"], false, "{entry}");
+        assert!(entry.get("digest").is_none(), "{entry}");
+    }
+    let said = &header(&out)["feeds"][0]["breaks"];
+    assert_eq!(said.as_array().unwrap().len(), 1, "{said}");
+    assert_eq!(said[0]["kind"], "second_run");
+}
+
+#[test]
+fn a_bare_record_holding_a_feed_line_is_refused_by_name() {
+    let scratch = Scratch::new();
+    let feed = Feed::new().run_file(&runs_of(SERVING)[0]);
+    let stray = runs_of(SERVING)[0][0];
+    let text = format!("{stray}\n{}", String::from_utf8(bytes(&feed)).unwrap());
+    let file = scratch.write("stray.feed", text.as_bytes());
+    let named = format!(
+        "the input {file} is neither form: it opens as a bare record, and its line at position 2 is a feed line"
+    );
+    for arguments in [
+        vec!["runs", &file],
+        vec!["derive", &file, "--as", "s", "--devices", "0"],
+        vec!["preload", &file, "-"],
+    ] {
+        let out = verb(&arguments);
+        assert_eq!(out.status.code(), Some(1), "{arguments:?}");
+        assert!(out.stdout.is_empty(), "{arguments:?}");
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains(&named), "{arguments:?}: {error}");
+    }
+}
+
+#[test]
+fn field_closes_what_it_wrote_before_a_refusal() {
+    let scratch = Scratch::new();
+    let feed = Feed::new().run_file(&runs_of(SERVING)[0]);
+    let text = format!("{FIELDED}{}\n", feed[0]);
+    let file = scratch.write("fielded-then-feed.ndjson", text.as_bytes());
+    let out = verb(&["field", &file, "--position", "t-1:10"]);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let written = String::from_utf8_lossy(&out.stdout).into_owned();
+    let lines: Vec<&str> = written.lines().collect();
+    assert_eq!(lines.len(), 2, "{written}");
+    assert!(
+        lines[0].contains("\"header\""),
+        "the answer leads with the header"
+    );
+    assert_eq!(lines[1], r#"{"feeds":[{"form":"record"}]}"#);
 }

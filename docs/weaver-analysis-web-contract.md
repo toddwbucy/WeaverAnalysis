@@ -509,9 +509,9 @@ them where they were. The header carries:
   - `breaks`, each with its `position` in the copy, its `line` where the line holds a
     feed number, its `kind` and its `sentence`, and an `after_end` with its `count`. The
     kinds are `not_feed`, `skip`, `repeat`, `order`, `chain`, `feed_line`, `unparsed`,
-    `gap`, `malformed`, `partial`, `suffix`, `run_line` and `after_end`, as
-    `weaver-analysis-Spec` section 2 names them and spells their sentences. A copy whose
-    run's `end` was not in it says so by `end_reason`'s absence, not by a break.
+    `gap`, `malformed`, `partial`, `suffix`, `run_line`, `after_end` and `second_run`,
+    as `weaver-analysis-Spec` section 2 names them and spells their sentences. A copy
+    whose run's `end` was not in it says so by `end_reason`'s absence, not by a break.
 
   Present where `records` is. Where it is not, the same member rides a closing line of
   its own, the reading's last, whose one member is `feeds` and which carries no

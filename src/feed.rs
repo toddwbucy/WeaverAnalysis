@@ -66,24 +66,29 @@ pub fn line_form(line: &[u8]) -> Option<Form> {
     if line.starts_with(FEED_OPENING) {
         return Some(Form::Feed);
     }
-    is_event(line).then_some(Form::Record)
+    event_run(line).map(|_| Form::Record)
 }
 
-/// Whether a line, or an `event` body, is one event with its envelope: one
-/// object holding a `sequence`, a `run` and a `kind`. The same test decides
-/// a bare line's form and an `event` body's parse, so the two roads admit
-/// the same events.
-fn is_event(bytes: &[u8]) -> bool {
+/// The run a line, or an `event` body, names, where it is one event with
+/// its envelope: one object holding a `sequence`, a `run` and a `kind`. The
+/// same test decides a bare line's form and an `event` body's parse, so the
+/// two roads admit the same events. **A line opening on whitespace is
+/// neither**, as a feed line opening so is not one: section 2 names the edge.
+fn event_run(bytes: &[u8]) -> Option<String> {
     #[derive(Deserialize)]
     struct Envelope {
         #[serde(rename = "sequence")]
         _sequence: String,
-        #[serde(rename = "run")]
-        _run: String,
+        run: String,
         #[serde(rename = "kind")]
         _kind: String,
     }
-    bytes.starts_with(b"{") && serde_json::from_slice::<Envelope>(bytes).is_ok()
+    if !bytes.starts_with(b"{") {
+        return None;
+    }
+    serde_json::from_slice::<Envelope>(bytes)
+        .ok()
+        .map(|envelope| envelope.run)
 }
 
 /// An input's form, decided by its first line of either form, or `None`
@@ -162,6 +167,12 @@ pub enum Kind {
         end: u64,
         count: u64,
     },
+    /// An event naming `run`, a run other than `first`, the run the file's
+    /// first event named.
+    SecondRun {
+        first: String,
+        run: String,
+    },
 }
 
 /// A break: its place in the copy, its feed number where the line holds one,
@@ -192,6 +203,7 @@ impl Break {
             Kind::RunLine => "run_line",
             Kind::Unparsed { .. } => "unparsed",
             Kind::AfterEnd { .. } => "after_end",
+            Kind::SecondRun { .. } => "second_run",
         }
     }
 
@@ -261,6 +273,10 @@ impl Break {
             Kind::AfterEnd { end, count } => {
                 format!("{count} lines follow the run's `end` at line {end}: they are not read")
             }
+            Kind::SecondRun { first, run } => format!(
+                "line {n}'s event names the run {run}, not {first}: a run's file holds one \
+                 run, so no run of this file is whole"
+            ),
         }
     }
 }
@@ -442,6 +458,9 @@ pub struct Checker {
     after_end: Option<usize>,
     /// Set by a second `run` line, and by a line with no newline.
     stopped: bool,
+    /// The runs the events named, the file's own first. Each beyond the
+    /// first is a break, so what is kept is bounded by the breaks.
+    runs: Vec<String>,
     report: Report,
 }
 
@@ -593,10 +612,27 @@ impl Checker {
         };
         match shape.name {
             "event" => {
-                if is_event(shape.body.as_bytes()) {
-                    return Some(shape.body);
+                let Some(run) = event_run(shape.body.as_bytes()) else {
+                    self.say(position, Some(n), unparsed);
+                    return None;
+                };
+                // **A run's file holds one run**, per `weaver-analysis-Spec`
+                // section 2 as of 2026-12-21: the `run` line names no run, so
+                // an event naming a second is said, and read on.
+                if !self.runs.contains(&run) {
+                    if let Some(first) = self.runs.first().cloned() {
+                        self.say(
+                            position,
+                            Some(n),
+                            Kind::SecondRun {
+                                first,
+                                run: run.clone(),
+                            },
+                        );
+                    }
+                    self.runs.push(run);
                 }
-                self.say(position, Some(n), unparsed);
+                return Some(shape.body);
             }
             "run" => match object::<RunBody>(shape.body)
                 .and_then(|run| Some((Setting::of(&run.on_full)?, run)))
