@@ -231,6 +231,10 @@ impl Reader for Both<'_> {
     fn end(&mut self) -> Step {
         self.reader.end()
     }
+
+    fn said(&mut self, run: Option<&str>, said: &crate::feed::Break) -> Step {
+        self.reader.said(run, said)
+    }
 }
 
 /// A byte stream that counts and hashes what its reader consumes, and knows

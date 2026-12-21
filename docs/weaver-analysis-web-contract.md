@@ -235,13 +235,13 @@ no per-token text, so no reading derives one.
 
 **A break in a run's file is a `transcript` line of its own, as of 2026-12-21.** It
 stands at the break's place, carrying `run` and `break`: the break as the header's
-`feeds` names it (section 2.4). No line joins a turn
-across it. The numbering of section 2.2's entries holds across a `gap` as it stands.
-A generation whose `model.measurement` a `gap` took has no entry, and its line no
-`generation`, as for any measurement that never landed. One whose `model.request` a
-`gap` took keeps its entry, with the request's members absent. So `generation` still
-joins the two readings. Its absence means a copy with no break, a bare record, or
-an emitter older than 2026-12-21.
+`feeds` names it (section 2.4). Its `kind` is `break`, and it has no `sequence`, since
+no event stood there. No line joins a turn across it. The numbering of section 2.2's
+entries holds across a `gap` as it stands. A generation whose `model.measurement` a
+`gap` took has no entry, and its line no `generation`, as for any measurement that never
+landed. One whose `model.request` a `gap` took keeps its entry, with the request's
+members absent. So `generation` still joins the two readings. Its absence means a copy
+with no break, a bare record, or an emitter older than 2026-12-21.
 
 ### 2.2 The summary
 

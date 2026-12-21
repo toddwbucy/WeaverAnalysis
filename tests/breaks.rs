@@ -1,0 +1,504 @@
+//! The watches of breaks in each reading, per `weaver-analysis-Spec`
+//! section 5 as of 2026-12-21: `transcript` writes a line of its own at a
+//! break's place and joins no turn across it, `compare-runs` answers
+//! incomparable over a run with a break or without its `end`, `read`,
+//! `compare`, `derive` and `preload` refuse over either, naming the first,
+//! and `signals` over a diagnostic record refuses over a break it drained
+//! before the bracket's close.
+//!
+//! Each run's file here is built from a fixture's run, as `tests/store.rs`
+//! builds them, with the break written where the test says.
+
+use std::process::{Command, Output, Stdio};
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const SERVING: &str = include_str!("fixtures/serving-source.ndjson");
+const TWO_LOADS: &str = include_str!("fixtures/two-loads.ndjson");
+const CERTIFIED: &str = include_str!("fixtures/diagnostic-certified.ndjson");
+
+const RUN_LINE: &str =
+    r#"{"started":"2026-12-20T12:13:36Z","on_full":"mark_gap","buffer":33554432}"#;
+const GAP: &str = r#"{"lines":1,"bytes":4}"#;
+const SENTENCE: &str = "the agent dropped 1 lines (4 bytes) while its buffer was full";
+
+fn sha(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// A scratch directory removed when the test ends, pass or fail.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "weaver-breaks-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, text: &str) -> String {
+        let path = self.0.join(name);
+        std::fs::write(&path, text).unwrap();
+        path.to_str().unwrap().to_string()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// One line of a run's file to write: a body's name and the body.
+enum Put<'a> {
+    Event(&'a str),
+    Body(&'static str, &'a str),
+    /// A line that is not a feed line, written as it stands.
+    Raw(&'a str),
+}
+
+/// The feed lines, numbered from 2 after a feed's line 1, each chained to
+/// the line before it.
+fn file(puts: &[Put]) -> String {
+    let mut prev = sha(b"line 1");
+    let mut n = 2;
+    let mut text = String::new();
+    for put in puts {
+        let (name, body) = match put {
+            Put::Event(event) => ("event", *event),
+            Put::Body(name, body) => (*name, *body),
+            Put::Raw(raw) => {
+                text.push_str(raw);
+                text.push('\n');
+                continue;
+            }
+        };
+        let line = format!(r#"{{"n":{n},"prev":"{prev}","{name}":{body}}}"#);
+        prev = sha(line.as_bytes());
+        n += 1;
+        text.push_str(&line);
+        text.push('\n');
+    }
+    text
+}
+
+fn events(record: &str) -> Vec<&str> {
+    record.lines().filter(|line| !line.is_empty()).collect()
+}
+
+/// A run's events wrapped whole: its `run` line, each event with `extra`
+/// written after the event at `after` (or before every event for `None`),
+/// and its `end` where `end` asks for it.
+fn wrapped(events: &[&str], after: Option<usize>, extra: &[Put], end: bool) -> String {
+    let mut puts = vec![Put::Body("run", RUN_LINE)];
+    let mut extra: Vec<&Put> = extra.iter().collect();
+    if after.is_none() {
+        puts.extend(extra.drain(..).map(copy));
+    }
+    for (at, event) in events.iter().enumerate() {
+        puts.push(Put::Event(event));
+        if after == Some(at) {
+            puts.extend(extra.drain(..).map(copy));
+        }
+    }
+    if end {
+        puts.push(Put::Body("end", r#"{"reason":"closed"}"#));
+    }
+    file(&puts)
+}
+
+fn copy<'a>(put: &Put<'a>) -> Put<'a> {
+    match put {
+        Put::Event(event) => Put::Event(event),
+        Put::Body(name, body) => Put::Body(name, body),
+        Put::Raw(raw) => Put::Raw(raw),
+    }
+}
+
+fn verb(arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+/// The reading's lines, the header taken off the first.
+fn lines(out: &Output) -> Vec<Value> {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut lines: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    if let Some(first) = lines.first_mut() {
+        first.as_object_mut().unwrap().remove("header");
+    }
+    lines
+}
+
+fn run_of(event: &str) -> String {
+    serde_json::from_str::<Value>(event).unwrap()["run"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn refusal(out: &Output) -> String {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty(), "nothing is written before a refusal");
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn transcript_says_a_break_at_its_place_and_joins_no_turn_across_it() {
+    let scratch = Scratch::new();
+    let events = events(SERVING);
+    let run = run_of(events[0]);
+    let bare = scratch.write("bare.ndjson", SERVING);
+    // The gap stands between turn t-1's output and its measurement.
+    let file = scratch.write(
+        "gapped.feed",
+        &wrapped(&events, Some(5), &[Put::Body("gap", GAP)], true),
+    );
+    let before = lines(&verb(&["transcript", &bare]));
+    let after = lines(&verb(&["transcript", &file]));
+    let at = before
+        .iter()
+        .position(|line| line["sequence"] == "5")
+        .unwrap();
+    let mut output = before[at].clone();
+    let object = output.as_object_mut().unwrap();
+    for joined in ["generation", "output_count", "measured"] {
+        object.remove(joined);
+    }
+    let measured = serde_json::json!({
+        "kind": "generation", "turn": "t-1", "sequence": "6", "generation": 0,
+        "output_count": before[at]["output_count"], "measured": "6",
+    });
+    let said = serde_json::json!({
+        "kind": "break", "run": run,
+        "break": {"position": 8, "line": 9, "kind": "gap", "sentence": SENTENCE},
+    });
+    let mut expected = before[..at].to_vec();
+    expected.extend([output, said, measured]);
+    expected.extend(before[at + 1..].iter().cloned());
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn transcript_says_a_break_before_the_first_event_and_after_the_end() {
+    let scratch = Scratch::new();
+    let events = events(SERVING);
+    let run = run_of(events[0]);
+    let mut text = wrapped(&events, None, &[Put::Body("gap", GAP)], true);
+    text.push_str("past the end\nand again\n");
+    let file = scratch.write("ends.feed", &text);
+    let read = lines(&verb(&["transcript", &file]));
+    assert_eq!(read[0]["kind"], "break", "{}", read[0]);
+    assert_eq!(read[0]["run"], run.as_str());
+    assert_eq!(read[0]["break"]["kind"], "gap");
+    let last = read.last().unwrap();
+    assert_eq!(last["kind"], "break", "{last}");
+    assert_eq!(last["break"]["kind"], "after_end");
+    assert_eq!(last["break"]["count"], 2, "the count is whole");
+}
+
+#[test]
+fn transcript_says_only_its_own_run_s_breaks() {
+    let scratch = Scratch::new();
+    let events = events(TWO_LOADS);
+    let first = run_of(events[0]);
+    let split = events.iter().position(|e| run_of(e) != first).unwrap();
+    let second = run_of(events[split]);
+    let gapped = scratch.write(
+        "first.feed",
+        &wrapped(&events[..split], Some(2), &[Put::Body("gap", GAP)], true),
+    );
+    let clean = scratch.write("second.feed", &wrapped(&events[split..], None, &[], true));
+    let breaks = |run: &str| {
+        lines(&verb(&["transcript", &gapped, &clean, "--run", run]))
+            .into_iter()
+            .filter(|line| line["kind"] == "break")
+            .count()
+    };
+    assert_eq!(breaks(&first), 1);
+    assert_eq!(breaks(&second), 0, "the other run's file holds the break");
+}
+
+#[test]
+fn the_numbering_of_entries_holds_across_a_gap_as_it_stands() {
+    let scratch = Scratch::new();
+    let events = events(SERVING);
+    // The gap took turn t-1's measurement.
+    let mut kept: Vec<&str> = events.clone();
+    kept.remove(6);
+    let file = scratch.write(
+        "taken.feed",
+        &wrapped(&kept, Some(5), &[Put::Body("gap", GAP)], true),
+    );
+    let transcript = lines(&verb(&["transcript", &file]));
+    let generations: Vec<&Value> = transcript
+        .iter()
+        .filter(|line| line["kind"] == "generation")
+        .collect();
+    assert_eq!(generations.len(), 2);
+    assert!(
+        generations[0].get("generation").is_none(),
+        "no entry for t-1"
+    );
+    assert_eq!(generations[1]["generation"], 0, "t-2 is the first entry");
+    let summary = &lines(&verb(&["signals", &file]))[0];
+    assert_eq!(summary["generations"].as_array().unwrap().len(), 1);
+    assert!(summary["generations"][0].get("digest").is_none());
+}
+
+#[test]
+fn compare_runs_is_incomparable_over_a_break_or_a_missing_end() {
+    let scratch = Scratch::new();
+    let events = events(TWO_LOADS);
+    let first = run_of(events[0]);
+    let split = events.iter().position(|e| run_of(e) != first).unwrap();
+    let second = run_of(events[split]);
+    let left = scratch.write("left.feed", &wrapped(&events[..split], None, &[], true));
+    let clean = scratch.write("clean.feed", &wrapped(&events[split..], None, &[], true));
+    let gapped = scratch.write(
+        "gapped.feed",
+        &wrapped(&events[split..], Some(2), &[Put::Body("gap", GAP)], true),
+    );
+    let open = scratch.write("open.feed", &wrapped(&events[split..], None, &[], false));
+    let out = verb(&["compare-runs", &left, &clean]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let incomparable = |right: &str| {
+        let out = verb(&["compare-runs", &left, right]);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let detail: Value = serde_json::from_slice(&out.stderr).unwrap();
+        detail["incomparable"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        incomparable(&gapped),
+        format!("run {second} holds a break at line 6 of {gapped}, its first, a gap: {SENTENCE}")
+    );
+    assert_eq!(
+        incomparable(&open),
+        format!(
+            "run {second}'s file {open} holds no `end`: a run still being written is not compared"
+        )
+    );
+}
+
+#[test]
+fn the_gating_verbs_refuse_over_a_break_naming_the_first() {
+    let scratch = Scratch::new();
+    let serving = events(SERVING);
+    let certified = events(CERTIFIED);
+    let gapped = |name: &str, events: &[&str]| {
+        scratch.write(
+            name,
+            &wrapped(
+                events,
+                Some(3),
+                &[Put::Raw("not a feed line"), Put::Body("gap", GAP)],
+                true,
+            ),
+        )
+    };
+    let serving_file = gapped("serving.feed", &serving);
+    let certified_file = gapped("certified.feed", &certified);
+    let first = |verb: &str, path: &str| {
+        format!(
+            "the input {path} holds a break, and {verb} reads no run across one: its first is \
+             not_feed: the copy's line at position 6 is not a feed line: it is not read"
+        )
+    };
+    for (arguments, path, name) in [
+        (vec!["read", &certified_file], &certified_file, "read"),
+        (
+            vec!["compare", &certified_file, &certified_file],
+            &certified_file,
+            "compare",
+        ),
+        (
+            vec!["derive", &serving_file, "--as", "s", "--devices", "0"],
+            &serving_file,
+            "derive",
+        ),
+        (
+            vec!["preload", &serving_file, "-"],
+            &serving_file,
+            "preload",
+        ),
+        (
+            vec!["signals", &certified_file],
+            &certified_file,
+            "signals over a diagnostic record",
+        ),
+    ] {
+        let error = refusal(&verb(&arguments));
+        assert!(error.contains(&first(name, path)), "{arguments:?}: {error}");
+    }
+}
+
+#[test]
+fn the_gating_verbs_refuse_over_a_run_s_file_without_its_end() {
+    let scratch = Scratch::new();
+    let serving = scratch.write("serving.feed", &wrapped(&events(SERVING), None, &[], false));
+    let certified = scratch.write(
+        "certified.feed",
+        &wrapped(&events(CERTIFIED), None, &[], false),
+    );
+    let missing = |verb: &str, path: &str| {
+        format!(
+            "the input {path} holds no `end` for its run, and {verb} reads closed runs only: a \
+             run still being written is not read"
+        )
+    };
+    for (arguments, path, name) in [
+        (vec!["read", &certified], &certified, "read"),
+        (
+            vec!["compare", &certified, &certified],
+            &certified,
+            "compare",
+        ),
+        (
+            vec!["derive", &serving, "--as", "s", "--devices", "0"],
+            &serving,
+            "derive",
+        ),
+        (vec!["preload", &serving, "-"], &serving, "preload"),
+    ] {
+        let error = refusal(&verb(&arguments));
+        assert!(
+            error.contains(&missing(name, path)),
+            "{arguments:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn diagnostic_signals_reads_past_a_break_it_never_drained() {
+    let scratch = Scratch::new();
+    let certified = events(CERTIFIED);
+    // The gap stands after the bracket's close, past where signals stops,
+    // and the copy holds no `end`: neither is asked for.
+    let file = scratch.write(
+        "late.feed",
+        &wrapped(
+            &certified,
+            Some(certified.len() - 1),
+            &[Put::Body("gap", GAP)],
+            false,
+        ),
+    );
+    let read = lines(&verb(&["signals", &file]));
+    let closing = read.last().unwrap();
+    assert!(closing["feeds"][0]["breaks"].as_array().unwrap().is_empty());
+    // A serving series reads across a break, its run without its digest.
+    let serving = scratch.write(
+        "serving.feed",
+        &wrapped(&events(SERVING), Some(3), &[Put::Body("gap", GAP)], true),
+    );
+    let summary = &lines(&verb(&["signals", &serving]))[0];
+    assert!(summary["generations"][0].get("digest").is_none());
+}
+
+#[test]
+fn compare_runs_checks_each_side_s_own_input() {
+    let scratch = Scratch::new();
+    let events = events(TWO_LOADS);
+    let first = run_of(events[0]);
+    let split = events.iter().position(|e| run_of(e) != first).unwrap();
+    let run = &events[..split];
+    let clean = scratch.write("clean.feed", &wrapped(run, None, &[], true));
+    let gapped = scratch.write(
+        "gapped.feed",
+        &wrapped(run, Some(2), &[Put::Body("gap", GAP)], true),
+    );
+    let bare = scratch.write("bare.ndjson", &(run.join("\n") + "\n"));
+    let pair = format!("{first},{first}");
+    for left in [&clean, &bare] {
+        let out = verb(&["compare-runs", left, &gapped, "--runs", &pair]);
+        assert_eq!(out.status.code(), Some(1), "{left}");
+        assert!(out.stdout.is_empty(), "{left}");
+        let detail: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(
+            detail["incomparable"],
+            format!(
+                "run {first} holds a break at line 6 of {gapped}, its first, a gap: {SENTENCE}"
+            ),
+            "{left}"
+        );
+    }
+}
+
+#[test]
+fn signals_refuses_a_break_that_may_have_taken_the_opening() {
+    let scratch = Scratch::new();
+    let certified = events(CERTIFIED);
+    // The gap took `replay.opened`, so the copy reads as no replay at all.
+    let file = scratch.write(
+        "opening-taken.feed",
+        &wrapped(&certified[1..], None, &[Put::Body("gap", GAP)], true),
+    );
+    let error = refusal(&verb(&["signals", &file]));
+    assert!(
+        error.contains(&format!(
+            "the input {file} holds a break before its first event, so whether its run is a \
+             replay is not in the copy, and signals reads no series it cannot gate: its first \
+             is gap: {SENTENCE}"
+        )),
+        "{error}"
+    );
+}
+
+#[test]
+fn compare_runs_checks_the_left_side_too() {
+    let scratch = Scratch::new();
+    let events = events(TWO_LOADS);
+    let first = run_of(events[0]);
+    let split = events.iter().position(|e| run_of(e) != first).unwrap();
+    let gapped = scratch.write(
+        "left-gapped.feed",
+        &wrapped(&events[..split], Some(2), &[Put::Body("gap", GAP)], true),
+    );
+    let open = scratch.write(
+        "left-open.feed",
+        &wrapped(&events[..split], None, &[], false),
+    );
+    let right = scratch.write("right.feed", &wrapped(&events[split..], None, &[], true));
+    let incomparable = |left: &str| {
+        let out = verb(&["compare-runs", left, &right]);
+        assert_eq!(out.status.code(), Some(1), "{left}");
+        assert!(out.stdout.is_empty(), "{left}");
+        let detail: Value = serde_json::from_slice(&out.stderr).unwrap();
+        detail["incomparable"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        incomparable(&gapped),
+        format!("run {first} holds a break at line 6 of {gapped}, its first, a gap: {SENTENCE}")
+    );
+    assert_eq!(
+        incomparable(&open),
+        format!(
+            "run {first}'s file {open} holds no `end`: a run still being written is not compared"
+        )
+    );
+}
