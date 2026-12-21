@@ -246,7 +246,9 @@ fn the_run_is_named_or_the_only_one() {
     }
     let out = verb(&["transcript", "-"], "not an event\n");
     assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("the record holds no run"));
+    // A record holding no line of either form refuses as the input it is,
+    // per `weaver-analysis-Spec` section 2 as of 2026-12-21.
+    assert!(String::from_utf8_lossy(&out.stderr).contains("holds no line of either form"));
 }
 
 /// **A run the record holds with nothing to show is named as present**, per

@@ -15,8 +15,6 @@
 //! The signals summary carries recorded run conditions and an explicitly
 //! named deposit, with absent members omitted and raw values spliced.
 
-use std::io::Read;
-
 use weaver_analysis::{AnalystInputs, Gated, parse_record};
 
 /// Every write to the standard output goes through here, the line form
@@ -77,33 +75,36 @@ fn main() -> std::process::ExitCode {
         Some(("lens", rest)) => run_lens(rest),
         Some(("field", rest)) => run_field(rest),
         Some(("compare-runs", rest)) => run_compare_runs(rest),
-        Some(("runs", [record])) => run_runs(record),
-        Some(("acts", [record])) => run_acts(record),
+        Some(("runs", records)) if !records.is_empty() => run_runs(records),
+        Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
              [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
-             | preload <trace> - [--through <run>:<turn>] [--as <session>] [--diagnostic] \
+             | preload <trace>... - [--through <run>:<turn>] [--as <session>] [--diagnostic] \
              | signals <record> [spike-bar] [--deposit <path>] \
              | lens <capture> --lens <path> --weights <path> [--layers 2,6,..] \
              [--positions p,.. (a file defaults to a spread of eight)] [--topk 5] \
              [--min-top5 0.9] [--rms-epsilon 1e-6] \
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
-             | runs <record> | transcript <record> [--run <run>] | acts <record>",
+             | runs <record>... | transcript <record>... [--run <run>] | acts <record>... \
+             (each <record> or <trace> a run's file from Weaver Web's store or a bare record)",
         ),
     }
 }
 
-fn read_stream(path: &str) -> std::io::Result<String> {
-    let mut text = String::new();
-    if path == "-" {
-        std::io::stdin().read_to_string(&mut text)?;
-    } else {
-        std::fs::File::open(path)?.read_to_string(&mut text)?;
+/// The inputs a verb read whole, as the header names them: each by the bytes
+/// as read, and by what its envelope showed.
+fn wholes_read(wholes: &[weaver_analysis::input::Whole]) -> weaver_analysis::input::Inputs {
+    weaver_analysis::input::Inputs {
+        entries: wholes.iter().map(|whole| whole.entry.clone()).collect(),
+        records: wholes
+            .iter()
+            .map(|whole| Some(whole.record.clone()))
+            .collect(),
     }
-    Ok(text)
 }
 
 fn run_derive(rest: &[String]) -> std::process::ExitCode {
@@ -197,12 +198,9 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         );
         return std::process::ExitCode::FAILURE;
     };
-    let Ok(text) = read_stream(&trace) else {
-        eprintln!(
-            "{}",
-            serde_json::json!({"analysis_refusal": "the trace does not read"})
-        );
-        return std::process::ExitCode::FAILURE;
+    let text = match weaver_analysis::input::read_all(&[trace.as_str()]) {
+        Ok(mut wholes) => wholes.remove(0).text,
+        Err(why) => return refused(why),
     };
     match weaver_analysis::derive(&parse_record(&text), &inputs) {
         Ok(declaration) => match out {
@@ -278,18 +276,23 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // **The stream goes to standard output and nowhere else**, per
     // `weaver-analysis-Spec` section 4 as of 2026-12-03: Weaver Web starts
     // this program and carries what it writes, and the crate dials nothing.
-    let [trace, "-"] = positionals[..] else {
+    // **The last operand is the output and every one before it an input**,
+    // per `weaver-analysis-Spec` section 1 as of 2026-12-21: a session's runs
+    // lie in several run files, read in feed order as one record.
+    let (Some((&"-", traces)), false) = (positionals.split_last(), positionals.len() < 2) else {
         return refused(
-            "preload takes <trace> - [--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
+            "preload takes <trace>... - [--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
         );
     };
-    let Ok(text) = read_stream(trace) else {
-        eprintln!(
-            "{}",
-            serde_json::json!({"analysis_refusal": "the trace does not read"})
-        );
-        return std::process::ExitCode::FAILURE;
+    let wholes = match weaver_analysis::input::read_all(traces) {
+        Ok(wholes) => wholes,
+        Err(why) => return refused(why),
     };
+    let text: String = wholes.iter().map(|whole| whole.text.as_str()).collect();
+    let feeds: Vec<weaver_analysis::input::FeedsEntry> = wholes
+        .iter()
+        .map(|whole| whole.entry.feeds_entry())
+        .collect();
     let events = parse_record(&text);
     let plan = match weaver_analysis::selection::preflight(
         &events,
@@ -336,6 +339,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     },
                     "election": plan.election,
                     "sealed": true,
+                    "feeds": feeds,
                 })
             );
             std::process::ExitCode::SUCCESS
@@ -353,20 +357,23 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
 }
 
 fn run_read(trace: &str) -> std::process::ExitCode {
-    let Ok(text) = read_stream(trace) else {
-        eprintln!(
-            "{}",
-            serde_json::json!({"analysis_refusal": "the record does not read"})
-        );
-        return std::process::ExitCode::FAILURE;
+    let (whole, inputs) = match weaver_analysis::input::read_all(&[trace]) {
+        Ok(mut wholes) => {
+            let whole = wholes.remove(0);
+            let inputs = wholes_read(std::slice::from_ref(&whole));
+            (whole, inputs)
+        }
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+            return std::process::ExitCode::FAILURE;
+        }
     };
+    let text = whole.text;
     let events = parse_record(&text);
     match weaver_analysis::gate(&events) {
         Gated::Produces { passes } => {
             let header = weaver_analysis::header::Header::new("read")
-                .records(vec![Some(weaver_analysis::header::RecordRead::of_bytes(
-                    text.as_bytes(),
-                ))])
+                .inputs(&inputs)
                 .runs(passes.iter().map(|p| p.run.clone()).collect())
                 .facts(&weaver_analysis::header::Facts::of(&events));
             for (index, pass) in passes.iter().enumerate() {
@@ -404,23 +411,22 @@ fn run_read(trace: &str) -> std::process::ExitCode {
 /// certification step 3's own check performed where both records are held,
 /// and what it licenses is the discard.
 fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
-    let (Ok(a), Ok(b)) = (read_stream(left), read_stream(right)) else {
-        eprintln!(
-            "{}",
-            serde_json::json!({"analysis_refusal": "a record does not read"})
-        );
-        return std::process::ExitCode::FAILURE;
+    let wholes = match weaver_analysis::input::read_all(&[left, right]) {
+        Ok(wholes) => wholes,
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+            return std::process::ExitCode::FAILURE;
+        }
     };
-    let (a_events, b_events) = (parse_record(&a), parse_record(&b));
+    let inputs = wholes_read(&wholes);
+    let (a, b) = (&wholes[0].text, &wholes[1].text);
+    let (a_events, b_events) = (parse_record(a), parse_record(b));
     let mut facts = weaver_analysis::header::Facts::of(&a_events);
     for event in &b_events {
         weaver_analysis::stream::Reader::event(&mut facts, event);
     }
     let header = weaver_analysis::header::Header::new("compare")
-        .records(vec![
-            Some(weaver_analysis::header::RecordRead::of_bytes(a.as_bytes())),
-            Some(weaver_analysis::header::RecordRead::of_bytes(b.as_bytes())),
-        ])
+        .inputs(&inputs)
         .facts(&facts);
     let left = weaver_analysis::Capture::of(&a_events);
     let right = weaver_analysis::Capture::of(&b_events);
@@ -456,31 +462,38 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
 /// The runs a record holds, per `weaver-analysis-Spec` section 5 as of
 /// 2026-12-02: one JSON line per run, in the order each first landed. A
 /// record holding no run refuses; anything else lists.
-fn run_runs(record: &str) -> std::process::ExitCode {
+fn run_runs(records: &[String]) -> std::process::ExitCode {
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
     };
-    let source = match weaver_analysis::stream::open(record) {
-        Ok(source) => source,
-        Err(error) => return refuse(format!("the record does not open: {error}")),
-    };
+    let paths: Vec<&str> = records.iter().map(String::as_str).collect();
     let mut inventory = weaver_analysis::inventory::Inventory::default();
     let mut facts = weaver_analysis::header::Facts::default();
-    let mut source = weaver_analysis::header::Counted::new(source);
     let mut both = weaver_analysis::header::Both {
         facts: &mut facts,
         reader: &mut inventory,
     };
-    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
+    let (drained, inputs) = weaver_analysis::input::drain(&paths, &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
         return refuse(why);
     }
-    let entries = inventory.finish();
+    let mut entries = inventory.finish();
     if entries.is_empty() {
         return refuse("the record holds no run".into());
     }
+    // **A run read from a run's file that is not clean is not whole**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-21: its digest would
+    // vouch for lines the copy does not hold as sent.
+    let unvouched = inputs.unvouched();
+    for entry in &mut entries {
+        if unvouched.contains(&entry.run) {
+            entry.whole = false;
+            entry.digest = None;
+        }
+    }
     let header = weaver_analysis::header::Header::new("runs")
-        .records(vec![source.record()])
+        .inputs(&inputs)
         .runs(entries.iter().map(|e| e.run.clone()).collect())
         .facts(&facts);
     for (index, entry) in entries.iter().enumerate() {
@@ -498,30 +511,27 @@ fn run_runs(record: &str) -> std::process::ExitCode {
 /// of 2026-12-12: one line per act in landing order, one summary per verb,
 /// and a total last. A record holding no run refuses; a record whose runs
 /// carry no act answers its total alone.
-fn run_acts(record: &str) -> std::process::ExitCode {
+fn run_acts(records: &[String]) -> std::process::ExitCode {
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
     };
-    let source = match weaver_analysis::stream::open(record) {
-        Ok(source) => source,
-        Err(error) => return refuse(format!("the record does not open: {error}")),
-    };
+    let paths: Vec<&str> = records.iter().map(String::as_str).collect();
     let mut acts = weaver_analysis::acts::Acts::default();
     let mut facts = weaver_analysis::header::Facts::default();
-    let mut source = weaver_analysis::header::Counted::new(source);
     let mut both = weaver_analysis::header::Both {
         facts: &mut facts,
         reader: &mut acts,
     };
-    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
+    let (drained, inputs) = weaver_analysis::input::drain(&paths, &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
         return refuse(why);
     }
     if acts.runs.is_empty() {
         return refuse("the record holds no run".into());
     }
     let header = weaver_analysis::header::Header::new("acts")
-        .records(vec![source.record()])
+        .inputs(&inputs)
         .runs(acts.runs.clone())
         .facts(&facts);
     let mut lines: Vec<String> = acts
@@ -553,23 +563,30 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
     };
-    let (record, asked) = match rest {
-        [record] => (record, None),
-        [record, flag, run] if flag == "--run" => (record, Some(run.clone())),
-        _ => return refuse("transcript takes <record> [--run <run>]".into()),
-    };
-    let source = match weaver_analysis::stream::open(record) {
-        Ok(source) => source,
-        Err(error) => return refuse(format!("the record does not open: {error}")),
-    };
-    let mut source = weaver_analysis::header::Counted::new(source);
+    let mut paths: Vec<&str> = Vec::new();
+    let mut asked: Option<String> = None;
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--run" if asked.is_none() => match arguments.next() {
+                Some(run) => asked = Some(run.clone()),
+                None => return refuse("transcript takes <record>... [--run <run>]".into()),
+            },
+            other if other == "-" || !other.starts_with("--") => paths.push(other),
+            _ => return refuse("transcript takes <record>... [--run <run>]".into()),
+        }
+    }
+    if paths.is_empty() {
+        return refuse("transcript takes <record>... [--run <run>]".into());
+    }
     let mut transcript = weaver_analysis::transcript::Transcript::new(asked.clone());
     let mut facts = weaver_analysis::header::Facts::default();
     let mut both = weaver_analysis::header::Both {
         facts: &mut facts,
         reader: &mut transcript,
     };
-    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
+    let (drained, inputs) = weaver_analysis::input::drain(&paths, &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
         return refuse(why);
     }
     transcript.finish();
@@ -589,7 +606,7 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
         return refuse(format!("run {run} holds no turn, message or generation"));
     }
     let header = weaver_analysis::header::Header::new("transcript")
-        .records(vec![source.record()])
+        .inputs(&inputs)
         .runs(vec![run])
         .facts(&facts);
     for (index, line) in transcript.lines.iter().enumerate() {
@@ -633,21 +650,31 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
             records.push(argument);
         }
     }
+    // **Every input is opened before either is read**, per
+    // `weaver-analysis-Spec` section 2 as of 2026-12-21: an absent second
+    // input refuses before the first is drained, and standard input stands
+    // only as the sole input.
+    let mut opened = match weaver_analysis::input::open_all(&records) {
+        Ok(sources) => sources.into_iter(),
+        Err(why) => return refuse(why),
+    };
     // Each input's read, in invocation order, for the header.
-    let read = std::cell::RefCell::new(Vec::new());
+    let read = std::cell::RefCell::new(weaver_analysis::input::Inputs::default());
     let facts = std::cell::RefCell::new(weaver_analysis::header::Facts::default());
-    let collect = |path: &str| -> Result<weaver_analysis::runs::Collector, String> {
-        let source = weaver_analysis::stream::open(path)
-            .map_err(|error| format!("the record {path} does not open: {error}"))?;
-        let mut source = weaver_analysis::header::Counted::new(source);
+    let collect = |path: &str,
+                   source: Box<dyn std::io::BufRead>|
+     -> Result<weaver_analysis::runs::Collector, String> {
         let mut collector = weaver_analysis::runs::Collector::default();
         let mut facts = facts.borrow_mut();
         let mut both = weaver_analysis::header::Both {
             facts: &mut facts,
             reader: &mut collector,
         };
-        let drained = weaver_analysis::drain(&mut source, &mut both);
-        read.borrow_mut().push(source.record());
+        let (drained, inputs) =
+            weaver_analysis::input::drain_opened(&[path], vec![source], &mut both);
+        let mut read = read.borrow_mut();
+        read.entries.extend(inputs.entries);
+        read.records.extend(inputs.records);
         match drained {
             weaver_analysis::Drained::Refused(why) => Err(why),
             _ => Ok(collector),
@@ -668,7 +695,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     };
     let pair = match (records.as_slice(), named) {
         ([one], named) => {
-            let collector = match collect(one) {
+            let collector = match collect(one, opened.next().expect("one input opened")) {
                 Ok(collector) => collector,
                 Err(why) => return refuse(why),
             };
@@ -703,7 +730,14 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
             }
         }
         ([left_path, right_path], named) => {
-            let (left, right) = match (collect(left_path), collect(right_path)) {
+            let (left_source, right_source) = (
+                opened.next().expect("two inputs opened"),
+                opened.next().expect("two inputs opened"),
+            );
+            let (left, right) = match (
+                collect(left_path, left_source),
+                collect(right_path, right_source),
+            ) {
                 (Ok(l), Ok(r)) => (l, r),
                 (Err(why), _) | (_, Err(why)) => return refuse(why),
             };
@@ -733,7 +767,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     };
     let (left, right) = pair;
     let header = weaver_analysis::header::Header::new("compare-runs")
-        .records(read.into_inner())
+        .inputs(&read.into_inner())
         .runs(vec![left.run.clone(), right.run.clone()])
         .facts(&facts.borrow());
     match weaver_analysis::compare_runs(&left, &right) {
@@ -890,12 +924,10 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
     let mut first_read_identity: Option<(u64, std::time::SystemTime)> = None;
     if !streaming && positions.is_none() {
         first_read_identity = file_identity(&record);
-        let source = match weaver_analysis::stream::open(&record) {
-            Ok(source) => source,
-            Err(error) => return refused(format!("the record does not open: {error}")),
-        };
         let mut held = weaver_analysis::capture::Positions::default();
-        if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(source, &mut held) {
+        if let (weaver_analysis::Drained::Refused(why), _) =
+            weaver_analysis::input::drain(&[record.as_str()], &mut held)
+        {
             return refused(why);
         }
         positions = Some(weaver_analysis::capture::spread(&held.held, DEFAULT_SPREAD));
@@ -961,11 +993,6 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
             "the record changed between the read that chose the spread and the read".to_string(),
         );
     }
-    let source = match weaver_analysis::stream::open(&record) {
-        Ok(source) => source,
-        Err(error) => return refused(format!("the record does not open: {error}")),
-    };
-    let mut source = weaver_analysis::header::Counted::new(source);
     let mut facts = weaver_analysis::header::Facts::default();
     let mut ranks: Vec<usize> = Vec::new();
     let mut faults: Vec<String> = Vec::new();
@@ -973,6 +1000,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         std::collections::BTreeMap::new();
     let outcome;
     let kept;
+    let inputs;
     {
         let mut pair = |key: &weaver_analysis::capture::Key, column: &[f32], token: u32| {
             drawn.insert(key.clone(), token);
@@ -994,11 +1022,11 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
             facts: &mut facts,
             reader: &mut reader,
         };
-        if let weaver_analysis::Drained::Refused(why) =
-            weaver_analysis::drain(&mut source, &mut both)
-        {
+        let (drained, read) = weaver_analysis::input::drain(&[record.as_str()], &mut both);
+        if let weaver_analysis::Drained::Refused(why) = drained {
             return refused(why);
         }
+        inputs = read;
         outcome = reader.outcome.clone();
         kept = std::mem::take(&mut reader.kept);
     }
@@ -1034,8 +1062,16 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
     let top5 = ranks.iter().filter(|r| **r < 5).count();
     let top5_rate = top5 as f64 / ranks.len() as f64;
     let header = weaver_analysis::header::Header::new("lens")
-        .records(vec![source.record()])
+        .inputs(&inputs)
         .facts(&facts);
+    // **What the header could not carry rides the reading's last line**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-21: a lens reading stops
+    // at the bracket's close, before its input's end.
+    let close = || {
+        if !inputs.ended() {
+            outln!("{}", inputs.closing_line());
+        }
+    };
     outln!(
         "{}",
         header.first(
@@ -1052,6 +1088,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         )
     );
     if top5_rate < min_top5 {
+        close();
         eprintln!(
             "{}",
             serde_json::json!({
@@ -1068,6 +1105,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
     // capture does not hold names no column, and exiting zero over an empty
     // selection would report silence as a reading.
     if chosen.is_empty() {
+        close();
         return refused(format!(
             "no chosen position is in the capture: {:?}",
             positions.unwrap_or_default()
@@ -1096,6 +1134,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
             }
         }
         if trajectory.is_empty() {
+            close();
             return refused(format!(
                 "no requested layer reads at position {}: the capture holds {} \
                  layers and the lens fits {:?}",
@@ -1115,6 +1154,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         }
         outln!("{line}");
     }
+    close();
     std::process::ExitCode::SUCCESS
 }
 
@@ -1156,13 +1196,11 @@ fn signals_arguments(arguments: &[String]) -> std::process::ExitCode {
 }
 
 fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::process::ExitCode {
-    let source = match weaver_analysis::stream::open(record) {
-        Ok(source) => source,
-        Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"analysis_refusal": format!("the record does not open: {error}")})
-            );
+    // The input is opened before the deposit is read, and once.
+    let sources = match weaver_analysis::input::open_all(&[record]) {
+        Ok(sources) => sources,
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
             return std::process::ExitCode::FAILURE;
         }
     };
@@ -1178,14 +1216,22 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
     };
     let mut reader = weaver_analysis::Signals::with_deposit(deposit);
     let mut facts = weaver_analysis::header::Facts::default();
-    let mut source = weaver_analysis::header::Counted::new(source);
     let mut both = weaver_analysis::header::Both {
         facts: &mut facts,
         reader: &mut reader,
     };
-    if let weaver_analysis::Drained::Refused(why) = weaver_analysis::drain(&mut source, &mut both) {
+    let (drained, inputs) = weaver_analysis::input::drain_opened(&[record], sources, &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
+    }
+    // **A run read from a run's file that is not clean has no digest**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    let unvouched = inputs.unvouched();
+    for generation in &mut reader.series.generations {
+        if unvouched.contains(&generation.run) {
+            generation.digest = None;
+        }
     }
     // **A diagnostic record's series is gated on its own bracket**, per
     // `weaver-diagnostic-PRD` section 4: a series read from an
@@ -1242,12 +1288,17 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
         }
     }
     let header = weaver_analysis::header::Header::new("signals")
-        .records(vec![source.record()])
+        .inputs(&inputs)
         .runs(runs)
         .facts(&facts);
     outln!("{}", header.first(&summary));
     for point in &series.points {
         outln!("{}", render_point(point));
+    }
+    // A diagnostic record's series stops at the bracket's close, before the
+    // input's end, so what its header could not carry rides the last line.
+    if !inputs.ended() {
+        outln!("{}", inputs.closing_line());
     }
     // **The spikes are named rather than left to the reader's eye**: the
     // bar is the caller's, stated in deviations, and what clears it is
@@ -1323,9 +1374,9 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
         Ok(address) => address,
         Err(why) => return refused(why),
     };
-    let source = match weaver_analysis::stream::open(&record) {
-        Ok(source) => source,
-        Err(error) => return refused(format!("the record does not open: {error}")),
+    let sources = match weaver_analysis::input::open_all(&[record.as_str()]) {
+        Ok(sources) => sources,
+        Err(why) => return refused(why),
     };
     // **Each answer leaves as it completes**, so what the read holds is
     // never more than the one position it was asked for.
@@ -1345,8 +1396,18 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
         }
     };
     let mut reader = weaver_analysis::FieldReader::new(address.clone(), run.clone(), &mut emit);
-    match weaver_analysis::drain(source, &mut reader) {
-        weaver_analysis::Drained::Refused(why) => return refused(why),
+    let (drained, inputs) =
+        weaver_analysis::input::drain_opened(&[record.as_str()], sources, &mut reader);
+    match drained {
+        // A refusal after the first answer left closes what it wrote, with
+        // `feeds` as far as the reading drained, per `weaver-analysis-Spec`
+        // section 5 as of 2026-12-21.
+        weaver_analysis::Drained::Refused(why) => {
+            if reader.answered > 0 {
+                outln!("{}", inputs.closing_line());
+            }
+            return refused(why);
+        }
         weaver_analysis::Drained::Exhausted => reader.finish(),
         weaver_analysis::Drained::Stopped => {}
     }
@@ -1379,6 +1440,10 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
             ),
         });
     }
+    // **The field's header is written before its input's end**, so what the
+    // envelope showed rides a closing line, per `weaver-analysis-Spec`
+    // section 5 as of 2026-12-21.
+    outln!("{}", inputs.closing_line());
     std::process::ExitCode::SUCCESS
 }
 

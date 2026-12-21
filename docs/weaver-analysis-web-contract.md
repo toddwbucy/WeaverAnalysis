@@ -374,7 +374,7 @@ driver by pinned version, and the engine libraries by sha256, per `weaver-analys
 section 3. **The record is the authority for the organ binaries** where both name them,
 the `load` event carrying them since 2026-09-06 for this reason, and that charter's own
 list moves with this act. **The record's runner rides beside them, as of 2026-12-21**:
-the `load` event's `runner`, `interpreter` and `tree-sha256`, crosses whole as the
+the `load` event's `runner`, `interpreter` and `tree_sha256`, crosses whole as the
 record spelled it, in the code identity as `runner`, present only where the record
 carries one. The member is the operator's approval of 2026-12-21. `weaver-trace-Spec`
 section 3 does not carry it yet, since WeaverAgent writes it there in its runner step,
@@ -509,9 +509,9 @@ them where they were. The header carries:
   - `breaks`, each with its `position` in the copy, its `line` where the line holds a
     feed number, its `kind` and its `sentence`, and an `after_end` with its `count`. The
     kinds are `not_feed`, `skip`, `repeat`, `order`, `chain`, `feed_line`, `unparsed`,
-    `gap`, `malformed`, `partial`, `suffix`, `run_line` and `after_end`, as
-    `weaver-analysis-Spec` section 2 names them and spells their sentences. A copy whose
-    run's `end` was not in it says so by `end_reason`'s absence, not by a break.
+    `gap`, `malformed`, `partial`, `suffix`, `run_line`, `after_end` and `second_run`,
+    as `weaver-analysis-Spec` section 2 names them and spells their sentences. A copy
+    whose run's `end` was not in it says so by `end_reason`'s absence, not by a break.
 
   Present where `records` is. Where it is not, the same member rides a closing line of
   its own, the reading's last, whose one member is `feeds` and which carries no

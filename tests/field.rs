@@ -291,7 +291,10 @@ fn the_verb_answers_one_line_and_refuses_typed() {
     );
     let stdout = String::from_utf8(out.stdout).expect("utf8");
     let lines: Vec<&str> = stdout.lines().collect();
-    assert_eq!(lines.len(), 1, "one line: {stdout}");
+    // One answer, then the closing line that carries what the input's
+    // envelope showed, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    assert_eq!(lines.len(), 2, "one answer and the closing line: {stdout}");
+    assert_eq!(lines[1], r#"{"feeds":[{"form":"record"}]}"#);
     let line: serde_json::Value = serde_json::from_str(lines[0]).expect("json");
     assert_eq!(line["run"], "r-1");
     assert_eq!(line["turn"], "t-2");
@@ -371,8 +374,10 @@ fn the_verb_answers_one_line_and_refuses_typed() {
         "no gate on the outcome: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // The answer is the first line; the closing line follows it.
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let line: serde_json::Value =
-        serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim()).expect("json");
+        serde_json::from_str(stdout.lines().next().expect("an answer")).expect("json");
     assert_eq!(line["drawn"], 2);
 
     // A position the bracket does not hold refuses by its address, on the

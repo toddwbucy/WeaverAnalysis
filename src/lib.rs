@@ -47,6 +47,7 @@ pub mod deposit;
 pub mod feed;
 pub mod field;
 pub mod header;
+pub mod input;
 pub mod inventory;
 pub mod lens;
 pub mod lineage;

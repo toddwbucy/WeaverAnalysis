@@ -67,6 +67,11 @@ pub struct Header {
     pub emitter: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub records: Option<Vec<RecordRead>>,
+    /// Each input's form and what its feed envelope showed, per
+    /// `weaver-analysis-web-contract` section 2.4 as of 2026-12-21, present
+    /// where `records` is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feeds: Option<Vec<crate::input::FeedsEntry>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runs: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,6 +84,7 @@ impl Header {
             verb,
             emitter: emitter(),
             records: None,
+            feeds: None,
             runs: None,
             facts: None,
         }
@@ -87,6 +93,17 @@ impl Header {
     /// Name the inputs, where every one of them was read to its end.
     pub fn records(mut self, records: Vec<Option<RecordRead>>) -> Self {
         self.records = records.into_iter().collect();
+        self
+    }
+
+    /// Name the inputs and what their envelopes showed, both only where
+    /// every input was read to its end: otherwise `feeds` rides the
+    /// reading's closing line, and `records` is absent as before.
+    pub fn inputs(mut self, inputs: &crate::input::Inputs) -> Self {
+        self = self.records(inputs.records.clone());
+        if inputs.ended() {
+            self.feeds = Some(inputs.feeds());
+        }
         self
     }
 
