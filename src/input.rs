@@ -1,6 +1,7 @@
 //! conforms: analysis-feed-event-crosses-byte-for-byte
 //! conforms: analysis-feed-absent-input-refuses
 //! conforms: analysis-feed-says-every-break
+//! conforms: analysis-a-break-stops-the-gating-verbs
 //!
 //! The inputs a verb reads, per `weaver-analysis-Spec` sections 1, 2 and 5
 //! as of 2026-12-21: each opened by path, or `-` for standard input, its
@@ -43,6 +44,17 @@ pub struct Entry {
     pub ended: bool,
     /// The runs the input's events named, in the order each first came.
     pub runs: Vec<String>,
+    /// The path the input was read from, as invoked.
+    pub path: String,
+    /// How many of the check's breaks the reader was told of.
+    told: usize,
+}
+
+/// What keeps a run's file from vouching for its run, where the reading
+/// asks for a closed run whole: its first break, or its `end` missing.
+pub enum Flaw<'a> {
+    Break(&'a feed::Break),
+    NoEnd,
 }
 
 impl Entry {
@@ -57,6 +69,36 @@ impl Entry {
             (Some(Form::Feed), None) => false,
             _ => true,
         }
+    }
+
+    /// The first flaw of a run's file, where it has one: its first break,
+    /// else, where `ends` asks for it, its missing `end`. A bare record has
+    /// none, having no chain and no `end` line.
+    pub fn flaw(&self, ends: bool) -> Option<Flaw<'_>> {
+        let report = self.report.as_ref()?;
+        if let Some(first) = report.breaks.first() {
+            return Some(Flaw::Break(first));
+        }
+        (ends && report.end.is_none()).then_some(Flaw::NoEnd)
+    }
+
+    /// The refusal of a reading that reads no run across a break, per
+    /// `weaver-analysis-Spec` section 5 as of 2026-12-21, naming the input
+    /// and its first break or its missing `end`.
+    pub fn refusal(&self, verb: &str, ends: bool) -> Option<String> {
+        let path = shown(&self.path);
+        self.flaw(ends).map(|flaw| match flaw {
+            Flaw::Break(first) => format!(
+                "the input {path} holds a break, and {verb} reads no run across one: its \
+                 first is {}: {}",
+                first.name(),
+                first.sentence()
+            ),
+            Flaw::NoEnd => format!(
+                "the input {path} holds no `end` for its run, and {verb} reads closed runs \
+                 only: a run still being written is not read"
+            ),
+        })
     }
 
     /// The `feeds` entry, per `weaver-analysis-web-contract` section 2.4. A
@@ -78,19 +120,7 @@ impl Entry {
             entry.on_full = report.run.as_ref().map(|run| run.on_full.name());
             entry.buffer = report.run.as_ref().map(|run| run.buffer);
             entry.unknown = Some(report.unknown);
-            entry.breaks = Some(
-                report
-                    .breaks
-                    .iter()
-                    .map(|b| BreakEntry {
-                        position: b.position,
-                        line: b.line,
-                        kind: b.name(),
-                        sentence: b.sentence(),
-                        count: b.count(),
-                    })
-                    .collect(),
-            );
+            entry.breaks = Some(report.breaks.iter().map(BreakEntry::of).collect());
             if !self.ended {
                 entry.drained = report.last;
             }
@@ -143,6 +173,18 @@ pub struct BreakEntry {
     pub count: Option<u64>,
 }
 
+impl BreakEntry {
+    pub fn of(said: &feed::Break) -> Self {
+        Self {
+            position: said.position,
+            line: said.line,
+            kind: said.name(),
+            sentence: said.sentence(),
+            count: said.count(),
+        }
+    }
+}
+
 /// Every input of one reading, in invocation order.
 #[derive(Debug, Clone, Default)]
 pub struct Inputs {
@@ -175,6 +217,39 @@ impl Inputs {
         .expect("a closing line serializes")
     }
 
+    /// The first refusal any input gives, in invocation order.
+    pub fn refusal(&self, verb: &str, ends: bool) -> Option<String> {
+        refusal(&self.entries, verb, ends)
+    }
+
+    /// Why a run cannot be compared, where the input that carried it has a
+    /// flaw: its first break, naming the run and the line, or its missing
+    /// `end`. Per `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    pub fn run_flaw(&self, run: &str) -> Option<String> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.runs.iter().any(|named| named == run))?;
+        entry.flaw(true).map(|flaw| match flaw {
+            Flaw::Break(first) => {
+                let place = match first.line {
+                    Some(line) => format!("line {line}"),
+                    None => format!("position {}", first.position),
+                };
+                format!(
+                    "run {run} holds a break at {place} of {}, its first, a {}: {}",
+                    shown(&entry.path),
+                    first.name(),
+                    first.sentence()
+                )
+            }
+            Flaw::NoEnd => format!(
+                "run {run}'s file {} holds no `end`: a run still being written is not compared",
+                shown(&entry.path)
+            ),
+        })
+    }
+
     /// The runs read from a run's file that is not clean: none of them is
     /// whole, and none has a digest, per section 5.
     pub fn unvouched(&self) -> Vec<String> {
@@ -202,6 +277,17 @@ pub fn open_all(paths: &[&str]) -> Result<Vec<Box<dyn BufRead>>, String> {
                 .map_err(|error| format!("the input {} does not open: {error}", shown(path)))
         })
         .collect()
+}
+
+/// The first refusal any of the entries gives, in their order.
+pub fn refusal<'a>(
+    entries: impl IntoIterator<Item = &'a Entry>,
+    verb: &str,
+    ends: bool,
+) -> Option<String> {
+    entries
+        .into_iter()
+        .find_map(|entry| entry.refusal(verb, ends))
 }
 
 fn shown(path: &str) -> String {
@@ -243,7 +329,10 @@ pub fn drain_opened(
     let mut inputs = Inputs::default();
     let mut stopped = false;
     for (path, source) in paths.iter().zip(sources) {
-        let mut entry = Entry::default();
+        let mut entry = Entry {
+            path: (*path).to_owned(),
+            ..Entry::default()
+        };
         if stopped {
             inputs.entries.push(entry);
             inputs.records.push(None);
@@ -277,7 +366,13 @@ fn drain_one(
     entry: &mut Entry,
 ) -> Result<Step, String> {
     let mut checker: Option<Checker> = None;
-    let drained = drain_lines(path, source, reader, entry, &mut checker);
+    let mut drained = drain_lines(path, source, reader, entry, &mut checker);
+    // **At the input's end, every break not yet told is told**: those before
+    // a file's first event where none came, and an `after_end` with its
+    // count whole.
+    if let (Ok(Step::Continue), Some(checker)) = (&drained, checker.as_ref()) {
+        drained = Ok(tell(checker, reader, entry, true));
+    }
     // **What the envelope showed is kept where the input refuses too**, so
     // a reading that wrote before the refusal can say how far it drained.
     let report = checker.map(Checker::finish);
@@ -356,6 +451,24 @@ fn drain_lines(
     Ok(step)
 }
 
+/// Tell the reader each break the check said since it was last told, with
+/// the file's run. An `after_end` is told only `at_end`, since its count
+/// grows with each line past the `end`, and it is the last break a file has.
+fn tell(checker: &Checker, reader: &mut dyn Reader, entry: &mut Entry, at_end: bool) -> Step {
+    let run = checker.run();
+    for said in &checker.breaks()[entry.told..] {
+        if !at_end && matches!(said.kind, feed::Kind::AfterEnd { .. }) {
+            break;
+        }
+        entry.told += 1;
+        let step = reader.said(run, said);
+        if step != Step::Continue {
+            return step;
+        }
+    }
+    Step::Continue
+}
+
 /// One line handed on: through the feed check where the input is a run's
 /// file, as read where it is a bare record. `position` is the line's place
 /// in the input, given for a line read after the form was decided: a line
@@ -373,6 +486,14 @@ fn hand(
             let crossed = checker.push(raw).map_err(|refusal| {
                 format!("the input {} is not a run's file: {refusal}", shown(path))
             })?;
+            // The breaks said so far reach the reader before the line that
+            // follows them, once the file's events named its run.
+            if checker.run().is_some() {
+                let step = tell(checker, reader, entry, false);
+                if step != Step::Continue {
+                    return Ok(step);
+                }
+            }
             let Some(body) = crossed else {
                 return Ok(Step::Continue);
             };
@@ -435,6 +556,7 @@ pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
     let mut entry = Entry {
         form: Some(form),
         ended: true,
+        path: path.to_owned(),
         ..Entry::default()
     };
     let record = RecordRead::of_bytes(&bytes);

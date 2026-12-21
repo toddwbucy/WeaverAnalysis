@@ -57,6 +57,14 @@ pub trait Reader {
     fn end(&mut self) -> Step {
         Step::Continue
     }
+
+    /// A break in a run's file, at its place among the events, per
+    /// `weaver-analysis-Spec` section 5 as of 2026-12-21, with the run the
+    /// file holds where its events named one. Only a reading with a place for
+    /// it reads it.
+    fn said(&mut self, _run: Option<&str>, _said: &crate::feed::Break) -> Step {
+        Step::Continue
+    }
 }
 
 /// Why a drain ended.

@@ -199,9 +199,15 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     };
     let text = match weaver_analysis::input::read_all(&[trace.as_str()]) {
-        Ok(mut wholes) => wholes.remove(0).text,
+        Ok(mut wholes) => wholes.remove(0),
         Err(why) => return refused(why),
     };
+    // **No run is read across a break, nor from a run's file without its
+    // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    if let Some(why) = text.entry.refusal("derive", true) {
+        return refused(why);
+    }
+    let text = text.text;
     match weaver_analysis::derive(&parse_record(&text), &inputs) {
         Ok(declaration) => match out {
             Some(path) => match std::fs::write(&path, declaration) {
@@ -288,6 +294,13 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         Ok(wholes) => wholes,
         Err(why) => return refused(why),
     };
+    // **No run is read across a break, nor from a run's file without its
+    // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    if let Some(why) =
+        weaver_analysis::input::refusal(wholes.iter().map(|whole| &whole.entry), "preload", true)
+    {
+        return refused(why);
+    }
     let text: String = wholes.iter().map(|whole| whole.text.as_str()).collect();
     let feeds: Vec<weaver_analysis::input::FeedsEntry> = wholes
         .iter()
@@ -368,6 +381,12 @@ fn run_read(trace: &str) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    // **No run is read across a break, nor from a run's file without its
+    // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    if let Some(why) = inputs.refusal("read", true) {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        return std::process::ExitCode::FAILURE;
+    }
     let text = whole.text;
     let events = parse_record(&text);
     match weaver_analysis::gate(&events) {
@@ -419,6 +438,12 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         }
     };
     let inputs = wholes_read(&wholes);
+    // **No run is read across a break, nor from a run's file without its
+    // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    if let Some(why) = inputs.refusal("compare", true) {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        return std::process::ExitCode::FAILURE;
+    }
     let (a, b) = (&wholes[0].text, &wholes[1].text);
     let (a_events, b_events) = (parse_record(a), parse_record(b));
     let mut facts = weaver_analysis::header::Facts::of(&a_events);
@@ -766,6 +791,16 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
         _ => return refuse("compare-runs takes one record or two".into()),
     };
     let (left, right) = pair;
+    // **A run holding a break, or read from a run's file without its `end`,
+    // is incomparable**, per `weaver-analysis-Spec` section 5 as of
+    // 2026-12-21: two runs that each lost lines are not two runs of equal
+    // evidence.
+    for run in [&left.run, &right.run] {
+        if let Some(detail) = read.borrow().run_flaw(run) {
+            eprintln!("{}", serde_json::json!({"incomparable": detail}));
+            return std::process::ExitCode::FAILURE;
+        }
+    }
     let header = weaver_analysis::header::Header::new("compare-runs")
         .inputs(&read.into_inner())
         .runs(vec![left.run.clone(), right.run.clone()])
@@ -1026,6 +1061,12 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         if let weaver_analysis::Drained::Refused(why) = drained {
             return refused(why);
         }
+        // **A lens reading refuses as `read` does over a break it drained
+        // before the bracket's close**, per `weaver-analysis-Spec` section 5
+        // as of 2026-12-21.
+        if let Some(why) = read.refusal("lens", false) {
+            return refused(why);
+        }
         inputs = read;
         outcome = reader.outcome.clone();
         kept = std::mem::take(&mut reader.kept);
@@ -1222,6 +1263,16 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
     };
     let (drained, inputs) = weaver_analysis::input::drain_opened(&[record], sources, &mut both);
     if let weaver_analysis::Drained::Refused(why) = drained {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        return std::process::ExitCode::FAILURE;
+    }
+    // **A diagnostic series refuses as `read` does over a break it drained
+    // before the bracket's close**, per `weaver-analysis-Spec` section 5 as
+    // of 2026-12-21; its `end` lies past the close, so it is not asked for.
+    // A serving series reads what stands, its run without its digest.
+    if reader.diagnostic()
+        && let Some(why) = inputs.refusal("signals over a diagnostic record", false)
+    {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }

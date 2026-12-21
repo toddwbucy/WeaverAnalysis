@@ -476,6 +476,16 @@ impl Checker {
         self.holes.len() + self.filled.len()
     }
 
+    /// The breaks said so far, in the copy's order.
+    pub fn breaks(&self) -> &[Break] {
+        &self.report.breaks
+    }
+
+    /// The run the copy's first event named, once one has.
+    pub fn run(&self) -> Option<&str> {
+        self.runs.first().map(String::as_str)
+    }
+
     /// Whether the copy already holds the number `n`.
     fn held(&self, n: u64) -> bool {
         if self.filled.contains(&n) {
