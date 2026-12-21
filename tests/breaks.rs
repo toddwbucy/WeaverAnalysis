@@ -419,3 +419,52 @@ fn diagnostic_signals_reads_past_a_break_it_never_drained() {
     let summary = &lines(&verb(&["signals", &serving]))[0];
     assert!(summary["generations"][0].get("digest").is_none());
 }
+
+#[test]
+fn compare_runs_checks_each_side_s_own_input() {
+    let scratch = Scratch::new();
+    let events = events(TWO_LOADS);
+    let first = run_of(events[0]);
+    let split = events.iter().position(|e| run_of(e) != first).unwrap();
+    let run = &events[..split];
+    let clean = scratch.write("clean.feed", &wrapped(run, None, &[], true));
+    let gapped = scratch.write(
+        "gapped.feed",
+        &wrapped(run, Some(2), &[Put::Body("gap", GAP)], true),
+    );
+    let bare = scratch.write("bare.ndjson", &(run.join("\n") + "\n"));
+    let pair = format!("{first},{first}");
+    for left in [&clean, &bare] {
+        let out = verb(&["compare-runs", left, &gapped, "--runs", &pair]);
+        assert_eq!(out.status.code(), Some(1), "{left}");
+        assert!(out.stdout.is_empty(), "{left}");
+        let detail: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(
+            detail["incomparable"],
+            format!(
+                "run {first} holds a break at line 6 of {gapped}, its first, a gap: {SENTENCE}"
+            ),
+            "{left}"
+        );
+    }
+}
+
+#[test]
+fn signals_refuses_a_break_that_may_have_taken_the_opening() {
+    let scratch = Scratch::new();
+    let certified = events(CERTIFIED);
+    // The gap took `replay.opened`, so the copy reads as no replay at all.
+    let file = scratch.write(
+        "opening-taken.feed",
+        &wrapped(&certified[1..], None, &[Put::Body("gap", GAP)], true),
+    );
+    let error = refusal(&verb(&["signals", &file]));
+    assert!(
+        error.contains(&format!(
+            "the input {file} holds a break before its first event, so whether its run is a \
+             replay is not in the copy, and signals reads no series it cannot gate: its first \
+             is gap: {SENTENCE}"
+        )),
+        "{error}"
+    );
+}

@@ -795,8 +795,10 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     // is incomparable**, per `weaver-analysis-Spec` section 5 as of
     // 2026-12-21: two runs that each lost lines are not two runs of equal
     // evidence.
-    for run in [&left.run, &right.run] {
-        if let Some(detail) = read.borrow().run_flaw(run) {
+    // Each side's input by its place: the one record, or one of the two.
+    let sides = [(0, &left.run), (records.len() - 1, &right.run)];
+    for (at, run) in sides {
+        if let Some(detail) = read.borrow().run_flaw(at, run) {
             eprintln!("{}", serde_json::json!({"incomparable": detail}));
             return std::process::ExitCode::FAILURE;
         }
@@ -1273,6 +1275,26 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
     if reader.diagnostic()
         && let Some(why) = inputs.refusal("signals over a diagnostic record", false)
     {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        return std::process::ExitCode::FAILURE;
+    }
+    // **A break before a run's file's first event refuses the series**: it
+    // may have taken the run's opening, and a replay read without its
+    // `replay.opened` would read as a serving run, ungated.
+    if let Some(entry) = inputs.entries.iter().find(|e| e.before_event().is_some())
+        && let Some(first) = entry.before_event()
+    {
+        let why = format!(
+            "the input {} holds a break before its first event, so whether its run is a replay \
+             is not in the copy, and signals reads no series it cannot gate: its first is {}: {}",
+            if entry.path == "-" {
+                "standard input"
+            } else {
+                entry.path.as_str()
+            },
+            first.name(),
+            first.sentence()
+        );
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }

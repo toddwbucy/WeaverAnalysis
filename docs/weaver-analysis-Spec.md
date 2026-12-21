@@ -1878,7 +1878,9 @@ written. The refusal names the input, the first break's kind and its sentence:
 closed runs only: a run still being written is not read". `compare-runs` names the run:
 "run {run} holds a break at line {n} of {path}, its first, a {kind}: {sentence}", the
 position standing for the line where the break holds no number, or "run {run}'s file
-{path} holds no `end`: a run still being written is not compared". A copy without its
+{path} holds no `end`: a run still being written is not compared". Each side is checked
+in the input it was taken from, the one record or one of the two, never found by the
+run's name, since two inputs may carry runs of one name. A copy without its
 `end` may be a run still being written, and closed runs are what these verbs read. A
 bare record has no `end` line, so the missing-end refusal is the feed form's alone.
 `compare-runs` answers incomparable over the same. Each would otherwise be correct to a
@@ -1894,6 +1896,14 @@ a reading of a certified replay over lines the copy does not hold would picture 
 that never was. What follows the close they do not drain, so it is said on their
 closing line only as far as they drained. Over a serving record `signals` reads what
 stands, and the run loses its digest (above).
+
+**`signals` refuses a run's file holding a break before its first event**, whichever
+record it is. That break may have taken the run's opening, and a replay read without
+its `replay.opened` reads as a serving run, ungated, so the copy cannot say whether the
+series needs its bracket's gate. The refusal names the input and the first break, as
+the gating verbs' does: "the input {path} holds a break before its first event, so
+whether its run is a replay is not in the copy, and signals reads no series it cannot
+gate: its first is {kind}: {sentence}".
 
 ```graph
 node: analysis-a-break-stops-the-gating-verbs
@@ -2216,7 +2226,11 @@ trace dependency, rather than through a new link from this crate.
   Diagnostic `signals` reads past a break after the bracket's close and asks for no
   `end`, and a serving series reads across a break without its digest, each watched.
   `compare-runs` answers incomparable over a run with a break and one without its
-  `end`, watched to fail when the check is removed. `lens` makes the same refusal by
+  `end`, watched to fail when the check is removed, and checks each side in its own
+  input where both carry a run of one name, watched to fail when the right side is
+  looked for in the left input. `signals` refuses a break before a run's file's first
+  event, watched to fail when the refusal is removed and when the count of breaks
+  before the first event is not kept. `lens` makes the same refusal by
   the same code and has no test of its own, since no fixture carries a lens.
 - The transcript says each break at its place (`tests/breaks.rs`): its line stands
   between an output and its measurement and the two are not joined, watched to fail

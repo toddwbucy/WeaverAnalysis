@@ -326,6 +326,10 @@ pub struct Report {
     /// Bodies this crate does not know, and `end` reasons it does not know.
     pub unknown: u64,
     pub breaks: Vec<Break>,
+    /// How many breaks were said before the copy's first event crossed, or
+    /// `None` where none crossed: a break there may have taken the run's
+    /// opening.
+    pub before_event: Option<usize>,
 }
 
 /// Why a run's file is not read as a run.
@@ -629,6 +633,9 @@ impl Checker {
                 // **A run's file holds one run**, per `weaver-analysis-Spec`
                 // section 2 as of 2026-12-21: the `run` line names no run, so
                 // an event naming a second is said, and read on.
+                if self.runs.is_empty() {
+                    self.report.before_event = Some(self.report.breaks.len());
+                }
                 if !self.runs.contains(&run) {
                     if let Some(first) = self.runs.first().cloned() {
                         self.say(

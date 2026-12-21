@@ -82,6 +82,17 @@ impl Entry {
         (ends && report.end.is_none()).then_some(Flaw::NoEnd)
     }
 
+    /// The break of a run's file said before its first event, where one
+    /// was: it may have taken the run's opening, so the copy cannot say
+    /// whether the run is a replay.
+    pub fn before_event(&self) -> Option<&feed::Break> {
+        let report = self.report.as_ref()?;
+        match report.before_event {
+            Some(0) => None,
+            _ => report.breaks.first(),
+        }
+    }
+
     /// The refusal of a reading that reads no run across a break, per
     /// `weaver-analysis-Spec` section 5 as of 2026-12-21, naming the input
     /// and its first break or its missing `end`.
@@ -222,14 +233,13 @@ impl Inputs {
         refusal(&self.entries, verb, ends)
     }
 
-    /// Why a run cannot be compared, where the input that carried it has a
-    /// flaw: its first break, naming the run and the line, or its missing
-    /// `end`. Per `weaver-analysis-Spec` section 5 as of 2026-12-21.
-    pub fn run_flaw(&self, run: &str) -> Option<String> {
-        let entry = self
-            .entries
-            .iter()
-            .find(|entry| entry.runs.iter().any(|named| named == run))?;
+    /// Why a run cannot be compared, where the input it was taken from, the
+    /// `at`th, has a flaw: its first break, naming the run and the line, or
+    /// its missing `end`. Per `weaver-analysis-Spec` section 5 as of
+    /// 2026-12-21. The input is named by its place, not found by the run's
+    /// name, since two inputs may carry runs of one name.
+    pub fn run_flaw(&self, at: usize, run: &str) -> Option<String> {
+        let entry = self.entries.get(at)?;
         entry.flaw(true).map(|flaw| match flaw {
             Flaw::Break(first) => {
                 let place = match first.line {
