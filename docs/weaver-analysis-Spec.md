@@ -1525,10 +1525,11 @@ already has this crate read the device model from a deposit to bound a licence.
 
 **The record's runner crosses beside its `stack`, as of 2026-12-21.**
 - **The member:** `runner`, on the operator's approval of 2026-12-21, is a member of
-  the `load` event's elections that WeaverAgent's runner step will write. It is present
-  only where the agent has the runner, and it holds `interpreter` and `tree_sha256`.
-  `weaver-trace-Spec` section 3 does not carry it yet: WeaverAgent writes it there in
-  the runner step, not yet started, and this clause cites that section once it does.
+  the `load` event's elections that WeaverAgent's runner step writes, in WeaverAgent
+  #879, a draft into its runner act and not yet merged. It is present only where the
+  agent has the runner, and it holds `interpreter` and `tree_sha256`.
+  `weaver-trace-Spec` section 3 does not carry it yet, and this clause cites that
+  section once it does.
 - **Why it crosses:** it is code identity the record carries, as the organ binaries are.
 - **How it crosses:** whole, as the record spelled it, in the summary's code identity
   beside `stack`, and absent where the record holds none.
@@ -2227,6 +2228,17 @@ trace dependency, rather than through a new link from this crate.
   closure. Watched to fail when `mark_gap` named in the window is not kept, when a kept
   event does not close the window, when the setting at the `gap` is read in its place,
   and when an `on_full` that does not parse leaves the setting known.
+- The runner crosses whole (`tests/runner.rs`), as of 2026-12-21, over
+  `load-runner.ndjson`: `two-loads.ndjson` with `runner` added to its first run's
+  `load`, every other byte the real record's, and the tree digest a made one. The member
+  rides the summary's code identity beside `stack`, spelled as the record spelled it,
+  on the first run's entries and on no other, watched to fail when it is not read and
+  when another member stands in its place. Every reading but that member is byte-equal
+  with and without it: `runs`, `acts`, `transcript` of each run, `signals`,
+  `compare-runs`, `preload`, the refusals of `read` and `field`, and `derive` over the
+  first run, their standard output and their standard error alike, apart from the
+  input's digest and length and the first run's digest. Watched to fail when reading
+  the member moves another.
 - A break stops the gating verbs (`tests/breaks.rs`), as of 2026-12-21: `read`,
   `compare`, `derive`, `preload` and diagnostic `signals` refuse over a run's file
   holding a break, naming its first, watched to fail when each verb's refusal is removed
@@ -2256,8 +2268,6 @@ trace dependency, rather than through a new link from this crate.
 **Owed by `act/trace-store`, and not yet built.** Each claim the act adds to sections 2
 and 5 is watched by a perturbation. The code sub-acts move each item into the lists
 above, with its row in the inventory below, as its test lands.
-- **The runner crosses whole**, beside `stack`. The output is byte-equal with and
-  without `runner` everywhere else.
 - **The real service output** is two recordings of WeaverAgent's trace contract test,
   made live on 2026-12-20 with a stub model: a gap under `mark_gap`, and a large event
   carried whole. Each is pinned by its sha256 and names its source. They are a socket
@@ -2327,7 +2337,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-summary-reports-the-record-session` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-record-digest` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-prefix-length` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
-| `analysis-summary-reports-the-run-and-its-conditions` | perturbation: `src/main.rs`, `src/signals.rs`, `src/deposit.rs`, `tests/stream.rs`, `tests/driver.rs` |
+| `analysis-summary-reports-the-run-and-its-conditions` | perturbation: `src/main.rs`, `src/signals.rs`, `src/deposit.rs`, `tests/stream.rs`, `tests/driver.rs`, `tests/runner.rs` |
 | `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs` |
 | `analysis-feed-event-crosses-byte-for-byte` | perturbation: `src/input.rs`, `src/main.rs`, `tests/store.rs` |
 | `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs` |
