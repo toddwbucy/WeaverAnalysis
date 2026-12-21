@@ -2266,29 +2266,37 @@ trace dependency, rather than through a new link from this crate.
 - A bare record held whole is held once (`tests/held_once.rs`, which counts the
   allocator's bytes): unwrapping 8 MiB grows the heap by less than a quarter of it,
   watched to fail when the bytes are copied into the text.
-
-**Owed by `act/trace-store`, and not yet built.** Each claim the act adds to sections 2
-and 5 is watched by a perturbation. The code sub-acts move each item into the lists
-above, with its row in the inventory below, as its test lands.
-- **The real service output** is two recordings of WeaverAgent's trace contract test,
-  made live on 2026-12-20 with a stub model: a gap under `mark_gap`, and a large event
-  carried whole. Each is pinned by its sha256 and names its source. They are a socket
-  recording, not a store file, so four things in them are said rather than read past:
-  - **The feed lines:** the trace connection's received segments, decoded in order, are
-    the lines a catcher received.
+- The real service output is read (`tests/recordings.rs`), as of 2026-12-21: two
+  recordings of WeaverAgent's trace contract test, made live on 2026-12-20 with a stub
+  model, copied byte for byte from its `tools/trace-catcher/fixtures/` at its main's
+  `3c1fa48da040ec178f5573f08eb7d5bc2bb1fe22` and held by their sha256. B05 is a gap
+  under `mark_gap`, and M06 a large event carried whole. A recording is a socket
+  recording, not a store file, so four things in it are said rather than read past:
+  - **The feed lines:** the trace connection is the one whose received lines are feed
+    lines, and its received segments, decoded in order after the opening's one answer,
+    are the lines a catcher received.
+  - **Recorded patterns:** a large line is recorded as runs of the stub SPU's pattern,
+    as the recording's writer at the same commit defines it. Each received line is
+    rebuilt so and checked against its recorded length and sha256 before any line is
+    read, and a line that does not rebuild to its digest is not used.
   - **Stood-in ids:** the recording stands in the machine's uids, pids and gids, so a
     line that carried one does not hash to the next line's `prev`. Those are expected
-    `chain` breaks, each named by its line in the test, and no other line may break.
-  - **Recorded patterns:** a 4 MiB line is recorded as a repeated pattern rather than
-    its bytes. It is rebuilt from the recording's own definition of the pattern and
-    checked against the segment's recorded sha256 before any line is read, and a line
-    that cannot be rebuilt so is not used.
-  - **The whole feed:** a recording is the feed from its line 1, the `feed` line,
-    with the lines before the `run` outside the run. The test splits it at the `run`
-    line as the catcher does: one file for the run, and the feed's own lines apart.
-    Only the run's file is read as a run.
-  - **No `end`:** neither recording reaches the run's `end`, so `end_hash` and
-    `end_reason` are witnessed by built fixtures alone until a run from a real model.
+    `chain` breaks, named in the test by their lines, 4, 5 and 6, after the `load` and
+    each `admin.act`. No other line breaks but B05's eight gaps, each named by its line
+    and its bytes, and said as `mark_gap` drops.
+  - **The whole feed:** a recording is the feed from its line 1, the `feed` line. The
+    test splits it at the `run` line as the catcher does, and only the run's file is
+    read as a run; the feed's own line refuses as no run's file.
+
+  Each reading of each run's file is pinned: `runs`, `acts`, `transcript` and `signals`
+  by the sha256 of their output, and their standard error as it reads, which for
+  `read`, `derive` and `preload` is the refusal naming the first stood-in break. M06's
+  1053329-byte request line is read with no break of its own. No reading emits a
+  request's body, so its bytes are witnessed by the rebuild's digest alone. Neither
+  recording reaches the run's `end`: no `end_hash` or `end_reason` is read from either,
+  and they are witnessed by built fixtures alone until a run from a real model. Watched
+  to fail when a recorded line is rebuilt to other bytes, when a stood-in break or a
+  gap is not said or is said at another line, and when any reading moves.
 
 **Enforced by review, one residue.** That this crate's own code binds no listener is
 watched by `the_source_names_no_socket_type` as far as a listener must be named to be
@@ -2340,11 +2348,11 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-summary-reports-the-record-digest` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-prefix-length` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-run-and-its-conditions` | perturbation: `src/main.rs`, `src/signals.rs`, `src/deposit.rs`, `tests/stream.rs`, `tests/driver.rs`, `tests/runner.rs` |
-| `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs` |
+| `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs`, `tests/recordings.rs` |
 | `analysis-feed-event-crosses-byte-for-byte` | perturbation: `src/input.rs`, `src/main.rs`, `tests/store.rs` |
-| `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs` |
+| `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
-| `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs` |
+| `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
 **Where the records sit.** Records remain beside their clauses in sections 1
 through 5. The selection, preflight, destination, report, and summary records

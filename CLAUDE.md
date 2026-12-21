@@ -56,7 +56,7 @@ that resolves; `fmt` takes no flag.
 
 ```sh
 cargo build --locked
-cargo test --locked                       # 205 tests across 19 binaries
+cargo test --locked                       # 209 tests across 20 binaries
 cargo test --locked --test manifest       # the three leaf pins
 cargo test --locked <name_fragment>       # one test by substring
 cargo clippy --all-targets --locked -- -D warnings
@@ -79,6 +79,10 @@ refused by `read` (not a diagnostic-trace) and, when it holds several runs, by `
 each names its ground.
 `compare-runs tests/fixtures/two-loads.ndjson` answers `identical`: it is WeaverAgent's
 real two-load record, copied byte for byte and held by its sha256 in `tests/runs.rs`.
+The two `recording-*.ndjson` fixtures are socket recordings of WeaverAgent's trace
+contract test, copied byte for byte and held by their sha256 in `tests/recordings.rs`,
+which decodes each to a run's file; a recording is not itself a run's file, and every
+verb refuses it as neither form.
 
 Cargo writes diagnostics to stderr, so pipe with `2>&1`; a crate that fails to compile
 emits no `test result` line at all. Check the exit status where the answer matters.
