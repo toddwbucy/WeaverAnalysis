@@ -645,7 +645,9 @@ fn every_preflight_refusal_leaves_the_door_untouched() {
     ] {
         Door::refuses(&good, &args, reason);
     }
-    Door::refuses("", &[], "no event");
+    // An empty record holds no line of either form, and refuses as the
+    // input it is, per `weaver-analysis-Spec` section 2 as of 2026-12-21.
+    Door::refuses("", &[], "holds no line of either form");
     Door::refuses(
         &good.replace("turn.closed", "turn.started"),
         &["--through", "r-one:1", "--as", "branch"],
@@ -766,7 +768,7 @@ fn the_report_names_the_selection_that_crossed() {
         let (wire, report) = Door::loaded(&selection_record(RAW_RULE, "r-one"), &args);
         assert_eq!(
             report,
-            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true})
+            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true,"feeds":[{"form":"record"}]})
         );
         let opener: serde_json::Value = serde_json::from_str(&wire[0]).unwrap();
         assert_eq!(

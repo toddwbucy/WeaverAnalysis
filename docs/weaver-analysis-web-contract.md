@@ -233,6 +233,16 @@ series by joining on the run and that index, with no alignment of tokens to char
 The record carries the drawn tokens as identifiers and each generation's text whole, and
 no per-token text, so no reading derives one.
 
+**A break in a run's file is a `transcript` line of its own, as of 2026-12-21.** It
+stands at the break's place, carrying `run` and `break`: the break as the header's
+`feeds` names it (section 2.4). Its `kind` is `break`, and it has no `sequence`, since
+no event stood there. No line joins a turn across it. The numbering of section 2.2's
+entries holds across a `gap` as it stands. A generation whose `model.measurement` a
+`gap` took has no entry, and its line no `generation`, as for any measurement that never
+landed. One whose `model.request` a `gap` took keeps its entry, with the request's
+members absent. So `generation` still joins the two readings. Its absence means a copy
+with no break, a bare record, or an emitter older than 2026-12-21.
+
 ### 2.2 The summary
 
 **One entry per measured generation, in landing order**, carrying its turn,
@@ -277,6 +287,19 @@ vouching for the bytes it happened to see, and the reader's refusal on a
 mismatch never reads a digest of a truncated record as a digest of the
 whole. The session is absent where the record predates the envelope's
 session member and never otherwise.
+
+**Read from a run's file in Weaver Web's store, a run is whole only where the copy also
+holds both its `run` line and its `end`, and no break anywhere in that run's file**, as of
+2026-12-21
+(`weaver-analysis-Spec` sections 2 and 5).
+- **The breaks:** any the header's `feeds` names (section 2.4), a `gap` and a
+  `malformed` line among them.
+- **The digest's bytes:** each `event` body whose envelope names the run and no other,
+  each with its newline. Those are the worker's lines byte for byte. So a whole run's
+  digest is the one its bare record gives, and a row keyed by it keeps its key across
+  the change of road. One edge stands apart: a bare record whose last line has no
+  newline hashes that line without one, while the same event from a run's file carries
+  its newline, so the two digests of that run differ.
 
 **The seated prefix's length crosses the same way: on every generation's entry, and once
 per run in the reader's row.** It is the resident length before the run's first turn's
@@ -352,7 +375,13 @@ it. **The deposit holds the rest**, the repository commit by hash, the toolchain
 driver by pinned version, and the engine libraries by sha256, per `weaver-analysis-PRD`
 section 3. **The record is the authority for the organ binaries** where both name them,
 the `load` event carrying them since 2026-09-06 for this reason, and that charter's own
-list moves with this act
+list moves with this act. **The record's runner rides beside them, as of 2026-12-21**:
+the `load` event's `runner`, `interpreter` and `tree_sha256`, crosses whole as the
+record spelled it, in the code identity as `runner`, present only where the record
+carries one. The member is the operator's approval of 2026-12-21. WeaverAgent writes it
+in #879, a draft into its runner act and not yet merged, and `weaver-trace-Spec` section
+3 does not carry it yet. Its absence means a run with no runner, or an emitter older
+than 2026-12-21
 - **the task's verdict** where the record carries one, the predicate the task answered,
   `passed`, whether it held, and `ratio`, the run's `measured` count over the task's
   `denominator`, per issue #523. **The ratio crosses as its two terms and never as a
@@ -379,10 +408,10 @@ spelled it:
 **What the record does not hold is read from a deposit the caller names**, on the
 operator's ruling of 2026-09-09. The device model is the deposit's whole, and the code
 identity is the deposit's but for the organ binaries the record carries. **The deposit
-is named by the invocation and never inferred from the record's path**: this emitter's
-sink may be a pipe, per `weaver-analysis-Spec` section 5, and a record arriving on one
-has no filesystem sibling to look beside, so a rule that said beside the record would
-name nothing on exactly the shape the charter licenses.
+is named by the invocation and never inferred from the record's path**: a bare record
+arrives on standard input with no filesystem sibling to look beside, and a run's file
+stands where Weaver Web's store keeps it. So a rule that said beside the record would
+name nothing on the one road and the wrong place on the other.
 
 **Where the caller names no deposit the device model is absent and the code identity
 carries only what the record held.** A run whose silicon nobody recorded is a real run
@@ -466,6 +495,32 @@ them where they were. The header carries:
   Present on every reading but `field`, which writes its first line before it has
   drained its input. Its absence means an emitter older than 2026-12-10, or a `field`
   reading.
+- **`feeds`**, as of 2026-12-21, one entry per input in invocation order, naming its form
+  and what the feed's envelope showed (`weaver-analysis-Spec` sections 2 and 5):
+  - `form`, `feed` for a run's file from Weaver Web's store or `record` for a bare
+    record. A bare record's entry carries nothing more.
+  - `first` and `last`, the feed numbers of the copy's first and last feed lines,
+    `first_prev`, the first's `prev`, and `last_hash`, the sha256 of that last feed
+    line, whether or not it is an `end`. That is the last line in order: a line past it
+    that is no feed line, a repeat, out of its place, another run's or partial is said
+    as its break and is never the last.
+  - `end_hash` and `end_reason`, the sha256 of the run's `end` line and its `reason`,
+    where the copy holds the `end`.
+  - `started`, `on_full` and `buffer`, as the run's `run` line names them.
+  - `unknown`, the count of bodies the emitter does not know.
+  - `breaks`, each with its `position` in the copy, its `line` where the line holds a
+    feed number, its `kind` and its `sentence`, and an `after_end` with its `count`. The
+    kinds are `not_feed`, `skip`, `repeat`, `order`, `chain`, `feed_line`, `unparsed`,
+    `gap`, `malformed`, `partial`, `suffix`, `run_line`, `after_end` and `second_run`,
+    as `weaver-analysis-Spec` section 2 names them and spells their sentences. A copy
+    whose run's `end` was not in it says so by `end_reason`'s absence, not by a break.
+
+  Present where `records` is. Where it is not, the same member rides a closing line of
+  its own, the reading's last, whose one member is `feeds` and which carries no
+  `header`. Each of its entries adds `drained`, the last line number the reading drained
+  of that input, absent where it drained the input to its end. The reader compares these
+  against its own catalog: the emitter reports and judges no join. Its absence means an
+  emitter older than 2026-12-21.
 
 Its absence means an emitter older than 2026-12-02. A reader may refuse an emitter it
 does not know by `emitter`; the contract does not require it to.
@@ -624,7 +679,9 @@ is its own act.
 
 **The header of section 2.4 is an added member under this rule**, first on its line and
 beside every member the line already carried, never in place of one, and so is its
-`facts` member of 2026-12-10.
+`facts` member of 2026-12-10. So are its `feeds` member and the code identity's `runner`
+of 2026-12-21, the closing line that carries `feeds` where the header cannot, and the
+`transcript` line that carries a `break` (section 2.1).
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction

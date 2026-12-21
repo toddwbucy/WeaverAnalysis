@@ -1,4 +1,5 @@
 //! conforms: analysis-spec-15-records-are-read
+//! conforms: analysis-feed-says-every-break
 //!
 //! One run's transcript, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: its turn boundaries, its messages and its generations, one
@@ -36,6 +37,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use crate::feed::Break;
+use crate::input::BreakEntry;
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -45,7 +48,10 @@ pub struct Line {
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
-    pub sequence: String,
+    /// The envelope's sequence: every line's but a break's, which stands
+    /// where no event did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -66,7 +72,8 @@ pub struct Line {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub measured: Option<String>,
     /// The run of a line from another run: the next run's `load` that names
-    /// this run as its `prior_run`, shown where a `held` has no end.
+    /// this run as its `prior_run`, shown where a `held` has no end. On a
+    /// `break` line, the run whose file holds the break.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
     /// The envelope's `causal_parent`, on a `match` line.
@@ -86,6 +93,9 @@ pub struct Line {
     /// `refused` where it failed `save_refused` or `append_refused`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landing: Option<&'static str>,
+    /// On a `break` line, the break as the header's `feeds` carries it.
+    #[serde(rename = "break", skip_serializing_if = "Option::is_none")]
+    pub said: Option<BreakEntry>,
 }
 
 impl Line {
@@ -93,7 +103,7 @@ impl Line {
         Self {
             kind: kind.to_string(),
             turn,
-            sequence,
+            sequence: Some(sequence),
             role: None,
             content: None,
             close: None,
@@ -109,6 +119,7 @@ impl Line {
             vb_time_ns: None,
             named_by: None,
             landing: None,
+            said: None,
         }
     }
 }
@@ -536,5 +547,29 @@ impl Reader for Transcript {
             Ok(envelope) => self.observe(envelope),
             Err(_) => Step::Continue,
         }
+    }
+
+    /// **A break in the run's file is a line of its own at its place**, per
+    /// `weaver-analysis-Spec` section 5 as of 2026-12-21, carrying the run
+    /// and the break, and no turn is joined across it: an output before it
+    /// is closed by no measurement after it. A break in another run's file,
+    /// or in a file whose events named no run, is not this run's.
+    fn said(&mut self, run: Option<&str>, said: &Break) -> Step {
+        let Some(run) = run else {
+            return Step::Continue;
+        };
+        match (&self.asked, &self.run) {
+            (Some(asked), _) if asked != run => return Step::Continue,
+            (None, Some(ours)) if ours != run => return Step::Continue,
+            (None, None) => self.run = Some(run.to_owned()),
+            _ => {}
+        }
+        self.open = None;
+        let mut line = Line::new("break", None, String::new());
+        line.sequence = None;
+        line.run = Some(run.to_owned());
+        line.said = Some(BreakEntry::of(said));
+        self.lines.push(line);
+        Step::Continue
     }
 }

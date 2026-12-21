@@ -19,6 +19,12 @@ pub struct Deposit {
 pub struct CodeIdentity {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stack: Option<Box<RawValue>>,
+    /// The `load` event's `runner`, `interpreter` and `tree_sha256`, whole as
+    /// the record spelled it, per `weaver-analysis-Spec` section 5 as of
+    /// 2026-12-21: code identity the record carries, as `stack` is. Absent
+    /// where the record holds none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -36,14 +42,15 @@ impl Deposit {
         serde_json::from_slice(&bytes).map_err(|e| format!("deposit {path} is unreadable: {e}"))
     }
 
-    /// The code identity: the record's organ binaries beside the deposit's
-    /// members. Where the record names its engine libraries' digests, the
+    /// The code identity: the record's organ binaries and its runner beside
+    /// the deposit's members. Where the record names its engine libraries' digests, the
     /// deposit's `engine_libraries` stands down, the record being the
     /// authority for what it carries; those digests cross on the summary's
     /// `engine` instead.
     pub fn code_identity(
         &self,
         stack: Option<Box<RawValue>>,
+        runner: Option<Box<RawValue>>,
         libraries_recorded: bool,
     ) -> Option<CodeIdentity> {
         let engine_libraries = if libraries_recorded {
@@ -52,6 +59,7 @@ impl Deposit {
             self.engine_libraries.clone()
         };
         if stack.is_none()
+            && runner.is_none()
             && self.commit.is_none()
             && self.toolchain.is_none()
             && self.driver.is_none()
@@ -61,6 +69,7 @@ impl Deposit {
         }
         Some(CodeIdentity {
             stack,
+            runner,
             commit: self.commit.clone(),
             toolchain: self.toolchain.clone(),
             driver: self.driver.clone(),
