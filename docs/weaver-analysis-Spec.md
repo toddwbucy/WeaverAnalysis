@@ -351,8 +351,8 @@ above binds the event inside it unchanged.
   says each as a break.
 - An input holding no line of either form refuses, naming the input.
 - Each input is read in its own form, and the header of section 5 names the form.
-- The two forms are kept side by side on the answer of 2026-12-21, so the evidence from
-  before version 11 stays readable.
+- The two forms are kept side by side on the operator's approval of 2026-12-21, so the
+  evidence from before version 11 stays readable.
 
 **Each feed line is checked on its bytes as received, without its newline.** A run's
 file is read as bytes, split at each newline, and UTF-8 is judged line by line. So a line
@@ -392,9 +392,12 @@ be, still reads to that line. The bare record's road is unchanged.
 - **A feed's own file and a suffix are told apart by the `feed` line.** A copy whose
   first feed line is a `feed` body is a feed's own file, and it refuses as holding no
   run. Any other copy without a `run` line is a run's suffix, whatever bodies it holds,
-  and it is read as one.
+  and it is read as one. A copy of the feed form holding no feed line at all holds no
+  run either, and refuses on the same ground.
 - **A body this crate does not know** is kept in its place, checked in the chain and
-  counted, and is read by no reader, as section 8.5.1 asks of a catcher.
+  counted, and is read by no reader, as section 8.5.1 asks of a catcher. It is kept
+  once it is one JSON value: one that is not, or a line carrying a second member past
+  it, is `unparsed`.
 - **A body that passes the shape check and does not parse is an `unparsed` break.**
   That covers a body that is not JSON, a `run`, `gap`, `end` or `on_full` lacking a
   member section 8.5.1 names, and an `event` body that is not one event with its
@@ -419,7 +422,7 @@ section 7.11 and section 8.5.1 have it. A break is each of these, with the kind 
 header spells it by:
 - a line not a feed line, `not_feed`;
 - a skip in the numbering, `skip`;
-- a number standing twice, `repeat`;
+- a number standing twice, `repeat`, its first copy in order or out of it;
 - a number below the next one expected that the copy does not already hold, `order`;
 - a `prev` that is not the last line's hash, `chain`;
 - a `feed` line in a run's file, `feed_line`;
@@ -433,7 +436,12 @@ header spells it by:
 
 The last two are a copy holding more than one run's lines, or holding lines past its
 run. Weaver Web closes a run's file at its `end`, and at a `run` line that comes while
-the run is open. So neither shape is a run, and neither is read as one. **Events past a
+the run is open. So neither shape is a run, and neither is read as one. A `run` line
+past the copy's first feed line is a `run_line` whatever its number, so a run from
+another instance's feed, numbered from 1 again, is one break. A byte-identical copy of
+the run's own `run` line is a `repeat` and not a `run_line`: the service writes each
+line once, so a held number whose bytes hash the same is the same line, whatever its
+body. **Events past a
 `run_line`, or after the run's `end`, reach no reader.** The run read is the lines
 before them, and the break says what was not read.
 
@@ -444,10 +452,10 @@ still open is not a fault of the copy.
 - **A line that is a feed line** is read as received wherever a break names it, and its
   hash counts toward the next line's `prev`.
 - **A `repeat`** is the second copy of a number, and an `order` line is a number out of
-  its place. Each is said, and neither counts toward the chain or the numbering: the
-  line after it is judged, on both its `n` and its `prev`, against the last line in
-  order. That is the first copy of a repeated number, which stands, as
-  `weaver-web-Spec` section 7.11 keeps the line held first.
+  its place. Each is said, neither counts toward the chain or the numbering, and
+  neither's body is read: the line after it is judged, on both its `n` and its `prev`,
+  against the last line in order. That is the first copy of a repeated number, which
+  stands, as `weaver-web-Spec` section 7.11 keeps the line held first.
 - **A `not_feed` line** holds no number and no `prev` the check can trust, and it does
   not count toward the chain or the numbering. The feed line after it is judged on its
   `n` and its `prev` against the last line in order, as any line is. So a hole or a
@@ -491,14 +499,15 @@ of what the service was asked and sent, which a copy cannot know.
 - **`run_line`** (this crate's), naming the `run` line: "line {n} opens another run:
   what follows is not read".
 - **`after_end`** (this crate's), naming the first line past the `end` and carrying
-  `count`, the lines past it: "{count} lines follow the run's `end` at line {n}: they
-  are not read".
+  `count`, the lines past it: "{count} lines follow the run's `end` at line {end}:
+  they are not read", where `{end}` is the `end` line's own number.
 
 **A `gap` is said by the setting in force when it came**, as `weaver-web-Spec` section
 7.11 says it: the `run` line's setting, or the last `on_full` before the `gap`. Where the
 copy holds neither, as a `suffix` can, the setting is not in the copy, and the sentence,
 this crate's own, says so: "the agent's service did not carry {lines} lines ({bytes}
-bytes); the setting in force is not in this copy".
+bytes); the setting in force is not in this copy". An `on_full` that does not parse
+leaves the setting not in the copy until a later one that does.
 
 **One case names the wrong cause under that rule, and it is raised rather than worked
 around.** Section 8.5.4 writes a count still pending from `mark_gap` as its `gap` after
@@ -1778,12 +1787,15 @@ diagnostic record before writing a line.
 - `form`: `feed` or `record`;
 - for the feed form, `first` and `last`, the feed numbers of the copy's first and last
   feed lines, `first_prev`, the first's `prev`, and `last_hash`, the sha256 of that last
-  feed line, whether or not it is an `end`. A `not_feed`, `unparsed` or `partial` line
-  past it is said as its break and is never the last;
+  feed line, whether or not it is an `end`. That is the last line in order: a
+  `not_feed`, `repeat`, `order`, `run_line` or `partial` line past it is said as its
+  break and is never the last, while an `unparsed` line, which counts toward the chain,
+  can be;
 - `end_hash` and `end_reason`, where the copy holds the run's `end`;
 - the `run` line's `started`, `on_full` and `buffer`;
 - `unknown`, the count of bodies this crate does not know;
-- `breaks`, each with its line, its kind and its sentence from section 2.
+- `breaks`, each with its position, its line where it names one, its kind and its
+  sentence from section 2, and an `after_end` with its `count`.
 
 A bare record's entry carries `form` alone, since it has no chain to vouch for.
 
@@ -2103,17 +2115,18 @@ trace dependency, rather than through a new link from this crate.
   `UnixStream::connect` returns to `run_preload`.
 - The field reads standard input (`tests/field.rs`): `field -` answers byte for byte
   what the same record answers from a file, watched to fail when `-` is refused again.
+- The feed is checked on its bytes (`tests/feed.rs`), as of 2026-12-21: the strict shape,
+  the hash over the bytes received, the numbering and the chain, watched to fail when
+  the chain check is dropped, when a re-encoded line is hashed in place of its bytes,
+  when a skip is accepted, and when a line with a leading zero in its number is
+  accepted as a feed line. Each other rule of section 2's check, each body, each end
+  of the run and each break kind with its sentence has its own test there, and each
+  test is watched by a perturbation of its own. The check is not yet in front of any
+  verb, which `act/trace-store`'s next part does.
 
 **Owed by `act/trace-store`, and not yet built.** Each claim the act adds to sections 2
 and 5 is watched by a perturbation. The code sub-acts move each item into the lists
 above, with its row in the inventory below, as its test lands.
-- **The feed is checked on its bytes** (`analysis-feed-is-checked-on-its-bytes`). Each
-  check must fail under its perturbation:
-  - drop the chain check, and a `prev` that does not follow passes unsaid;
-  - hash a re-encoded line rather than its bytes, and a built run's file whose chain
-    holds reads as broken;
-  - accept a skip;
-  - accept a line that is not a feed line.
 - **The event crosses byte for byte** (`analysis-feed-event-crosses-byte-for-byte`).
   Each fixture wrapped as a run's file gives the readings and run digests of its bare
   record, apart from the header's `records` and `feeds`, which name each input as read.
@@ -2121,7 +2134,9 @@ above, with its row in the inventory below, as its test lands.
 - **Every break is said** (`analysis-feed-says-every-break`). Each break kind of
   section 2, built into a run's file, is named in the header, or on the closing line
   for `field` and for diagnostic `signals` and `lens`. This fails when any one is
-  dropped, and when the run is read as whole across one.
+  dropped, and when the run is read as whole across one. Its first half is built: each
+  kind and its sentence, as the check finds it, is watched in `tests/feed.rs` above.
+  The header and the closing line are owed.
 - **An absent input refuses** (`analysis-feed-absent-input-refuses`). A path naming no
   file refuses the reading by name and writes nothing. This fails when the input is
   skipped.
@@ -2201,6 +2216,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-summary-reports-the-record-digest` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-prefix-length` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-run-and-its-conditions` | perturbation: `src/main.rs`, `src/signals.rs`, `src/deposit.rs`, `tests/stream.rs`, `tests/driver.rs` |
+| `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs` |
 
 **Where the records sit.** Records remain beside their clauses in sections 1
 through 5. The selection, preflight, destination, report, and summary records

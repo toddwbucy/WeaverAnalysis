@@ -499,8 +499,9 @@ them where they were. The header carries:
     record. A bare record's entry carries nothing more.
   - `first` and `last`, the feed numbers of the copy's first and last feed lines,
     `first_prev`, the first's `prev`, and `last_hash`, the sha256 of that last feed
-    line, whether or not it is an `end`. A line past it that is no feed line, or does
-    not parse, is said as its break and is never the last.
+    line, whether or not it is an `end`. That is the last line in order: a line past it
+    that is no feed line, a repeat, out of its place, another run's or partial is said
+    as its break and is never the last.
   - `end_hash` and `end_reason`, the sha256 of the run's `end` line and its `reason`,
     where the copy holds the `end`.
   - `started`, `on_full` and `buffer`, as the run's `run` line names them.

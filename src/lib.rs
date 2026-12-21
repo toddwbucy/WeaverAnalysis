@@ -44,6 +44,7 @@ pub mod capture;
 pub mod clear;
 pub mod declare;
 pub mod deposit;
+pub mod feed;
 pub mod field;
 pub mod header;
 pub mod inventory;
