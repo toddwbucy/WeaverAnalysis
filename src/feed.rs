@@ -59,13 +59,27 @@ impl Form {
 }
 
 /// The form one line shows, if either. The line is given without its
-/// newline.
+/// newline. **A bare record's line is one whose envelope stands at the top
+/// level**, as the most lenient of the readers takes it: a `sequence`, a
+/// `run` and a `kind`, with no `session` asked for, since `signals` and
+/// `runs` read a record written before the envelope carried one. So the bare
+/// road reads what it read before.
 pub fn line_form(line: &[u8]) -> Option<Form> {
+    #[derive(Deserialize)]
+    struct Bare {
+        #[serde(rename = "sequence")]
+        _sequence: String,
+        #[serde(rename = "run")]
+        _run: String,
+        #[serde(rename = "kind")]
+        _kind: String,
+    }
     if line.starts_with(FEED_OPENING) {
         return Some(Form::Feed);
     }
-    let text = std::str::from_utf8(line).ok()?;
-    Event::parse(text).map(|_| Form::Record)
+    serde_json::from_slice::<Bare>(line)
+        .ok()
+        .map(|_| Form::Record)
 }
 
 /// An input's form, decided by its first line of either form, or `None`
