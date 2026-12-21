@@ -524,20 +524,23 @@ of what the service was asked and sent, which a copy cannot know.
   {n}'s event names the run {run}, not {first}: a run's file holds one run, so no run
   of this file is whole", where `{first}` is the run the file's first event named.
 
-**A `gap` is said by the setting in force when it came**, as `weaver-web-Spec` section
-7.11 says it: the `run` line's setting, or the last `on_full` before the `gap`. Where the
-copy holds neither, as a `suffix` can, the setting is not in the copy, and the sentence,
-this crate's own, says so: "the agent's service did not carry {lines} lines ({bytes}
-bytes); the setting in force is not in this copy". An `on_full` that does not parse
-leaves the setting not in the copy until a later one that does.
+**A `gap` is said by the setting its drop happened under**, as `weaver-web-Spec` section
+7.11 says it as of 2026-12-21 (Weaver Web's answer of that day, on its catcher stack).
+The window is the lines since the last kept worker line, a `run` line or an event, and
+the `gap` itself:
+- **`mark_gap`** wherever `mark_gap` stood in the window: the setting at that kept line,
+  or any `on_full` after it. Section 8.5.4 writes a count still pending from `mark_gap`
+  as its `gap` after an `on_full` naming `hold`, and those lines were dropped under
+  `mark_gap`.
+- **`hold`** where the setting was in the copy throughout the window and was never
+  `mark_gap`.
+- **Not in the copy** otherwise: where the copy holds no setting at the window's start,
+  as a `suffix` can, or an `on_full` in the window does not parse, and `mark_gap` never
+  stood. The sentence, this crate's own, says so: "the agent's service did not carry
+  {lines} lines ({bytes} bytes); the setting in force is not in this copy". An `on_full`
+  that does not parse leaves the setting not in the copy until a later one that does.
 
-**One case names the wrong cause under that rule, and it is raised rather than worked
-around.** Section 8.5.4 writes a count still pending from `mark_gap` as its `gap` after
-an `on_full` naming `hold`. So the setting in force when that `gap` came is `hold`,
-though the lines were dropped under `mark_gap`. This crate says what the catalog says,
-so a tab and the catalog never describe one loss two ways. The rule changes here when
-Weaver Web's does: the question is Weaver Web's and goes to it through the suite
-repository.
+So a tab and the catalog say one loss one way.
 
 **This crate reports, and Weaver Web checks**, on the answer of 2026-12-21.
 - **What is reported:** each file's first and last line, its first `prev`, its last
@@ -2218,6 +2221,12 @@ trace dependency, rather than through a new link from this crate.
   neither form (`tests/feed.rs`), watched to fail when the first byte is not asked for.
 - `field`'s refusal after its first answer writes the closing line first
   (`tests/store.rs`), watched to fail when it does not.
+- A gap is said by the setting its drop happened under (`tests/feed.rs`), as of
+  2026-12-21: a `gap` after an `on_full` naming `hold`, under `mark_gap` from before it,
+  is said as a `mark_gap` drop, and one after an event kept under `hold` as a `hold`
+  closure. Watched to fail when `mark_gap` named in the window is not kept, when a kept
+  event does not close the window, when the setting at the `gap` is read in its place,
+  and when an `on_full` that does not parse leaves the setting known.
 - A break stops the gating verbs (`tests/breaks.rs`), as of 2026-12-21: `read`,
   `compare`, `derive`, `preload` and diagnostic `signals` refuse over a run's file
   holding a break, naming its first, watched to fail when each verb's refusal is removed

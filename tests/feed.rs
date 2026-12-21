@@ -344,7 +344,7 @@ fn the_line_past_a_not_feed_line_is_judged_against_the_last_in_order() {
 }
 
 #[test]
-fn a_gap_is_said_by_the_setting_in_force_when_it_came() {
+fn a_gap_after_a_kept_line_is_said_by_the_setting_that_line_stood_under() {
     let e = events();
     let lines = build(
         2,
@@ -808,9 +808,12 @@ fn an_on_full_that_does_not_parse_leaves_the_setting_not_in_the_copy() {
         2,
         ZEROS,
         vec![
-            run("mark_gap"),
+            run("hold"),
             body("on_full", r#""drop""#),
             body("gap", r#"{"lines":1,"bytes":9}"#),
+            // An event kept while the setting is not in the copy.
+            event(events()[0]),
+            body("gap", r#"{"lines":3,"bytes":7}"#),
             body("on_full", r#""mark_gap""#),
             body("gap", r#"{"lines":2,"bytes":8}"#),
         ],
@@ -822,6 +825,9 @@ fn an_on_full_that_does_not_parse_leaves_the_setting_not_in_the_copy() {
         vec![
             "line 3's on_full does not parse: it is not read".to_owned(),
             "the agent's service did not carry 1 lines (9 bytes); the setting in force is not \
+             in this copy"
+                .to_owned(),
+            "the agent's service did not carry 3 lines (7 bytes); the setting in force is not \
              in this copy"
                 .to_owned(),
             "the agent dropped 2 lines (8 bytes) while its buffer was full".to_owned(),
@@ -1010,4 +1016,57 @@ fn a_line_opening_on_whitespace_is_neither_form() {
     let feed_line = format!(" {}", whole()[0]);
     assert_eq!(feed::line_form(event_line.as_bytes()), None);
     assert_eq!(feed::line_form(feed_line.as_bytes()), None);
+}
+
+/// **A gap is said by the setting its drop happened under**, per
+/// `weaver-web-Spec` section 7.11 as of 2026-12-21: `mark_gap` wherever it
+/// stood since the last kept worker line, `hold` otherwise.
+#[test]
+fn a_gap_is_said_by_the_setting_its_drop_happened_under() {
+    let events = events();
+    let sentences = |lines: Vec<Line>| -> Vec<String> {
+        let (_, report) = read(&build(2, ZEROS, lines));
+        report
+            .breaks
+            .iter()
+            .filter(|b| b.name() == "gap")
+            .map(Break::sentence)
+            .collect()
+    };
+    let dropped = "the agent dropped 1 lines (9 bytes) while its buffer was full";
+    let held = "the agent's service closed the run's intake, a flow line not taken within 10 \
+                seconds: 1 lines (9 bytes) read and not kept, and what the worker wrote after \
+                is lost";
+    // The count pending from `mark_gap`, written after an `on_full` naming
+    // `hold`: the drop happened under `mark_gap`.
+    assert_eq!(
+        sentences(vec![
+            run("mark_gap"),
+            event(events[0]),
+            body("on_full", r#""hold""#),
+            body("gap", r#"{"lines":1,"bytes":9}"#),
+        ]),
+        vec![dropped]
+    );
+    // An event kept under `hold` closes the window `mark_gap` stood in.
+    assert_eq!(
+        sentences(vec![
+            run("mark_gap"),
+            body("on_full", r#""hold""#),
+            event(events[0]),
+            body("gap", r#"{"lines":1,"bytes":9}"#),
+        ]),
+        vec![held]
+    );
+    // `mark_gap` named and left again since the last kept line still stood.
+    assert_eq!(
+        sentences(vec![
+            run("hold"),
+            event(events[0]),
+            body("on_full", r#""mark_gap""#),
+            body("on_full", r#""hold""#),
+            body("gap", r#"{"lines":1,"bytes":9}"#),
+        ]),
+        vec![dropped]
+    );
 }

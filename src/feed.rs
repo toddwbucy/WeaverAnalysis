@@ -143,8 +143,8 @@ pub enum Kind {
     },
     Chain,
     FeedLine,
-    /// `setting` is the one in force when the `gap` came, where the copy
-    /// holds it.
+    /// `setting` is the one the drop happened under, where the copy says:
+    /// `mark_gap` wherever it stood since the last kept worker line.
     Gap {
         lines: u64,
         bytes: u64,
@@ -277,6 +277,32 @@ impl Break {
                 "line {n}'s event names the run {run}, not {first}: a run's file holds one \
                  run, so no run of this file is whole"
             ),
+        }
+    }
+}
+
+/// The settings since the last kept worker line.
+#[derive(Debug, Clone, Copy, Default)]
+struct Since {
+    mark_gap: bool,
+    known: bool,
+}
+
+impl Since {
+    /// The window opened at a kept worker line, under `setting`.
+    fn at(setting: Option<Setting>) -> Self {
+        Self {
+            mark_gap: setting == Some(Setting::MarkGap),
+            known: setting.is_some(),
+        }
+    }
+
+    /// The setting a drop in the window happened under, where the copy says.
+    fn setting(self) -> Option<Setting> {
+        match (self.mark_gap, self.known) {
+            (true, _) => Some(Setting::MarkGap),
+            (false, true) => Some(Setting::Hold),
+            (false, false) => None,
         }
     }
 }
@@ -458,6 +484,10 @@ pub struct Checker {
     holes: Vec<(u64, u64)>,
     filled: HashSet<u64>,
     setting: Option<Setting>,
+    /// What the settings were since the last kept worker line, a `run` line
+    /// or an event: whether `mark_gap` stood at any point, and whether the
+    /// setting was in the copy throughout. A `gap` is said by these.
+    since_kept: Since,
     /// Where the `after_end` break stands, once a line follows the `end`.
     after_end: Option<usize>,
     /// Set by a second `run` line, and by a line with no newline.
@@ -649,6 +679,7 @@ impl Checker {
                     }
                     self.runs.push(run);
                 }
+                self.since_kept = Since::at(self.setting);
                 return Some(shape.body);
             }
             "run" => match object::<RunBody>(shape.body)
@@ -656,6 +687,7 @@ impl Checker {
             {
                 Some((on_full, run)) => {
                     self.setting = Some(on_full);
+                    self.since_kept = Since::at(self.setting);
                     self.report.run = Some(RunFacts {
                         started: run.started,
                         on_full,
@@ -670,6 +702,11 @@ impl Checker {
                     .and_then(|spelled| Setting::of(&spelled));
                 self.setting = setting;
                 match setting {
+                    Some(Setting::MarkGap) => self.since_kept.mark_gap = true,
+                    Some(Setting::Hold) => {}
+                    None => self.since_kept.known = false,
+                }
+                match setting {
                     Some(setting) => self.report.on_full.push(OnFull {
                         position,
                         line: n,
@@ -680,7 +717,12 @@ impl Checker {
             }
             "gap" => match object::<GapBody>(shape.body) {
                 Some(gap) => {
-                    let setting = self.setting;
+                    // **A gap is said by the setting its drop happened
+                    // under**, as `weaver-web-Spec` section 7.11 has it as of
+                    // 2026-12-21: `mark_gap` wherever it stood since the last
+                    // kept worker line, `hold` where `hold` stood throughout,
+                    // and not in the copy otherwise.
+                    let setting = self.since_kept.setting();
                     self.say(
                         position,
                         Some(n),
