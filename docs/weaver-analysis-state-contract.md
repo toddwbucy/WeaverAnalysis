@@ -50,7 +50,7 @@ touches the appliance: it writes the preload to its standard output, and Weaver 
 carries it over admin-con to the admin service, which reaches this door. The driver
 dials nothing. **WeaverAgent owns the door and the relay.** The crossing that would
 carry a preload in does not exist yet: WeaverAgent's admin-operator contract binds its
-command lines, the sink, the trace door and the service's socket, and no preload. The
+command lines, the trace's feed and the service's socket, and no preload. The
 design proposes it as WeaverAgent's later act, and this contract changes with that act.
 Until it lands, the door this section names stands as described and no preload reaches
 it from the driver's side.
