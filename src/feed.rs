@@ -409,7 +409,16 @@ pub struct Checker {
     position: u64,
     /// The last line in order: its number and its hash.
     last: Option<(u64, String)>,
-    seen: HashSet<u64>,
+    /// The first feed line's hash, so a byte-identical copy of the `run`
+    /// line is told from another run's.
+    first_hash: Option<String>,
+    /// What the copy holds is every number from the first feed line's to
+    /// the last in order, less the holes the skips left, plus the numbers
+    /// that came out of their place. So what is kept is bounded by the
+    /// breaks, never by the copy's length, and a run's file of gigabytes
+    /// costs no more to check than its breaks.
+    holes: Vec<(u64, u64)>,
+    filled: HashSet<u64>,
     setting: Option<Setting>,
     /// Where the `after_end` break stands, once a line follows the `end`.
     after_end: Option<usize>,
@@ -423,11 +432,40 @@ impl Checker {
         Self::default()
     }
 
+    /// How many numbers and holes the checker keeps to tell a repeat from
+    /// an order line: one per `skip` and one per `order` line, whatever the
+    /// copy's length.
+    pub fn kept(&self) -> usize {
+        self.holes.len() + self.filled.len()
+    }
+
+    /// Whether the copy already holds the number `n`.
+    fn held(&self, n: u64) -> bool {
+        if self.filled.contains(&n) {
+            return true;
+        }
+        let (Some(first), Some((last, _))) = (self.report.first, &self.last) else {
+            return false;
+        };
+        if n < first || n > *last {
+            return false;
+        }
+        // The holes stand in ascending order and never overlap, since each
+        // skip opens past the last line in order.
+        let at = self.holes.partition_point(|(from, _)| *from <= n);
+        !(at > 0 && n <= self.holes[at - 1].1)
+    }
+
     /// Check one line of the copy, given as read, with its newline where it
     /// has one. A line with no newline is the copy's last. Answers the
     /// `event` body that crosses to the event parse, if the line is one, or
-    /// the refusal of a feed's own file.
+    /// the refusal of a feed's own file. An empty push is nothing: it is no
+    /// line and takes no position, so a drain that pushes the empty read at
+    /// its end says no break.
     pub fn push<'a>(&mut self, raw: &'a [u8]) -> Result<Option<&'a str>, Refusal> {
+        if raw.is_empty() {
+            return Ok(None);
+        }
         self.position += 1;
         let position = self.position;
         let (line, whole) = match raw.strip_suffix(b"\n") {
@@ -471,15 +509,22 @@ impl Checker {
         };
         let n = shape.n;
         let first = self.last.is_none();
+        let hash = sha256_hex(line);
         // Another run's `run` line stops the reading whatever its number, so
         // a run from another instance's feed, numbered from 1 again, is one
-        // `run_line` and not a `repeat` or an `order` line apiece.
+        // `run_line` and not a `repeat` or an `order` line apiece. A copy of
+        // this run's own `run` line, byte for byte, is a `repeat`: the service
+        // writes each line once, so a held number whose bytes hash the same
+        // is the same line, whatever its body.
         if !first && shape.name == "run" {
-            self.stopped = true;
-            self.say(position, Some(n), Kind::RunLine);
-            return Ok(None);
+            let copy = self.report.first == Some(n) && self.first_hash.as_ref() == Some(&hash);
+            if !copy {
+                self.stopped = true;
+                self.say(position, Some(n), Kind::RunLine);
+                return Ok(None);
+            }
         }
-        if self.seen.contains(&n) {
+        if self.held(n) {
             self.say(position, Some(n), Kind::Repeat);
             return Ok(None);
         }
@@ -490,17 +535,18 @@ impl Checker {
             self.say(position, Some(n), Kind::Order { after });
             // The copy holds the number now, though out of its place, so a
             // second copy of it is a `repeat`.
-            self.seen.insert(n);
+            self.filled.insert(n);
             return Ok(None);
         }
-        let hash = sha256_hex(line);
         match &self.last {
             None => {
+                self.first_hash = Some(hash.clone());
                 self.report.first = Some(n);
                 self.report.first_prev = Some(shape.prev.to_owned());
             }
             Some((last, _)) if n > last + 1 => {
                 let last = *last;
+                self.holes.push((last + 1, n - 1));
                 self.say(position, Some(last + 1), Kind::Skip { last: n - 1 });
             }
             Some((_, last_hash)) => {
@@ -509,7 +555,6 @@ impl Checker {
                 }
             }
         }
-        self.seen.insert(n);
         self.last = Some((n, hash.clone()));
         if first {
             if shape.name == "feed" {
@@ -602,7 +647,15 @@ impl Checker {
                 None => self.say(position, Some(n), unparsed),
             },
             "feed" => self.say(position, Some(n), Kind::FeedLine),
-            _ => self.report.unknown += 1,
+            // An unknown body is kept once it is one JSON value. One that is
+            // not, or a line carrying a second member past it, is `unparsed`.
+            _ => {
+                if serde_json::from_str::<serde::de::IgnoredAny>(shape.body).is_ok() {
+                    self.report.unknown += 1;
+                } else {
+                    self.say(position, Some(n), unparsed);
+                }
+            }
         }
         None
     }

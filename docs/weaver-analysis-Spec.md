@@ -395,7 +395,9 @@ be, still reads to that line. The bare record's road is unchanged.
   and it is read as one. A copy of the feed form holding no feed line at all holds no
   run either, and refuses on the same ground.
 - **A body this crate does not know** is kept in its place, checked in the chain and
-  counted, and is read by no reader, as section 8.5.1 asks of a catcher.
+  counted, and is read by no reader, as section 8.5.1 asks of a catcher. It is kept
+  once it is one JSON value: one that is not, or a line carrying a second member past
+  it, is `unparsed`.
 - **A body that passes the shape check and does not parse is an `unparsed` break.**
   That covers a body that is not JSON, a `run`, `gap`, `end` or `on_full` lacking a
   member section 8.5.1 names, and an `event` body that is not one event with its
@@ -436,7 +438,10 @@ The last two are a copy holding more than one run's lines, or holding lines past
 run. Weaver Web closes a run's file at its `end`, and at a `run` line that comes while
 the run is open. So neither shape is a run, and neither is read as one. A `run` line
 past the copy's first feed line is a `run_line` whatever its number, so a run from
-another instance's feed, numbered from 1 again, is one break. **Events past a
+another instance's feed, numbered from 1 again, is one break. A byte-identical copy of
+the run's own `run` line is a `repeat` and not a `run_line`: the service writes each
+line once, so a held number whose bytes hash the same is the same line, whatever its
+body. **Events past a
 `run_line`, or after the run's `end`, reach no reader.** The run read is the lines
 before them, and the break says what was not read.
 

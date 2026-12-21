@@ -775,7 +775,7 @@ fn another_run_numbered_from_the_start_is_one_run_line() {
     lines.extend(build(
         2,
         ZEROS,
-        vec![run("hold"), event(e[3]), end("closed")],
+        vec![run("mark_gap"), event(e[3]), end("closed")],
     ));
     let (crossed, report) = read(&lines);
     assert_eq!(
@@ -847,4 +847,124 @@ fn an_unparsed_line_can_be_the_last_in_order() {
         (report.last, report.last_hash.as_deref()),
         (Some(4), Some(last_hash.as_str()))
     );
+}
+
+#[test]
+fn a_byte_identical_copy_of_the_run_line_is_a_repeat() {
+    let lines = whole();
+    let mut copy = lines[..4].to_vec();
+    copy.push(lines[0].clone());
+    copy.extend_from_slice(&lines[4..]);
+    let (crossed, report) = read(&copy);
+    assert_eq!(
+        said(&report),
+        vec![(
+            5,
+            Some(2),
+            "repeat",
+            "line 2 stands twice in this copy: the first stands".into()
+        )]
+    );
+    assert_eq!(
+        crossed,
+        events(),
+        "the run is read past its repeated `run` line"
+    );
+    assert!(report.end.is_some());
+}
+
+#[test]
+fn an_unknown_body_that_is_not_one_json_value_is_unparsed() {
+    let e = events();
+    let lines = build(
+        2,
+        ZEROS,
+        vec![
+            run("hold"),
+            body("stats", "not json"),
+            body("stats", r#"1,"event":{"x":1}"#),
+            body("stats", r#"{"x":1}"#),
+            event(e[0]),
+            end("closed"),
+        ],
+    );
+    let (crossed, report) = read(&lines);
+    assert_eq!(
+        said(&report),
+        vec![
+            (
+                2,
+                Some(3),
+                "unparsed",
+                "line 3's stats does not parse: it is not read".into()
+            ),
+            (
+                3,
+                Some(4),
+                "unparsed",
+                "line 4's stats does not parse: it is not read".into()
+            ),
+        ]
+    );
+    assert_eq!(report.unknown, 1);
+    assert_eq!(crossed, vec![e[0]]);
+}
+
+#[test]
+fn a_name_holding_a_backslash_is_not_a_feed_line() {
+    let lines = whole();
+    let prev = sha(lines[3].as_bytes());
+    let mut copy = bytes(&lines[..4]);
+    copy.extend_from_slice(format!(r#"{{"n":6,"prev":"{prev}","a\":{{}}}}"#).as_bytes());
+    copy.push(b'\n');
+    copy.extend_from_slice(&bytes(&lines[4..]));
+    let (_, report) = feed::read(&copy).unwrap();
+    assert_eq!(
+        report.breaks.iter().map(Break::name).collect::<Vec<_>>(),
+        vec!["not_feed"]
+    );
+    assert_eq!(report.unknown, 0);
+}
+
+#[test]
+fn what_the_checker_keeps_is_bounded_by_the_breaks() {
+    let e = events()[0];
+    let mut lines = vec![run("hold")];
+    lines.extend((0..20_000).map(|_| event(e)));
+    let mut lines = build(2, ZEROS, lines);
+    let mut checker = feed::Checker::new();
+    for line in &lines {
+        checker.push(format!("{line}\n").as_bytes()).unwrap();
+    }
+    assert_eq!(checker.kept(), 0, "a clean copy keeps no number");
+    assert_eq!(checker.finish().unwrap().last, Some(20_002));
+
+    // A hole, and a number from inside it that came out of its place, twice:
+    // one hole and one number kept.
+    let late = lines.remove(100);
+    lines.drain(100..110);
+    lines.insert(500, late.clone());
+    lines.insert(501, late);
+    let mut checker = feed::Checker::new();
+    for line in &lines {
+        checker.push(format!("{line}\n").as_bytes()).unwrap();
+    }
+    assert_eq!(checker.kept(), 2);
+    let report = checker.finish().unwrap();
+    let kinds: Vec<_> = report.breaks.iter().map(Break::name).collect();
+    assert_eq!(kinds, vec!["skip", "order", "repeat"]);
+}
+
+#[test]
+fn an_empty_push_is_no_line() {
+    let lines = whole();
+    let mut checker = feed::Checker::new();
+    for line in &lines {
+        checker.push(b"").unwrap();
+        checker.push(format!("{line}\n").as_bytes()).unwrap();
+    }
+    checker.push(b"").unwrap();
+    let report = checker.finish().unwrap();
+    assert_eq!(said(&report), vec![]);
+    assert!(report.end.is_some());
 }
