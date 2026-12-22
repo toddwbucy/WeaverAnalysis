@@ -21,6 +21,14 @@
 //! shows its text, with no index, since `signals` wrote no entry for it, and
 //! a measurement with no output before it in its turn stands where it landed.
 //!
+//! **A generation line carries what its measurement prefilled and how long
+//! each phase took**, as of 2026-12-22: `input_count`, and `prefill_ns` and
+//! `decode_ns` as the record spelled them. It also carries the context's
+//! resident chain, printed and never judged: `resident` from its output,
+//! `resident_before` from the record's last count for the same context, and
+//! `residual`, the first less the second and both token counts. Spec section
+//! 5 says when no count stands.
+//!
 //! **The records `state-management-spec-15` adds are read as section 8 of the
 //! Spec says**, as of WeaverAgent #810 (2026-12-16). A `turn.path` and a
 //! `match` stand where they landed, their members spliced as the record
@@ -71,6 +79,30 @@ pub struct Line {
     /// The sequence of the measurement that closed the generation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub measured: Option<String>,
+    /// How many token identifiers the measurement's `input_tokens` holds:
+    /// what the generation prefilled, the turn's delta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_count: Option<usize>,
+    /// The measurement's `timings.prefill_ns`, as the record spelled it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefill_ns: Option<Box<RawValue>>,
+    /// The measurement's `timings.decode_ns`, as the record spelled it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode_ns: Option<Box<RawValue>>,
+    /// `model.output`'s `resident`: the context's token count as the
+    /// generation closed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resident: Option<u64>,
+    /// The same context's resident count the record last stated before this
+    /// generation: the `resident` of its previous generation, or the
+    /// `resident_after` of a `flush` or an `elision` of it, whichever landed
+    /// later.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resident_before: Option<u64>,
+    /// `resident`, less `resident_before`, `input_count` and
+    /// `output_count`, printed and never judged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub residual: Option<i64>,
     /// The run of a line from another run: the next run's `load` that names
     /// this run as its `prior_run`, shown where a `held` has no end. On a
     /// `break` line, the run whose file holds the break.
@@ -113,6 +145,12 @@ impl Line {
             finish: None,
             output_count: None,
             measured: None,
+            input_count: None,
+            prefill_ns: None,
+            decode_ns: None,
+            resident: None,
+            resident_before: None,
+            residual: None,
             run: None,
             causal_parent: None,
             record: None,
@@ -215,6 +253,35 @@ enum Hold {
 struct Open {
     turn: Option<String>,
     at: usize,
+    /// Each `flush` or `elision` that landed after the output, held until
+    /// the generation closes: the generation's count before it is the one
+    /// stated before its output, and the cut's count stands after it.
+    cuts: Vec<Cut>,
+}
+
+/// A context, by its scale: `None` for the one context of a load that
+/// names no scale, and otherwise the scale's key.
+type Key = Option<String>;
+
+/// A cut's context and the count it confirms, where it confirms one. A cut
+/// that names no scale cuts the load's context, `None` here (SCL-4 of
+/// 2026-12-15: a base-only load's cut carries a `null` scale, and one from
+/// before the amendment or from a diagnostic run carries none).
+type Cut = (Option<Key>, Option<u64>);
+
+/// The key of a named scale, as the harness keys one: the f32 the number
+/// narrows to, by its bits, `-0` being `0` (SCL-3: two numbers that narrow
+/// to one f32 name one context). `None` where the record names no scale.
+fn scale(scale: Option<&RawValue>) -> Option<Key> {
+    let scale = scale.filter(|v| v.get() != "null")?;
+    Some(Some(match serde_json::from_str::<f64>(scale.get()) {
+        Ok(value) => {
+            let value = value as f32;
+            let value = if value == 0.0 { 0.0f32 } else { value };
+            format!("{:08x}", value.to_bits())
+        }
+        Err(_) => scale.get().to_string(),
+    }))
 }
 
 /// The transcript of one run, gathered on the drain.
@@ -225,6 +292,19 @@ pub struct Transcript {
     pub lines: Vec<Line>,
     open: Option<Open>,
     entries: usize,
+    /// Each context's resident count as the record last stated it, with
+    /// the order it was stated in: `None` where the record's last statement
+    /// left no count standing, kept so a held cut from before it is not
+    /// placed over it. A context the record has said nothing of is absent.
+    residents: HashMap<Key, (Option<u64>, u64)>,
+    /// The load's context, once the record names it: by the load's
+    /// `model.context`, or by a measurement that names no scale.
+    load: Option<Key>,
+    /// A cut of the load's context while the record has not named it, with
+    /// its order.
+    unplaced: Option<(Option<u64>, u64)>,
+    /// The order of the last count stated.
+    stated: u64,
     /// A second run met where none was asked for.
     pub second: Option<String>,
     /// Whether any line of the run was drained, so a run the record holds
@@ -249,6 +329,10 @@ impl Transcript {
             lines: Vec::new(),
             open: None,
             entries: 0,
+            residents: HashMap::new(),
+            load: None,
+            unplaced: None,
+            stated: 0,
             second: None,
             seen: false,
             holds: HashMap::new(),
@@ -365,27 +449,87 @@ impl Transcript {
                 line.content = spliced("content");
                 self.lines.push(line);
             }
+            // **The resident chain is the record's own counts**, per Spec
+            // section 5 as of 2026-12-22: a run's `load` opens it empty, and a
+            // `flush` or an `elision` sets its context's count to the
+            // `resident_after` it confirms.
+            // An output open across it stays unclosed: a measurement after
+            // the load pairs with no output from before it.
+            "load" => {
+                self.forget();
+                self.load = None;
+                self.open = None;
+            }
+            // The load's context is the one whose `model.context` carries no
+            // `prefix` (`weaver-trace-Spec` section 3), a `null` one included.
+            "model.context" if spliced("prefix").is_none() => {
+                let named = scale(payload.and_then(|p| value_at(p, "scale"))).flatten();
+                self.place(named);
+            }
+            "flush" | "elision" => {
+                let cut = (
+                    scale(payload.and_then(|p| value_at(p, "scale"))),
+                    payload
+                        .and_then(|p| value_at(p, "resident_after"))
+                        .and_then(|v| serde_json::from_str::<u64>(v.get()).ok()),
+                );
+                match &mut self.open {
+                    Some(open) => open.cuts.push(cut),
+                    None => self.cut(cut),
+                }
+            }
             "model.output" => {
+                // An output no measurement closed changed some context's count
+                // by an amount the record does not state, and its context is
+                // the measurement's to name, so no count stands after it.
+                if let Some(open) = self.open.take() {
+                    self.forget();
+                    open.cuts.into_iter().for_each(|cut| self.cut(cut));
+                }
                 let mut line = Line::new("generation", envelope.turn.clone(), envelope.sequence);
                 line.emission = spliced("emission");
                 line.invalid_utf8 = spliced("invalid_utf8");
                 line.finish = spliced("finish");
+                line.resident = payload
+                    .and_then(|p| value_at(p, "resident"))
+                    .and_then(|v| serde_json::from_str(v.get()).ok());
                 self.open = Some(Open {
                     turn: envelope.turn,
                     at: self.lines.len(),
+                    cuts: Vec::new(),
                 });
                 self.lines.push(line);
             }
             "model.measurement" => {
+                let mut cuts = Vec::new();
                 let at = match self.open.take() {
-                    Some(open) if open.turn == envelope.turn => open.at,
-                    _ => {
+                    Some(open) if open.turn == envelope.turn => {
+                        cuts = open.cuts;
+                        open.at
+                    }
+                    unclosed => {
+                        if let Some(open) = unclosed {
+                            self.forget();
+                            open.cuts.into_iter().for_each(|cut| self.cut(cut));
+                        }
                         let line =
                             Line::new("generation", envelope.turn, envelope.sequence.clone());
                         self.lines.push(line);
                         self.lines.len() - 1
                     }
                 };
+                // The context is the one the measurement's `adapter` names by
+                // its scale. One that names none, a `null` adapter included,
+                // ran on a load of one context, which is the load's.
+                let named = scale(payload.and_then(|p| value_at(p, "adapter.scale")));
+                let context = match named {
+                    Some(key) => key,
+                    None => {
+                        self.place(None);
+                        self.load.clone().flatten()
+                    }
+                };
+                let before = self.before(&context);
                 let line = &mut self.lines[at];
                 line.measured = Some(envelope.sequence);
                 let tokens = payload
@@ -396,6 +540,28 @@ impl Transcript {
                     line.output_count = Some(tokens.len());
                     self.entries += 1;
                 }
+                line.input_count = payload
+                    .and_then(|p| value_at(p, "input_tokens"))
+                    .and_then(|v| serde_json::from_str::<Vec<u32>>(v.get()).ok())
+                    .map(|tokens| tokens.len());
+                line.prefill_ns = spliced("timings.prefill_ns");
+                line.decode_ns = spliced("timings.decode_ns");
+                line.resident_before = before;
+                line.residual = match (
+                    line.resident,
+                    line.resident_before,
+                    line.input_count,
+                    line.output_count,
+                ) {
+                    (Some(resident), Some(before), Some(input), Some(output)) => i64::try_from(
+                        i128::from(resident) - i128::from(before) - input as i128 - output as i128,
+                    )
+                    .ok(),
+                    _ => None,
+                };
+                let resident = line.resident;
+                self.cut((Some(context), resident));
+                cuts.into_iter().for_each(|cut| self.cut(cut));
             }
             "turn.path" | "match" | "state.write" | "state.append" | "conversation.set" => {
                 // Each member as the record spelled it, a `null` included: the
@@ -453,6 +619,60 @@ impl Transcript {
             _ => {}
         }
         Step::Continue
+    }
+
+    /// Set a context's count where the record states one, and leave none
+    /// standing where it does not. A cut of the load's context before the
+    /// record names it is held unplaced.
+    fn cut(&mut self, (context, count): Cut) {
+        self.stated += 1;
+        let context = match (context, &self.load) {
+            (Some(key), _) => key,
+            (None, Some(load)) => load.clone(),
+            (None, None) => {
+                self.unplaced = Some((count, self.stated));
+                return;
+            }
+        };
+        self.set(context, count, self.stated);
+    }
+
+    fn set(&mut self, context: Key, count: Option<u64>, order: u64) {
+        self.residents.insert(context, (count, order));
+    }
+
+    /// The record names the load's context: an unplaced cut stands there
+    /// where it landed after that context's last statement, one that left
+    /// no count standing included.
+    fn place(&mut self, load: Key) {
+        if self.load.is_some() {
+            return;
+        }
+        if let Some((count, order)) = self.unplaced.take()
+            && self.residents.get(&load).is_none_or(|(_, at)| *at < order)
+        {
+            self.set(load.clone(), count, order);
+        }
+        self.load = Some(load);
+    }
+
+    /// A context's count before a generation. None stands where a cut of
+    /// the load's context, which the record has not named, landed after the
+    /// context's last count: the cut may have been this context's.
+    fn before(&self, context: &Key) -> Option<u64> {
+        let held = self.residents.get(context);
+        if let Some((_, order)) = self.unplaced
+            && held.is_none_or(|(_, at)| *at < order)
+        {
+            return None;
+        }
+        held.and_then(|(count, _)| *count)
+    }
+
+    /// No count stands in any context.
+    fn forget(&mut self) {
+        self.residents.clear();
+        self.unplaced = None;
     }
 
     /// The hold's state table, per Spec section 8.1 and
@@ -565,6 +785,7 @@ impl Reader for Transcript {
             _ => {}
         }
         self.open = None;
+        self.forget();
         let mut line = Line::new("break", None, String::new());
         line.sequence = None;
         line.run = Some(run.to_owned());

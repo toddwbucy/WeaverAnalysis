@@ -351,14 +351,14 @@ fn the_readings_of_each_run_s_file_are_pinned() {
 const PINNED: &str = r#"
 b05 runs Some(0) 321e77c55e70a6c788843bbbb7f5d816bafc5d794d651f19c33e71ff7677926b
 b05 acts Some(0) 01a1b3b8c5283b55bf3f1494a945bd26bbc75dae5a563c61681110b84c290d9a
-b05 transcript Some(0) 382851c5d1cabc0ad789d53d7efe02fbae35b01425a8526db9a2a6671cb32516
+b05 transcript Some(0) 3007b0049324ca14fa9a6d95a4697eae2d73e7569674d01740b792b48faf8151
 b05 signals Some(0) 0ae6a49d004d73aa4c4c4f602f142fd508f3d027e5ee0995759118c911ee5f03 {"spike_bar_deviations":2.0,"spikes":[]}
 b05 read Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and read reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 b05 derive Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and derive reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 b05 preload Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and preload reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 m06 runs Some(0) 6ea6882d127b0854b8f0a1aaf769ba344c35abb73aefcd30df43a42280768573
 m06 acts Some(0) d04be81a5b2027090628043f1611f1f61fc1ceda36acd730dcf491d67284bfc7
-m06 transcript Some(0) dc52c0894578ca4b33c9ece1d8038b7c2e0716fad370ab9b2407264645199228
+m06 transcript Some(0) c0284d0c38325bb500ec8e6422094a5236f9ef8c2ec08780a5e166a8558b561c
 m06 signals Some(0) 5455d0bfb270f9b41160516f7c2934ef5e3abff9512a34bec917e987f2101b3e {"spike_bar_deviations":2.0,"spikes":[]}
 m06 read Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and read reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 m06 derive Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and derive reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}

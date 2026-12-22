@@ -230,6 +230,10 @@ message's `role` and `content` and each generation's `emission`, as the record s
 them, one line each in landing order, each generation line carrying `generation`, its
 index among the summary's entries for the run. A reader shows the turn's text above its
 series by joining on the run and that index, with no alignment of tokens to characters.
+As of 2026-12-22 a generation line also carries its measurement's `input_count`,
+`prefill_ns` and `decode_ns`, and the context's `resident`, `resident_before` and
+`residual`, printed and never judged (`weaver-analysis-Spec` section 5). The summary's
+entries do not move.
 The record carries the drawn tokens as identifiers and each generation's text whole, and
 no per-token text, so no reading derives one.
 

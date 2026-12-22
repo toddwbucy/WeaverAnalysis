@@ -182,12 +182,22 @@ fn transcript_says_a_break_at_its_place_and_joins_no_turn_across_it() {
         .unwrap();
     let mut output = before[at].clone();
     let object = output.as_object_mut().unwrap();
-    for joined in ["generation", "output_count", "measured"] {
-        object.remove(joined);
+    let joined = [
+        "generation",
+        "output_count",
+        "measured",
+        "input_count",
+        "prefill_ns",
+        "decode_ns",
+    ];
+    for member in joined {
+        object.remove(member);
     }
     let measured = serde_json::json!({
         "kind": "generation", "turn": "t-1", "sequence": "6", "generation": 0,
         "output_count": before[at]["output_count"], "measured": "6",
+        "input_count": before[at]["input_count"], "prefill_ns": before[at]["prefill_ns"],
+        "decode_ns": before[at]["decode_ns"],
     });
     let said = serde_json::json!({
         "kind": "break", "run": run,
@@ -195,8 +205,38 @@ fn transcript_says_a_break_at_its_place_and_joins_no_turn_across_it() {
     });
     let mut expected = before[..at].to_vec();
     expected.extend([output, said, measured]);
-    expected.extend(before[at + 1..].iter().cloned());
+    expected.extend(before[at + 1..].iter().cloned().map(unchained));
     assert_eq!(after, expected);
+
+    // **No count crosses a break**: a gap between the turns leaves the second
+    // turn's generation with no count before it, and every other line as the
+    // bare record reads it.
+    let file = scratch.write(
+        "between.feed",
+        &wrapped(&events, Some(8), &[Put::Body("gap", GAP)], true),
+    );
+    let after = lines(&verb(&["transcript", &file]));
+    let at = before
+        .iter()
+        .position(|line| line["sequence"] == "9")
+        .unwrap();
+    let said = serde_json::json!({
+        "kind": "break", "run": run,
+        "break": {"position": 11, "line": 12, "kind": "gap", "sentence": SENTENCE},
+    });
+    let mut expected = before[..at].to_vec();
+    expected.push(said);
+    expected.extend(before[at..].iter().cloned().map(unchained));
+    assert_eq!(before[at + 2]["resident_before"], 73, "{}", before[at + 2]);
+    assert_eq!(after, expected);
+}
+
+/// A generation line as it reads with no count standing before it.
+fn unchained(mut line: Value) -> Value {
+    let object = line.as_object_mut().unwrap();
+    object.remove("resident_before");
+    object.remove("residual");
+    line
 }
 
 #[test]
