@@ -1748,11 +1748,14 @@ and `output_count`, written wherever all four stand, a value below zero included
   measurement's own context, the one context of its load. **Until the record names the
   load's context, such a cut is held**, and a generation whose context's last count
   landed before it carries no `resident_before`, since the cut may have been its
-  context's. A diagnostic record writes no `model.context` (`weaver-trace-Spec` section
-  3), so on an adapted diagnostic load each generation after a cut carries none: no
-  count stands, rather than a count of the generation before the cut.
+  context's. Once the record names it, the held cut stands there only where it landed
+  after that context's last statement, one that left no count standing included. A
+  diagnostic record writes no `model.context` (`weaver-trace-Spec` section 3), so on an
+  adapted diagnostic load each generation after a cut carries none: no count stands,
+  rather than a count of the generation before the cut.
 - **No count stands** at the run's `load`, a cut held inside an output from before it
-  included; after an output no measurement closed, which
+  included, and the output stays unclosed, so a measurement after the load pairs with no
+  output from before it; after an output no measurement closed, which
   changed some context's count by an amount the record does not state, in a context only
   a measurement names; after a measurement with no output before it, which states no
   `resident`; or across a break. A generation with no count before it carries no
@@ -2138,8 +2141,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
     when a context with a `prefix` is taken as the load's, when scales key by the f64,
     when `-0` keys apart from `0`, when a held cut is read past, when a held cut shadows
     a later count, when a held cut is not placed once the load's context is named, when
-    a `null` prefix is read as a prefix, and when an open output's cuts cross the
-    `load`.
+    a `null` prefix is read as a prefix, when an open output or its cuts cross the
+    `load`, and when a held cut is placed over a later statement of no count.
 - The admin acts read with their times (`tests/acts.rs`, over
   `tests/fixtures/admin-acts.ndjson`, written by hand to `weaver-trace-Spec` section 3
   and pinned by its sha256 until a real record is pinned):

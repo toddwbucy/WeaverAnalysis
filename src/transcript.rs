@@ -293,9 +293,10 @@ pub struct Transcript {
     open: Option<Open>,
     entries: usize,
     /// Each context's resident count as the record last stated it, with
-    /// the order it was stated in. A context whose count the record did not
-    /// state is absent.
-    residents: HashMap<Key, (u64, u64)>,
+    /// the order it was stated in: `None` where the record's last statement
+    /// left no count standing, kept so a held cut from before it is not
+    /// placed over it. A context the record has said nothing of is absent.
+    residents: HashMap<Key, (Option<u64>, u64)>,
     /// The load's context, once the record names it: by the load's
     /// `model.context`, or by a measurement that names no scale.
     load: Option<Key>,
@@ -452,12 +453,12 @@ impl Transcript {
             // section 5 as of 2026-12-22: a run's `load` opens it empty, and a
             // `flush` or an `elision` sets its context's count to the
             // `resident_after` it confirms.
+            // An output open across it stays unclosed: a measurement after
+            // the load pairs with no output from before it.
             "load" => {
                 self.forget();
                 self.load = None;
-                if let Some(open) = &mut self.open {
-                    open.cuts.clear();
-                }
+                self.open = None;
             }
             // The load's context is the one whose `model.context` carries no
             // `prefix` (`weaver-trace-Spec` section 3), a `null` one included.
@@ -637,14 +638,12 @@ impl Transcript {
     }
 
     fn set(&mut self, context: Key, count: Option<u64>, order: u64) {
-        match count {
-            Some(count) => self.residents.insert(context, (count, order)),
-            None => self.residents.remove(&context),
-        };
+        self.residents.insert(context, (count, order));
     }
 
     /// The record names the load's context: an unplaced cut stands there
-    /// where it landed after that context's last count.
+    /// where it landed after that context's last statement, one that left
+    /// no count standing included.
     fn place(&mut self, load: Key) {
         if self.load.is_some() {
             return;
@@ -667,7 +666,7 @@ impl Transcript {
         {
             return None;
         }
-        held.map(|(count, _)| *count)
+        held.and_then(|(count, _)| *count)
     }
 
     /// No count stands in any context.

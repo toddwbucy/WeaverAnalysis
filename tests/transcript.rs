@@ -507,13 +507,17 @@ fn the_resident_chain_is_the_record_s_own_counts() {
 /// `model.context` names 0.7, the same turns read 0 and 1 after each flush.
 /// A `null` `prefix` is no prefix. Scales key as the harness keys them, by
 /// the f32 each narrows to: 0.699999988079071 is 0.7, and -0.0 is 0. A cut
-/// held inside an output from before the run's `load` does not cross it.
+/// held inside an output from before the run's `load` does not cross it, nor
+/// does the output: a measurement after the load pairs with none. A held cut
+/// is not placed over a later measurement that left no count standing.
 ///
 /// Perturbations: file a scaleless cut under the base context; ignore the
 /// load's `model.context`; take a context with a `prefix` as the load's; key
 /// by the f64; keep -0 apart from 0; read past a held cut; let a held cut
 /// shadow a later count; read a `null` prefix as a prefix; keep an open
-/// output's cuts across the `load`. Each fails its row. Watched under each.
+/// output's cuts across the `load`; keep the open output across the `load`;
+/// forget a statement of no count, so a held cut is placed over it. Each
+/// fails its row. Watched under each.
 #[test]
 fn a_cut_naming_no_scale_cuts_the_load_s_context() {
     let adapter =
@@ -648,6 +652,47 @@ fn a_cut_naming_no_scale_cuts_the_load_s_context() {
     assert_eq!(
         read(&before_load),
         [row("0", None, None), row("4", None, None)]
+    );
+
+    // Nor does the output itself: a measurement after the load closes no
+    // output from before it, so its own line carries no `resident` and the
+    // next generation no count before it, rather than the pre-load 9.
+    let across_load = [
+        output(0, 9),
+        line("r", 1, "load", None, "{}"),
+        measured(2, "0.7"),
+        output(3, 12),
+        measured(4, "0.7"),
+        line("r", 5, "unload", None, "{}"),
+    ]
+    .concat();
+    assert_eq!(
+        read(&across_load),
+        [
+            row("0", None, None),
+            row("2", None, None),
+            row("3", None, None)
+        ]
+    );
+
+    // A held cut is not placed over a later statement of no count: a
+    // measurement at 0.7 with no output after the scaleless flush leaves no
+    // count there, and naming 0.7 the load's context afterward does not
+    // bring the flush's 0 back.
+    let stated_after = [
+        line("r", 0, "load", None, "{}"),
+        line("r", 1, "turn.started", Some("t-1"), "{}"),
+        flush(2, ""),
+        measured(3, "0.7"),
+        line("r", 4, "model.context", None, r#"{"scale":0.7}"#),
+        output(5, 4),
+        measured(6, "0.7"),
+        line("r", 7, "unload", None, "{}"),
+    ]
+    .concat();
+    assert_eq!(
+        read(&stated_after),
+        [row("3", None, None), row("5", None, None)]
     );
 }
 
