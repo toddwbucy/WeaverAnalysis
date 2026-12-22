@@ -217,6 +217,285 @@ fn generations_stand_where_they_landed_and_index_as_signals_does() {
     );
 }
 
+/// **A generation line carries what its measurement prefilled and how long
+/// each phase took, as the record spelled them, and the context's count
+/// before it.** On the real records: `serving-source.ndjson`'s two turns
+/// prefill 17 and 43 tokens, and its second turn starts from the first's
+/// resident 73, so its residual is 560 - 73 - 43 - 443 = 1. Its first turn
+/// follows no stated count and carries none. `two-loads.ndjson`'s generation
+/// follows a flush to 0: 97 - 0 - 95 - 1 = 1. Both timings cross as the
+/// record's decimal strings. Every turn of these records finished
+/// `completed`: none was cut at `max_tokens`.
+///
+/// Perturbations: count `output_tokens` as the input and the counts fail;
+/// write the timings as numbers and the spelling check fails; swap the two
+/// timings and the values fail; take no count from a generation and the
+/// second turn's `resident_before` fails. Watched under each.
+#[test]
+fn a_generation_carries_its_counts_and_timings_as_measured() {
+    const SERVING: &str = include_str!("fixtures/serving-source.ndjson");
+    let (list, raw) = lines(&verb(&["transcript", "-"], SERVING));
+    let generations: Vec<&serde_json::Value> =
+        list.iter().filter(|l| l["kind"] == "generation").collect();
+    assert_eq!(generations.len(), 2);
+    let (first, second) = (generations[0], generations[1]);
+    assert_eq!(first["input_count"], 17);
+    assert_eq!(first["prefill_ns"], "2210990");
+    assert_eq!(first["decode_ns"], "57983901");
+    assert_eq!(first["resident"], 73);
+    assert!(first.get("resident_before").is_none(), "{first}");
+    assert!(first.get("residual").is_none(), "{first}");
+    assert_eq!(second["input_count"], 43);
+    assert_eq!(second["output_count"], 443);
+    assert_eq!(second["prefill_ns"], "2623498");
+    assert_eq!(second["decode_ns"], "1498954605");
+    assert_eq!(second["resident"], 560);
+    assert_eq!(second["resident_before"], 73);
+    assert_eq!(second["residual"], 1);
+    assert!(
+        raw.contains(r#""prefill_ns":"2210990","decode_ns":"57983901""#),
+        "{raw}"
+    );
+
+    for run in [LEFT, RIGHT] {
+        let (list, _) = lines(&verb(&["transcript", "-", "--run", run], FIXTURE));
+        let generation = &list[3];
+        assert_eq!(generation["input_count"], 95);
+        assert_eq!(generation["resident"], 97);
+        assert_eq!(generation["resident_before"], 0);
+        assert_eq!(generation["residual"], 1);
+    }
+}
+
+/// **The resident chain is the record's own counts, one per context, printed
+/// and never judged.** A run's `load` opens it empty, so a flush before it
+/// is not this load's. A `flush` or an `elision` sets its context's count to
+/// its `resident_after`, and each generation's `resident` sets its own
+/// context's, the context being the one its measurement's `adapter` names by
+/// its scale. A generation at another scale does not read the base's count.
+/// A residual below zero is printed as it falls. An output no measurement
+/// closed leaves no count standing in any context, one carried into another
+/// turn's measurement included, and a measurement with no output before it
+/// has no `resident`, so its context has none after it. A cut that lands
+/// between an output and its measurement stands after that generation, and
+/// a scale is its value, a `null` one the base context.
+/// A measurement with no `input_tokens` or `timings` carries neither.
+///
+/// Perturbations: keep the chain across the `load`; ignore the flush; ignore
+/// the elision; key every context as one; keep the chain past an unclosed
+/// output, or past one carried into another turn; drop a residual below zero;
+/// keep a count past a measurement with no output; apply a cut inside a
+/// generation before it closes; key a scale by its spelling; key a `null`
+/// scale inside an adapter apart from a flush's. Each fails its row. Watched
+/// under each.
+#[test]
+fn the_resident_chain_is_the_record_s_own_counts() {
+    let measured = |sequence: u64, inputs: &str, outputs: &str, adapter: &str| {
+        line(
+            "r",
+            sequence,
+            "model.measurement",
+            Some("t-1"),
+            &format!(r#"{{"input_tokens":{inputs},"output_tokens":{outputs}{adapter}}}"#),
+        )
+    };
+    let output = |sequence: u64, resident: u64| {
+        line(
+            "r",
+            sequence,
+            "model.output",
+            Some("t-1"),
+            &format!(r#"{{"emission":"e","finish":"completed","resident":{resident}}}"#),
+        )
+    };
+    const HALF: &str = r#","adapter":{"artifact":"a","sha256":"0","scale":0.5}"#;
+    let text = [
+        line(
+            "r",
+            0,
+            "flush",
+            None,
+            r#"{"resident_after":5,"scale":null}"#,
+        ),
+        line("r", 1, "load", None, "{}"),
+        line("r", 2, "turn.started", Some("t-1"), "{}"),
+        output(3, 20),
+        measured(4, "[1,2,3]", "[1,2]", r#","adapter":null"#),
+        line(
+            "r",
+            5,
+            "flush",
+            Some("t-1"),
+            r#"{"keep":10,"resident_before":20,"resident_after":10,"scale":null}"#,
+        ),
+        output(6, 16),
+        measured(7, "[1,2,3,4]", "[1]", ""),
+        output(8, 9),
+        measured(9, "[1,2]", "[1]", HALF),
+        line(
+            "r",
+            10,
+            "elision",
+            Some("t-1"),
+            r#"{"from":2,"to":6,"resident_before":16,"resident_after":12,"scale":null}"#,
+        ),
+        output(11, 14),
+        measured(12, "[1,2]", "[1,2,3,4]", ""),
+        output(13, 30),
+        measured(14, "[1,2,3]", "[1]", HALF),
+        output(15, 40),
+        output(16, 45),
+        measured(17, "[1]", "[1]", ""),
+        measured(18, "[1]", "[1]", ""),
+        output(19, 50),
+        line(
+            "r",
+            20,
+            "model.measurement",
+            Some("t-1"),
+            r#"{"output_tokens":[1]}"#,
+        ),
+        output(21, 60),
+        line("r", 22, "turn.started", Some("t-2"), "{}"),
+        line(
+            "r",
+            23,
+            "model.measurement",
+            Some("t-2"),
+            &format!(r#"{{"input_tokens":[1],"output_tokens":[1]{HALF}}}"#),
+        ),
+        line(
+            "r",
+            24,
+            "model.output",
+            Some("t-2"),
+            r#"{"emission":"e","resident":70}"#,
+        ),
+        line(
+            "r",
+            25,
+            "model.measurement",
+            Some("t-2"),
+            r#"{"input_tokens":[1],"output_tokens":[1]}"#,
+        ),
+        line("r", 26, "unload", None, "{}"),
+    ]
+    .concat();
+    let (list, _) = lines(&verb(&["transcript", "-"], &text));
+    // A member present as anything but an integer reads as `Some(None)`.
+    let number = |line: &serde_json::Value, member: &str| line.get(member).map(|v| v.as_i64());
+    type Row = (
+        String,
+        Option<Option<i64>>,
+        Option<Option<i64>>,
+        Option<Option<i64>>,
+    );
+    let shape: Vec<Row> = list
+        .iter()
+        .filter(|l| l["kind"] == "generation")
+        .map(|l| {
+            (
+                l["sequence"].as_str().unwrap().to_string(),
+                number(l, "resident"),
+                number(l, "resident_before"),
+                number(l, "residual"),
+            )
+        })
+        .collect();
+    let row = |sequence: &str,
+               resident: Option<i64>,
+               before: Option<i64>,
+               residual: Option<i64>|
+     -> Row {
+        (
+            sequence.to_string(),
+            resident.map(Some),
+            before.map(Some),
+            residual.map(Some),
+        )
+    };
+    assert_eq!(
+        shape,
+        [
+            row("3", Some(20), None, None),
+            row("6", Some(16), Some(10), Some(1)),
+            row("8", Some(9), None, None),
+            row("11", Some(14), Some(12), Some(-4)),
+            row("13", Some(30), Some(9), Some(17)),
+            row("15", Some(40), None, None),
+            row("16", Some(45), None, None),
+            row("18", None, Some(45), None),
+            row("19", Some(50), None, None),
+            row("21", Some(60), None, None),
+            row("23", None, None, None),
+            row("24", Some(70), None, None),
+        ]
+    );
+    let last = list.iter().find(|l| l["sequence"] == "19").unwrap();
+    for absent in ["input_count", "prefill_ns", "decode_ns"] {
+        assert!(last.get(absent).is_none(), "{last}");
+    }
+    assert_eq!(list[1]["input_count"], 3);
+
+    // **A cut that lands inside a generation is the generation's after, not
+    // its before**, and one scale is one context however it is spelled: a
+    // flush at `0.50` landing between an output at `0.5` and its measurement
+    // leaves that generation's count before it 20 and the next one's 10, and
+    // a `null` scale inside an adapter is the base context a flush's `null`
+    // names.
+    let at = |scale: &str| format!(r#","adapter":{{"artifact":"a","sha256":"0","scale":{scale}}}"#);
+    let text = [
+        line("r", 0, "load", None, "{}"),
+        line("r", 1, "turn.started", Some("t-1"), "{}"),
+        output(2, 20),
+        measured(3, "[1,2,3]", "[1,2]", &at("0.5")),
+        output(4, 30),
+        line(
+            "r",
+            5,
+            "flush",
+            Some("t-1"),
+            r#"{"resident_after":10,"scale":0.50}"#,
+        ),
+        measured(6, "[1,2,3,4]", "[1]", &at("0.5")),
+        output(7, 15),
+        measured(8, "[1,2,3,4]", "[1]", &at("5e-1")),
+        line(
+            "r",
+            9,
+            "flush",
+            Some("t-1"),
+            r#"{"resident_after":3,"scale":null}"#,
+        ),
+        output(10, 8),
+        measured(11, "[1,2,3,4]", "[1]", &at("null")),
+        line("r", 12, "unload", None, "{}"),
+    ]
+    .concat();
+    let (list, _) = lines(&verb(&["transcript", "-"], &text));
+    let shape: Vec<Row> = list
+        .iter()
+        .filter(|l| l["kind"] == "generation")
+        .map(|l| {
+            (
+                l["sequence"].as_str().unwrap().to_string(),
+                number(l, "resident"),
+                number(l, "resident_before"),
+                number(l, "residual"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            row("2", Some(20), None, None),
+            row("4", Some(30), Some(20), Some(5)),
+            row("7", Some(15), Some(10), Some(0)),
+            row("10", Some(8), Some(3), Some(0)),
+        ]
+    );
+}
+
 /// **Which run is read is never guessed.** A record of two runs refuses
 /// without `--run`, naming both; `--run` naming a run the record does not hold
 /// refuses naming it; and a record holding no run refuses.
