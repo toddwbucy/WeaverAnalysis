@@ -496,6 +496,161 @@ fn the_resident_chain_is_the_record_s_own_counts() {
     );
 }
 
+/// **A cut that names no scale cuts the load's context**, as the trace
+/// Spec has a base-only load's cut and a diagnostic run's carry none. The
+/// load's context is the scale its `model.context` with no `prefix` names,
+/// or the one context of a load whose measurements name no scale. Until the
+/// record names it, such a cut is held, and a generation it may have cut
+/// carries no count before it: three turns at 0.7, each after a flush with
+/// no scale, read no `resident_before` rather than the last turn's count,
+/// and a fourth with no flush between reads the third's. Where the load's
+/// `model.context` names 0.7, the same turns read 0 and 1 after each flush.
+/// A `null` `prefix` is no prefix. Scales key as the harness keys them, by
+/// the f32 each narrows to: 0.699999988079071 is 0.7, and -0.0 is 0. A cut
+/// held inside an output from before the run's `load` does not cross it.
+///
+/// Perturbations: file a scaleless cut under the base context; ignore the
+/// load's `model.context`; take a context with a `prefix` as the load's; key
+/// by the f64; keep -0 apart from 0; read past a held cut; let a held cut
+/// shadow a later count; read a `null` prefix as a prefix; keep an open
+/// output's cuts across the `load`. Each fails its row. Watched under each.
+#[test]
+fn a_cut_naming_no_scale_cuts_the_load_s_context() {
+    let adapter =
+        |scale: &str| format!(r#","adapter":{{"artifact":"a","sha256":"0","scale":{scale}}}"#);
+    let measured = |sequence: u64, scale: &str| {
+        line(
+            "r",
+            sequence,
+            "model.measurement",
+            Some("t-1"),
+            &format!(
+                r#"{{"input_tokens":[1,2],"output_tokens":[1]{}}}"#,
+                adapter(scale)
+            ),
+        )
+    };
+    let output = |sequence: u64, resident: u64| {
+        line(
+            "r",
+            sequence,
+            "model.output",
+            Some("t-1"),
+            &format!(r#"{{"emission":"e","resident":{resident}}}"#),
+        )
+    };
+    let flush = |sequence: u64, scale: &str| {
+        line(
+            "r",
+            sequence,
+            "flush",
+            Some("t-1"),
+            &format!(r#"{{"resident_before":4,"resident_after":0{scale}}}"#),
+        )
+    };
+    let read = |text: &str| -> Vec<(String, Option<i64>, Option<i64>)> {
+        let (list, _) = lines(&verb(&["transcript", "-"], text));
+        list.iter()
+            .filter(|l| l["kind"] == "generation")
+            .map(|l| {
+                (
+                    l["sequence"].as_str().unwrap().to_string(),
+                    l.get("resident_before").and_then(|v| v.as_i64()),
+                    l.get("residual").and_then(|v| v.as_i64()),
+                )
+            })
+            .collect()
+    };
+    let row = |sequence: &str, before: Option<i64>, residual: Option<i64>| {
+        (sequence.to_string(), before, residual)
+    };
+    let turns = |opening: &str| {
+        [
+            line("r", 0, "load", None, "{}"),
+            opening.to_string(),
+            line("r", 2, "turn.started", Some("t-1"), "{}"),
+            flush(3, ""),
+            output(4, 4),
+            measured(5, "0.7"),
+            flush(6, ""),
+            output(7, 4),
+            measured(8, "0.7"),
+            flush(9, ""),
+            output(10, 4),
+            measured(11, "0.7"),
+            output(12, 8),
+            measured(13, "0.7"),
+            output(14, 10),
+            measured(15, "0"),
+            flush(16, r#","scale":-0.0"#),
+            output(17, 5),
+            measured(18, "0"),
+            line("r", 19, "unload", None, "{}"),
+        ]
+        .concat()
+    };
+
+    let unnamed = turns(&line(
+        "r",
+        1,
+        "model.context",
+        None,
+        r#"{"scale":0.5,"prefix":{"tokens":1}}"#,
+    ));
+    assert_eq!(
+        read(&unnamed),
+        [
+            row("4", None, None),
+            row("7", None, None),
+            row("10", None, None),
+            row("12", Some(4), Some(1)),
+            row("14", None, None),
+            row("17", Some(0), Some(2)),
+        ]
+    );
+
+    for opening in [
+        r#"{"scale":0.699999988079071,"adapter":{"artifact":"a","sha256":"0"}}"#,
+        r#"{"scale":0.7,"adapter":{"artifact":"a","sha256":"0"},"prefix":null}"#,
+    ] {
+        let named = turns(&line("r", 1, "model.context", None, opening));
+        assert_eq!(
+            read(&named),
+            [
+                row("4", Some(0), Some(1)),
+                row("7", Some(0), Some(1)),
+                row("10", Some(0), Some(1)),
+                row("12", Some(4), Some(1)),
+                row("14", None, None),
+                row("17", Some(0), Some(2)),
+            ]
+        );
+    }
+
+    // A cut held inside an output from before the run's `load` is not the
+    // load's: no count stands at the load.
+    let before_load = [
+        output(0, 9),
+        line(
+            "r",
+            1,
+            "flush",
+            Some("t-1"),
+            r#"{"resident_after":0,"scale":0.7}"#,
+        ),
+        line("r", 2, "load", None, "{}"),
+        line("r", 3, "turn.started", Some("t-1"), "{}"),
+        output(4, 4),
+        measured(5, "0.7"),
+        line("r", 6, "unload", None, "{}"),
+    ]
+    .concat();
+    assert_eq!(
+        read(&before_load),
+        [row("0", None, None), row("4", None, None)]
+    );
+}
+
 /// **Which run is read is never guessed.** A record of two runs refuses
 /// without `--run`, naming both; `--run` naming a run the record does not hold
 /// refuses naming it; and a record holding no run refuses.
