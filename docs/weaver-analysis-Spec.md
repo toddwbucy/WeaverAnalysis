@@ -1714,6 +1714,53 @@ join on the run and that index, with no alignment of tokens to characters. An ou
 measurement closed shows its text with no index. A measurement with no output before it
 in its turn stands where it landed.
 
+**A generation line carries what its measurement prefilled and how long each phase took,
+as of 2026-12-22**, for the bare harness baseline: `input_count`, the number of
+identifiers in the measurement's `input_tokens`, and `prefill_ns` and `decode_ns`, its
+`timings` spliced as the record spelled them, decimal strings. `input_tokens` is what the
+generation prefilled, the turn's delta: the seam is append-only, and `model.request`'s
+`rendered` is that delta (`weaver-harness-trace-contract`). So `input_count` is not the
+context's size. The members ride the transcript and not the `signals` summary, because
+the transcript line already carries `finish` and `output_count` and names its turn, and
+the summary's members are the ones Weaver Web keys its rows on (web contract section
+2.2). The lines are per generation. A turn of several generations is their sum, and the
+reading sums nothing.
+
+**The line also carries the context's resident chain, printed and never judged.**
+`resident` is `model.output`'s count as the generation closed. `resident_before` is the
+same context's count the record last stated before it: its previous generation's
+`resident`, or the `resident_after` of a `flush` or an `elision` of that context,
+whichever landed later. A cut that lands between an output and the measurement that
+closes it is that generation's after and not its before: it is held until the generation
+closes and stands after it. `residual` is `resident` less `resident_before`, `input_count`
+and `output_count`, written wherever all four stand, a value below zero included.
+- **The context** is the one the measurement's `adapter` names by its `scale`, and a
+  `flush` or an `elision` names its context by its own `scale` (`weaver-trace-Spec`
+  section 3, SCL-4 of 2026-12-15). The SPU holds one context for each scale, so a count
+  at one scale says nothing of another's. A scale is read by its value, so one scale is
+  one context however the number is spelled. A `null` adapter, a `null` scale, and no
+  `scale` or no `adapter` at all name the base context: the first two are a base-only
+  load's, and the last two are a record's from before that amendment, which the trace
+  Spec names, when a session held one context.
+- **No count stands** at the run's `load`; after an output no measurement closed, which
+  changed some context's count by an amount the record does not state, in a context only
+  a measurement names; after a measurement with no output before it, which states no
+  `resident`; or across a break. A generation with no count before it carries no
+  `resident_before` and no `residual`.
+- **What the residual reads.** On every fixture and recording this crate holds, it is 1
+  for each generation that has one: `serving-source.ndjson`'s second turn reads
+  560 - 73 - 43 - 443 = 1, `two-loads.ndjson`'s generation after a flush to 0 reads
+  97 - 0 - 95 - 1 = 1, and B05's seven read 1. That is consistent with the turn's
+  terminator being appended to the context and not counted in `output_tokens`, and it
+  is not ruled. **Every one of those generations finished `completed`, and no fixture
+  has a turn cut at `max_tokens`**, where no terminator may be drawn, so what the
+  residual reads there is unmeasured. A residual that grows says the context kept more
+  than the turn's delta and its draws. The reading reports it and refuses nothing on it.
+- **What the record does not let this crate check** is that `input_count` equals the
+  rendered prompt's token count. That count needs the tokenizer, which is inside the
+  model file this crate never sees, and `input_tokens` is the SPU's own tokenization of
+  that same `rendered`, so the two would not be independent.
+
 **The run is named or is the record's only one.** `--run` names it. Without it, a record
 holding a second run refuses, naming both, and `runs` lists them. A `--run` the record
 does not hold refuses, naming it. A run the record holds with no turn, message or generation refuses
@@ -2054,7 +2101,19 @@ crate depending on this one, read from cargo's declared dependencies of every me
     `null` crosses, when an output is carried into another turn's measurement, and when
     messages other than the three conversation roles are dropped;
   - the run is never guessed, watched to fail when the first run is taken and when an
-    unknown run lists as an empty success.
+    unknown run lists as an empty success;
+  - a generation carries its counts and timings as measured, on both real records,
+    watched to fail when `output_tokens` is counted as the input, when the timings are
+    written as numbers, when the two timings are swapped, and when no generation sets a
+    count;
+  - the resident chain is the record's own counts, one per context, as of 2026-12-22,
+    watched to fail when the chain is kept across the `load`, when the flush or the
+    elision is ignored, when every context is keyed as one, when the chain is kept past
+    an unclosed output or past one carried into another turn's measurement, when a
+    residual below zero is dropped, when a count is kept past a measurement with no
+    output, when a cut inside a generation is applied before it closes, when a scale is
+    keyed by its spelling, and when a `null` scale inside an adapter is keyed apart from a
+    flush's.
 - The admin acts read with their times (`tests/acts.rs`, over
   `tests/fixtures/admin-acts.ndjson`, written by hand to `weaver-trace-Spec` section 3
   and pinned by its sha256 until a real record is pinned):
@@ -2276,7 +2335,9 @@ trace dependency, rather than through a new link from this crate.
   file's first event leads, and an `after_end` stands last with its whole count, each
   watched. Only the run's own file's breaks stand, watched to fail when another run's
   stand too. The numbering of entries holds across a `gap` that took a measurement,
-  watched to fail when the gap takes an index.
+  watched to fail when the gap takes an index. No resident count crosses a break: a gap
+  between two turns leaves the second turn's generation with no `resident_before`,
+  watched to fail when the chain is kept across the break.
 - A bare record held whole is held once (`tests/held_once.rs`, which counts the
   allocator's bytes): unwrapping 8 MiB grows the heap by less than a quarter of it,
   watched to fail when the bytes are copied into the text.
