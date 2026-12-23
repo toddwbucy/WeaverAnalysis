@@ -46,6 +46,13 @@ section 1, so a Python-loop serving run's trace can be replayed. This crate driv
 replay only, for now; a cut at a turn into a new session is a replay of a prefix and
 stays. The rest of this section and section 3 describe that half.
 
+**It also judges a harness run's benchmark replies against the run's pass bar, as of
+2026-12-23**, on the operator's approval of that date, so a verdict comes out with the
+scoring. `bar` is part of the scoring step and reads no trace. Its inputs are the
+replies the run's driver wrote, a scorer's results for ours and for the baseline's, and
+the driver's error files. Its bar is the operator's approval of 2026-12-22
+(`weaver-analysis-Spec` section 9).
+
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
 and the agent holds neither: it reads a finished record Weaver Web hands it, preloads it
@@ -118,6 +125,9 @@ port, per `weaver-analysis-Spec` section 1. A front end that needs a reading ask
 through Weaver Web, which holds the copy. **Not the owner of the trace**: the trace stays
 the agent's, append only on the appliance, owned by the admin service (the operator's
 ruling of 2026-11-26). This crate reads a copy and changes nothing it reads.
+
+**Not the scorer.** `bar` scores no reply. A scorer's results are its input, and it
+judges them against the bar (`weaver-analysis-Spec` section 9).
 
 **Not an organ.** An organ governs a domain and holds a duplex channel with
 the harness, both properties and neither alone. This crate has neither. It

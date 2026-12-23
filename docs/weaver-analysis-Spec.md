@@ -44,6 +44,8 @@ diagnostic load, below.
 
     src/main.rs       the invocation's composition root, and nothing else
     src/lib.rs        re-exports, and nothing else
+    src/input.rs      the inputs a verb reads, by path or standard input, sections 1, 2, 5
+    src/feed.rs       the feed's envelope, a run's file from Weaver Web's store, section 2
     src/record.rs     the parse of a serving record, section 2
     src/project.rs    the election and the projection, section 3
     src/selection.rs  the recorded rule and preflight, sections 3 and 4
@@ -62,10 +64,12 @@ diagnostic load, below.
     src/header.rs     the header every reading's first line carries, section 5
     src/transcript.rs one run's turns, messages and generations in order, section 5
     src/acts.rs       the admin acts a record carries, with their times, section 5
+    src/clear.rs      where a `state.clear` stands, section 8.3
+    src/bar.rs        the bar judge, a harness run's replies against its bar, section 9
 
-Twenty rows for the twenty files the tree holds: `src/lib.rs` and the eighteen
-modules it declares beside itself, nineteen library files in all, and `src/main.rs`
-as the one bin target. The listing names existing files, per the convention
+Twenty-four rows for the twenty-four files the tree holds: `src/lib.rs` and the
+twenty-two modules it declares beside itself, twenty-three library files in all, and
+`src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
 
@@ -135,6 +139,8 @@ opens no database.
 - **One or two:** `compare-runs` takes a run's file for each side, or one bare record
   holding both runs, as `two-loads.ndjson` does.
 - **Two:** `compare`, a capture for each side.
+- **None:** `bar` reads no record. It takes a manifest naming a harness run's replies
+  and their scores (section 9).
 
 The usage line names these counts, as of 2026-12-21.
 
@@ -2401,6 +2407,37 @@ trace dependency, rather than through a new link from this crate.
   and they are witnessed by built fixtures alone until a run from a real model. Watched
   to fail when a recorded line is rebuilt to other bytes, when a stood-in break or a
   gap is not said or is said at another line, and when any reading moves.
+- The bar judge judges by its bar (`tests/bar.rs`, section 9), as of 2026-12-23, over
+  `s121`'s real scored file for configuration 1, held by its sha256, and replies written
+  to the driver's shape, one for each task it scores:
+  - the real file against itself has no flip, p = 1 in both passes and on the
+    `base_status` line, and holds with status 0, watched to fail when whole lines are
+    compared across the passes, when a concordant pair is counted, when a cut `s121`
+    shares is listed, when an exit of 0 is a finding, and when a `null` card is counted
+    as one card;
+  - planted in it, flips each way, a pass 2 difference, a task on the same card twice, a
+    cut where `s121` was not, a `gate_unreadable` close, and a send that exited 3 with
+    its `.err` message are each found and named, beside a clean configuration that
+    holds, watched to fail when a member is dropped from the comparison, when pass 1 is
+    compared with itself, when the same-card count is skipped, when the gate closes are
+    dropped, and when a send's findings are dropped;
+  - six lost and none gained fails at p = 0.03125, five holds at 0.0625, six lost in
+    pass 2 alone fails, and six gained and none lost fails, watched to fail when a lost
+    task is counted as gained, when the bar moves off 0.05, when pass 1 is judged alone,
+    and when only a loss fails;
+  - a missing task fails the bar, a task our scored file alone holds included, and a
+    task no scored file holds is excluded and does not, watched to fail when the bar
+    holds over a missing task, when the scored files' tasks are left out of the set
+    checked, and when an excluded task is judged missing;
+  - a task twice in a file, and a `--json` naming an input, refuse with status 2, and
+    the input is not written over;
+  - the exact p matches the table values 0.021484375, 0.0625 and 0.03125, and the tail
+    computed exactly in integers to n = 120 within 1e-12, and stays finite at 1,116
+    pairs, watched to fail when the tail is taken at the larger count and when the
+    factor of two is left out.
+
+  `s121`'s replies and the rate's token count are read by provisional readings, so the
+  watches over them hold the judge's logic and not a real file's spelling.
 
 **Enforced by review, one residue.** That this crate's own code binds no listener is
 watched by `the_source_names_no_socket_type` as far as a listener must be named to be
@@ -2474,6 +2511,11 @@ section 4.
   head and final-norm tensors, which section 5's reading needs, never come to the
   Weaver Web host. `src/lens.rs` stays as built and reads them from a path it is
   given. Where and how its reading runs on the appliance is open.
+- **The bar judge's provisional readings and its findings, opened 2026-12-23**
+  (section 9). `s121`'s reply is read in the shape of ours, and the rate's token count
+  at `gate.output_tokens`, until a real reply file of `s121`'s and a close carrying a
+  count are in hand. Whether a cut at the cap or a finding fails the bar, rather than
+  being named for reading, is the operator's to rule.
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
@@ -3118,3 +3160,111 @@ edge: asserts
 from: weaver-analysis
 to: analysis-turn-keys-cross
 ```
+
+## 9. The bar judge
+
+**`bar` judges a harness run's benchmark replies against its pass bar, as of
+2026-12-23**, on the operator's approval of that date, so the verdict comes out with the
+scoring rather than after it. It is part of the scoring step and runs wherever the
+scoring runs. It reads no trace, and none of the earlier sections' rules binds it: its
+inputs are the replies a run's driver wrote, a scorer's results and the driver's error
+files, and its verdict is the bar of the operator's approval of 2026-12-22.
+
+**The run it judges.** A run is one or more configurations, each a benchmark at a cap
+on the tokens of a reply. Every task runs twice, once in each pass, on a different card
+each time: each card runs half the tasks in pass 1, and the halves swap in pass 2. The
+baseline is an earlier run, `s121`, whose replies were scored by the same scorer as
+ours, WeaverTrain's.
+
+**The manifest names every input**, as one JSON object with `configurations`, each
+holding:
+- `name` and `cap`;
+- `tasks`, optional: the count each pass must hold;
+- `replies`: pass 1's file and pass 2's;
+- `scored`: our scored results for pass 1 and for pass 2, both of which are scored;
+- `baseline_scored`: `s121`'s scored results;
+- `baseline_replies`, optional: `s121`'s replies, shown beside ours and compared with
+  them;
+- `baseline_tokens_per_second`, optional: `s121`'s rate, a fixed reference recorded
+  beside ours (21.2, its decode median, for configuration 1);
+- `sends`, optional: each send of the driver, by `name`, with its `exit`, as the
+  runbook reads it from the unit's state, and its `.err` file.
+
+A path that is not absolute stands beside the manifest. Each file is opened read-only,
+and the judge writes nothing but its JSON. It refuses a manifest with no configuration,
+two of one name, or a member it does not know. It refuses a file it cannot read, a line
+that is no JSON object or names no `task_id`, and a task standing twice in one file.
+Each refusal names the file and the line.
+
+**A reply** is one JSON line per task per pass, as the bare baseline's driver writes it
+(WeaverAgent `tools/bare-baseline/drive.py` at `daa11927`): `answer`, `budget`, `card`,
+`config`, `content`, `failed`, `gate`, `prompt_sha256`, `reason`, `stop_type`,
+`task_id`, `thinking_chars`, `truncated` and `wall_seconds`. `reason` is `null`,
+`"empty"`, `"stop_limit"`, `"stop_capacity"` or `"gate_<kind>"`, the last for a close
+that is not answered. `gate` is the close's members without its text.
+
+**A scored line** is one JSON object per task, as WeaverTrain's scorer writes it, with
+no line for a task it excludes: `task_id`, `status`, `rule`, `mode`, `code_sha256`,
+`reply_reason`, `returncode`, `seconds`, `stdout_tail` and `stderr_tail`, and for
+HumanEval+ `base_status` and four more `base_` members. `status` is `pass`, `fail`,
+`error:NAME`, `timeout`, `killed:SIGNAL`, `exit:CODE` or `no_reply`. **A task passes
+where `status` is `"pass"`**, the benchmark's own test. `base_status`, HumanEval+'s base
+tests alone, is recorded and not judged. `reply_reason` `"stop_limit"` is a reply cut at
+the cap. `tests/fixtures/s121-config1-scores.jsonl` is a real one: `s121`'s
+configuration 1, pass 1.
+
+**Two readings are provisional**, each one function in `src/bar.rs`:
+- **`s121`'s reply** is read in the shape of ours, its `answer` alone used.
+- **The rate's token count** is a number at `gate.output_tokens`. A close carries no
+  token count today (`weaver-gate-world-contract` section 3), so the rate is not
+  recorded until one is there.
+
+**What it reports, per configuration:**
+1. **Ours against `s121`, per pass.** Each task's status beside `s121`'s, and the exact
+   McNemar test on the discordant pairs: `lost`, the tasks `s121` passed and we failed,
+   and `gained`, the reverse. The two counts and p are printed. A pass holds at
+   p >= 0.05. Where both sides carry `base_status`, the same test over it is printed on
+   a second line, recorded and not judged.
+2. **Every flip, both ways**, with the task, both statuses and both replies, `s121`'s
+   where its replies are named.
+3. **Pass 1 against pass 2, per task**, on `answer`, `reason`, `stop_type`, `truncated`
+   and `failed`, member by member. A whole line is never compared, since `card` and
+   `wall_seconds` differ by design. Every difference is named. The tasks that ran on
+   the same card in both passes are counted, and named.
+4. **Every task cut at the cap where `s121`'s was not**, read from the scorer's
+   `reply_reason` on both sides, listed as a flip is.
+5. **Every close not answered**, a reply whose `reason` is `gate_<kind>`, `gate_ended`
+   and `gate_unreadable` among them; **every send's exit of 1, 3 or 4**, the gate
+   unanswered or unreadable, a turn overdue, and the agent stopped or refused, with any
+   other exit but 0 named as not one the bar names; and **every `.err` file not empty**,
+   listed whole. Each is a finding.
+6. **Recorded, not judged:** the tasks the scorer excluded; each card's rate, the median
+   over its replies of tokens over wall seconds, beside `s121`'s; how many replies of
+   each pass are byte-identical to `s121`'s, where its replies are named; and how many
+   tasks the scorer ran identical code for, by `code_sha256`.
+
+**A task the scorer excluded** is in no scored file, ours or `s121`'s. It is counted
+and not judged. **A task missing** is one that some input holds and another lacks,
+among the rest, named with the input that lacks it, as is a pass holding other than
+`tasks` tasks.
+
+**The bar holds in a configuration** where both passes hold, pass 1 and pass 2 agree on
+every task, no task ran on the same card twice, and nothing is missing. **The test is
+two-sided**, as the bar states it: a pass that gains significantly on `s121` fails as
+one that loses does, since the bar asks that the bare run not differ from the baseline.
+A card a reply does not name, `null` included, is no card a task ran on twice. **A flip, a cut
+or a finding does not fail it by itself**: a flip is weighed by the test, and a cut or a
+finding is named in the verdict line, to be read. Whether a cut or a finding fails the
+bar is open (section 7). **The run holds where every configuration holds.**
+
+**The exact McNemar p** is twice the lower binomial tail at the smaller of the two
+counts, n being their sum and each pair falling either way with probability one half:
+p = min(1, 2 * P(X <= min(lost, gained))), X ~ Bin(n, 1/2), and p = 1 where n = 0. The
+tail is summed in log space, so 1,116 pairs neither underflow nor lose their small
+terms.
+
+**The output.** The text goes to standard output: a block per configuration, then one
+verdict line per configuration, then the run's. The same judgement goes as JSON to the
+path `--json` names, which is refused where it names a file the manifest reads. The
+status is 0 where the bar holds, 1 where it fails and 2 where the verb refuses, so a
+scoring step tells a failed bar from an input it could not read.
