@@ -401,21 +401,29 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
     let mut missing = Vec::new();
     let mut excluded = Vec::new();
     for task in &every {
-        for (index, pass) in passes.iter().enumerate() {
-            if !pass.contains_key(*task) {
-                missing.push(json!({"task": task, "from": format!("pass {} replies", index + 1)}));
+        // An excluded task is judged only where one of our passes holds it
+        // and the other does not, a turn that did not close: `s121`'s
+        // replies are not read for it, and a task they alone hold is no
+        // task of ours.
+        let scored_anywhere =
+            baseline.contains_key(*task) || scored_passes.iter().any(|s| s.contains_key(*task));
+        let ours_anywhere = passes.iter().any(|pass| pass.contains_key(*task));
+        if scored_anywhere || ours_anywhere {
+            for (index, pass) in passes.iter().enumerate() {
+                if !pass.contains_key(*task) {
+                    missing
+                        .push(json!({"task": task, "from": format!("pass {} replies", index + 1)}));
+                }
             }
+        }
+        if !scored_anywhere {
+            excluded.push(json!(task));
+            continue;
         }
         if let Some(replies) = &baseline_replies
             && !replies.contains_key(*task)
         {
             missing.push(json!({"task": task, "from": format!("{BASELINE} replies")}));
-        }
-        let scored_anywhere =
-            baseline.contains_key(*task) || scored_passes.iter().any(|s| s.contains_key(*task));
-        if !scored_anywhere {
-            excluded.push(json!(task));
-            continue;
         }
         for (index, scored) in scored_passes.iter().enumerate() {
             if !scored.contains_key(*task) {
@@ -435,14 +443,15 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
         }
     }
     // A task with no reply in a pass is a turn that did not close (bar
-    // item 4); a task a score lacks cannot be paired (item 1); a task
-    // `s121`'s replies lack cannot be listed with both replies (item 2).
+    // item 4), and so is a pass holding other than `tasks` tasks, named
+    // apart so one reply absent is not counted twice; a task a score lacks
+    // cannot be paired (item 1); a task `s121`'s replies lack cannot be
+    // listed with both replies (item 2).
     let from = |m: &Value, side: &str| m["from"].as_str().is_some_and(|f| f.ends_with(side));
     let unreplied = missing
         .iter()
         .filter(|m| from(m, " replies") && !from(m, &format!("{BASELINE} replies")))
-        .count()
-        + counts.len();
+        .count();
     let unscored = missing.iter().filter(|m| from(m, " scored")).count();
     let unlisted = missing
         .iter()
@@ -450,6 +459,12 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
         .count();
     if unreplied > 0 {
         fails.push(format!("item 4: {unreplied} missing from our replies"));
+    }
+    for m in &counts {
+        fails.push(format!(
+            "item 4: pass {} holds {} of {} tasks",
+            m["pass"], m["holds"], m["named"]
+        ));
     }
     if unscored > 0 {
         fails.push(format!("item 1: {unscored} missing from the scores"));
@@ -580,6 +595,8 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
             if cut(Some(row)) && baseline.contains_key(task) && !cut(baseline.get(task)) {
                 cuts.push(json!({
                     "task": task, "pass": index + 1,
+                    "ours_status": row.status,
+                    "baseline_status": baseline[task].status,
                     "baseline_reply_reason": baseline[task].reply_reason,
                     "ours_answer": passes[index].get(task).and_then(|r| r.get("answer")),
                     "baseline_answer": their_answer(task),
@@ -594,9 +611,11 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
     ));
     for cut in &cuts {
         text.push_str(&format!(
-            "  cut: pass {} {} ({BASELINE}'s reply_reason {})\n    ours:  {}\n    {BASELINE}:  {}\n",
+            "  cut: pass {} {} ours {} {BASELINE} {} ({BASELINE}'s reply_reason {})\n    ours:  {}\n    {BASELINE}:  {}\n",
             cut["pass"],
             cut["task"].as_str().unwrap_or_default(),
+            cut["ours_status"],
+            cut["baseline_status"],
             shown(cut.get("baseline_reply_reason")),
             shown(cut.get("ours_answer").filter(|v| !v.is_null())),
             their_reply(&baseline_replies, cut.get("baseline_answer")),
@@ -760,7 +779,7 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
         ));
     }
     if !missing.is_empty() || !counts.is_empty() {
-        text.push_str(&format!("missing: {}\n", missing.len() + counts.len()));
+        text.push_str(&format!("missing: {}\n", missing.len()));
         for m in &counts {
             text.push_str(&format!(
                 "  pass {} holds {} tasks, the configuration names {}\n",

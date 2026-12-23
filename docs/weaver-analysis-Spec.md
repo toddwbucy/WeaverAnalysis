@@ -2418,26 +2418,33 @@ trace dependency, rather than through a new link from this crate.
   - planted in it, flips each way, a pass 2 difference, a task on the same card twice, a
     cut where `s121` was not, a `gate_unreadable` close, and a send that exited 3 with
     its `.err` message are each found and named, the failures with their bar items,
-    beside a clean configuration that holds, watched to fail when a member is dropped
-    from the comparison, when pass 1 is compared with itself, when the same-card count
-    is skipped, when the gate closes are dropped, and when the named findings are
+    beside a clean configuration that holds, a cut with both statuses where neither
+    side's is a flip, watched to fail when a member is dropped from the comparison, when
+    pass 1 is compared with itself, when the same-card count is skipped, when the gate
+    closes are dropped, when the named findings are dropped, and when a cut's status is
     dropped;
   - bar item 4 fails the bar and the rest only name: a `gate_ended` close fails, as
     does a send's exit of 1, 3 or 4, while an exit of 2, an `.err` not empty on an exit
-    of 0, and a cut where `s121` was not each hold and are named, watched to fail when
-    a close not answered holds, when an exit of 1, 3 or 4 holds, when every exit but 0
-    fails, and when a cut or a named finding fails;
+    of 0, and a cut where `s121` was not each hold and are named, the cut with our
+    status and `s121`'s apart, watched to fail when a close not answered holds, when an
+    exit of 1, 3 or 4 holds, when every exit but 0 fails, when a cut or a named finding
+    fails, and when a cut's two statuses are swapped;
   - six lost and none gained fails at p = 0.03125, five holds at 0.0625, six lost in
     pass 2 alone fails, and six gained and none lost fails, watched to fail when a lost
     task is counted as gained, when the bar moves off 0.05, when pass 1 is judged alone,
     and when only a loss fails;
-  - a missing task fails the bar, a task our scored file alone holds included, and a
-    task no scored file holds is excluded and does not, watched to fail when the bar
-    holds over a task with no reply, when it holds over a task with no score, when the
-    scored files' tasks are left out of the set checked, and when an excluded task is
-    judged missing;
-  - a task twice in a file, and a `--json` naming an input, refuse with status 2, and
-    the input is not written over;
+  - a missing task fails the bar, a task our scored file alone holds included, and is
+    counted once where its pass also holds other than `tasks` tasks, named apart; a
+    task no scored file holds is excluded and does not, `s121`'s replies lacking it or
+    alone holding it, unless one of our passes holds it and the other does not; watched
+    to fail when the bar holds over a task with no reply, when it holds over a task with
+    no score, when the scored files' tasks are left out of the set checked, when an
+    excluded task is judged missing, when a short pass is counted with its missing
+    task, when `s121`'s replies are read for an excluded task, and when an excluded
+    task one pass alone holds is held;
+  - a task twice in a file, and a `--json` naming an input by its path or by a hard
+    link, refuse with status 2, and the input is not written over, watched to fail when
+    the file's device and inode are not compared;
   - the exact p matches the table values 0.021484375, 0.0625 and 0.03125, and the tail
     computed exactly in integers to n = 120 within 1e-12, and stays finite at 1,116
     pairs, watched to fail when the tail is taken at the larger count and when the
@@ -3248,7 +3255,8 @@ configuration 1, pass 1.
    `wall_seconds` differ by design. Every difference is named. The tasks that ran on
    the same card in both passes are counted, and named.
 4. **Every task cut at the cap where `s121`'s was not**, read from the scorer's
-   `reply_reason` on both sides, listed as a flip is.
+   `reply_reason` on both sides, listed as a flip is: both replies and both statuses,
+   since a cut that passes on both sides is no flip.
 5. **Bar item 4: every close not answered**, a reply whose `reason` is `gate_<kind>`,
    `gate_ended` and `gate_unreadable` among them, and **every send's exit of 1, 3 or
    4**: the gate unanswered or its answer unreadable, a turn overdue past the driver's
@@ -3264,9 +3272,12 @@ configuration 1, pass 1.
    tasks the scorer ran identical code for, by `code_sha256`.
 
 **A task the scorer excluded** is in no scored file, ours or `s121`'s. It is counted
-and not judged. **A task missing** is one that some input holds and another lacks,
-among the rest, named with the input that lacks it, as is a pass holding other than
-`tasks` tasks.
+and not judged: `s121`'s replies are not read for it, and a task they alone hold is no
+task of ours. It is missing only where one of our passes holds it and the other does
+not, since that is a turn that did not close whether or not it was scored. **A task
+missing** is one that some input holds and another lacks, among the rest, named with
+the input that lacks it. A pass holding other than `tasks` tasks is named apart, so a
+reply absent is counted once as a task missing and the count is its own failure.
 
 **The bar fails in a configuration**, on the Planner's reading of the approved bar's own
 text of 2026-12-23, wherever:
@@ -3293,6 +3304,8 @@ terms.
 
 **The output.** The text goes to standard output: a block per configuration, then one
 verdict line per configuration, then the run's. The same judgement goes as JSON to the
-path `--json` names, which is refused where it names a file the manifest reads. The
+path `--json` names, which is refused where it names a file the manifest reads: by its
+path, by the path resolved, or by its device and inode, so a hard link to an input is
+refused too. The
 status is 0 where the bar holds, 1 where it fails and 2 where the verb refuses, so a
 scoring step tells a failed bar from an input it could not read.

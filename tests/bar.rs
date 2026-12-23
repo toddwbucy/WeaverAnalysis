@@ -16,13 +16,29 @@ use serde_json::{Value, json};
 const S121: &str = include_str!("fixtures/s121-config1-scores.jsonl");
 const S121_SHA256: &str = "40a0705b465e09a8ff8e22f4442bda6f498f42a3f39e148702f2ba1603967b5d";
 
-/// A directory of the test's own, empty.
-fn dir(name: &str) -> PathBuf {
+/// A directory of the test's own, empty, removed when the test ends, pass
+/// or fail.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn dir(name: &str) -> Scratch {
     let path =
         std::env::temp_dir().join(format!("weaver-analysis-bar-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
-    path
+    Scratch(path)
 }
 
 fn write(dir: &Path, name: &str, lines: &[Value]) {
@@ -234,7 +250,6 @@ fn the_real_file_against_itself_holds_with_p_of_one() {
         one["recorded"]["code_identical_to_baseline"],
         json!([163, 163])
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// **Each planted fault is found and named**, planted in the real file and
@@ -249,14 +264,15 @@ fn the_real_file_against_itself_holds_with_p_of_one() {
 /// A second configuration agrees everywhere. The planted one fails, naming
 /// each failure with the bar item it breaks, and the clean one holds; the
 /// run fails, and the status is 1. A flip and a cut print both replies,
-/// `s121`'s from its replies, and a flip both statuses. The flips are one
+/// `s121`'s from its replies, and both statuses: HumanEval/1 passes on both
+/// sides, so no flip shows its cut's statuses. The flips are one
 /// each way, so their p is 1: a flip is weighed by the test, never a
 /// failure by itself.
 ///
 /// Perturbations: drop a member from the comparison of pass 1 with pass 2;
 /// compare pass 1 with itself; skip the same-card count; drop the gate
-/// closes; drop the named send findings. Each fails here. Watched under
-/// each.
+/// closes; drop the named send findings; drop a cut's status. Each fails
+/// here. Watched under each.
 #[test]
 fn every_planted_fault_is_found_and_named() {
     let dir = dir("planted");
@@ -301,7 +317,7 @@ fn every_planted_fault_is_found_and_named() {
             "  differs: HumanEval/2 answer: pass 1 \"reply to HumanEval/2\", pass 2 \"another reply\"\n",
             "  same card: HumanEval/4 on ",
             "cut at the cap of 1024 where s121 was not: 2\n",
-            "  cut: pass 1 HumanEval/1 (s121's reply_reason null)\n    ours:  \"reply to HumanEval/1\"\n    s121:  \"reply to HumanEval/1\"\n",
+            "  cut: pass 1 HumanEval/1 ours \"pass\" s121 \"pass\" (s121's reply_reason null)\n    ours:  \"reply to HumanEval/1\"\n    s121:  \"reply to HumanEval/1\"\n",
             "  cut: pass 2 HumanEval/1 ",
             "gate closes not answered (bar item 4): 2\n  gate_unreadable: pass 1 HumanEval/3\n  gate_unreadable: pass 2 HumanEval/3\n",
             "sends: 2, 1 exited 1, 3 or 4 (bar item 4), 1 named to read\n  exit 3, bar item 4: pass 2 card 1\n  .err of pass 2 card 1, 1 lines:\n    | HumanEval/7: no answer within 632 seconds\n",
@@ -327,10 +343,13 @@ fn every_planted_fault_is_found_and_named() {
     );
     assert_eq!(one["same_card"][0]["task"], "HumanEval/4");
     assert_eq!(one["cuts"].as_array().unwrap().len(), 2);
+    for cut in one["cuts"].as_array().unwrap() {
+        assert_eq!(cut["ours_status"], "pass");
+        assert_eq!(cut["baseline_status"], "pass");
+    }
     assert_eq!(one["gate_closes"][0]["reason"], "gate_unreadable");
     assert_eq!(one["sends"][1]["finding"], "exit 3, bar item 4");
     assert_eq!(one["sends"][1]["fails"], true);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// **Bar item 4 fails the bar, and item 5 and the `.err` files only name**,
@@ -341,11 +360,12 @@ fn every_planted_fault_is_found_and_named() {
 /// - a send that exited 2 holds, named as not one the bar names;
 /// - a send that exited 0 with an `.err` not empty holds, its file listed
 ///   whole and named;
-/// - a cut where `s121` was not holds, listed and named.
+/// - a cut where `s121` was not holds, listed and named, with our status
+///   and `s121`'s apart.
 ///
 /// Perturbations: let a close not answered hold; let a send's exit of 1, 3
-/// or 4 hold; fail every exit but 0; fail a cut or a named finding. Each
-/// fails here. Watched under each.
+/// or 4 hold; fail every exit but 0; fail a cut or a named finding; swap a
+/// cut's two statuses. Each fails here. Watched under each.
 #[test]
 fn bar_item_4_fails_and_a_cut_or_an_err_only_names() {
     let dir = dir("item-4");
@@ -411,9 +431,12 @@ fn bar_item_4_fails_and_a_cut_or_an_err_only_names() {
         ],
     );
 
+    // A cut that fails where s121's reply passed: one loss, p = 1, and the
+    // cut names our status and s121's apart.
     let configuration = clean(&dir, "1");
     let mut scores = real();
     scores[at("HumanEval/1")]["reply_reason"] = json!("stop_limit");
+    scores[at("HumanEval/1")]["status"] = json!("fail");
     write(&dir, "1-scored1.jsonl", &scores);
     write(&dir, "1-scored2.jsonl", &scores);
     let [first, second] = passes_of(&scores);
@@ -425,10 +448,10 @@ fn bar_item_4_fails_and_a_cut_or_an_err_only_names() {
         &text,
         &[
             "cut at the cap of 1024 where s121 was not: 2\n",
+            "  cut: pass 1 HumanEval/1 ours \"fail\" s121 \"pass\" (s121's reply_reason null)\n",
             "configuration 1: the bar holds, with 2 cuts and 0 send findings to read\n",
         ],
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// **The bar fails at p below 0.05 and holds at or above it**: six tasks
@@ -492,19 +515,23 @@ fn the_bar_falls_where_the_p_does() {
                 "  tokens per second, card 0, the median per reply: not recorded (s121 not named)\n",
             ],
         );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 
 /// **A task an input lacks is missing, and the bar does not hold over it**,
 /// whichever input holds it: a reply pass short of one, and a task only
 /// our scored file holds. A pass that holds fewer tasks than the
-/// configuration names is missing too. **A task no scored file holds is
-/// the scorer's exclusion**, counted and not judged.
+/// configuration names is missing too, named apart, so one reply absent is
+/// counted once. **A task no scored file holds is the scorer's
+/// exclusion**, counted and not judged: `s121`'s replies are not read for
+/// it, and a task they alone hold is no task of ours. It is missing only
+/// where one of our passes holds it and the other does not.
 ///
 /// Perturbations: let the bar hold over a missing task; leave the scored
-/// files' tasks out of the set checked; judge an excluded task missing.
-/// Each fails here. Watched under each.
+/// files' tasks out of the set checked; judge an excluded task missing;
+/// count a pass short of `tasks` with its missing task; read `s121`'s
+/// replies for an excluded task; judge an excluded task one pass alone
+/// holds as held. Each fails here. Watched under each.
 #[test]
 fn a_missing_task_fails_the_bar_and_an_excluded_one_does_not() {
     let dir = dir("missing");
@@ -518,7 +545,7 @@ fn a_missing_task_fails_the_bar_and_an_excluded_one_does_not() {
         &[
             "  pass 2 holds 162 tasks, the configuration names 163\n",
             "  HumanEval/99 from pass 2 replies\n",
-            "configuration 1: the bar fails (item 4: 2 missing from our replies)",
+            "configuration 1: the bar fails (item 4: 1 missing from our replies; item 4: pass 2 holds 162 of 163 tasks)",
         ],
     );
 
@@ -544,22 +571,42 @@ fn a_missing_task_fails_the_bar_and_an_excluded_one_does_not() {
     write(&dir, "1-pass1.jsonl", &first);
     write(&dir, "1-pass2.jsonl", &second);
     configuration["tasks"] = json!(164);
-    let (out, text, json) = judge(&dir, &[configuration]);
+    // `s121`'s replies lack HumanEval/164, which the scorer excluded, and
+    // hold HumanEval/165, which nothing else holds.
+    let mut theirs = passes_of(&real())[0].clone();
+    theirs.push(reply("HumanEval/165", "x", 0, None));
+    write(&dir, "1-s121-replies.jsonl", &theirs);
+    configuration["baseline_replies"] = json!("1-s121-replies.jsonl");
+    let (out, text, json) = judge(&dir, std::slice::from_ref(&configuration));
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(
-        text.contains("  excluded by the scorer, in no scored file: 1\n"),
+        text.contains("  excluded by the scorer, in no scored file: 2\n"),
         "{text}"
     );
     assert_eq!(
         json.unwrap()["configurations"][0]["excluded"],
-        json!(["HumanEval/164"])
+        json!(["HumanEval/164", "HumanEval/165"])
     );
-    std::fs::remove_dir_all(&dir).unwrap();
+
+    // An excluded task pass 2 lacks is still a turn that did not close.
+    write(&dir, "1-pass2.jsonl", &second[..163]);
+    let (out, text, _) = judge(&dir, &[configuration]);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    contains_all(
+        &text,
+        &[
+            "  HumanEval/164 from pass 2 replies\n",
+            "configuration 1: the bar fails (item 4: 1 missing from our replies; item 4: pass 2 holds 163 of 164 tasks)",
+        ],
+    );
 }
 
 /// **What the judge cannot read refuses, with status 2**: a task twice in
-/// one file, and a `--json` naming a file the manifest reads, which is
-/// never written over.
+/// one file, and a `--json` naming a file the manifest reads, by its path or
+/// by a hard link to it, which is never written over.
+///
+/// Perturbations: drop the device and inode check from the guard. The hard
+/// link is written over and the status is 0. Watched.
 #[test]
 fn what_it_cannot_read_refuses() {
     let dir = dir("refuse");
@@ -593,7 +640,25 @@ fn what_it_cannot_read_refuses() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     assert_eq!(std::fs::read(dir.join("1-pass1.jsonl")).unwrap(), before);
-    std::fs::remove_dir_all(&dir).unwrap();
+
+    // A hard link has a path of its own, and resolving it does not reach
+    // the input's: only the file's identity names it.
+    std::fs::hard_link(dir.join("1-pass1.jsonl"), dir.join("link.json")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("bar")
+        .arg(dir.join("manifest.json"))
+        .arg("--json")
+        .arg(dir.join("link.json"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("names a file the manifest reads"),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read(dir.join("1-pass1.jsonl")).unwrap(), before);
 }
 
 /// **The exact McNemar p is the table's.** Each case is checked against the

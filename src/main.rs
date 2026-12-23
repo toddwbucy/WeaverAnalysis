@@ -120,12 +120,25 @@ fn run_bar(rest: &[String]) -> std::process::ExitCode {
             Ok(inputs) => inputs,
             Err(why) => return refused(&why),
         };
+        // By path, by the path resolved, and by the file itself: a hard link
+        // to an input has a path of its own and the input's device and inode.
+        // The crate is built for Unix only (`is_fifo` below reads
+        // `FileTypeExt` with no fallback), so the third check has no other
+        // branch.
+        use std::os::unix::fs::MetadataExt;
         let resolved = |path: &std::path::Path| std::fs::canonicalize(path).ok();
+        let file = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .ok()
+                .map(|meta| (meta.dev(), meta.ino()))
+        };
         let written = resolved(out);
-        if inputs
-            .iter()
-            .any(|input| input == out || (written.is_some() && resolved(input) == written))
-        {
+        let same = file(out);
+        if inputs.iter().any(|input| {
+            input == out
+                || (written.is_some() && resolved(input) == written)
+                || (same.is_some() && file(input) == same)
+        }) {
             return refused(&format!(
                 "--json {} names a file the manifest reads",
                 out.display()
