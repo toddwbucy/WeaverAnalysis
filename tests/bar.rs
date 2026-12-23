@@ -208,8 +208,8 @@ fn the_real_file_against_itself_holds_with_p_of_one() {
             "pass 2 against s121: lost 0, gained 0, p = 1.000000, holds\n",
             "pass 1 against pass 2: 0 differences in answer, reason, stop_type, truncated, failed, 0 tasks on the same card in both passes\n",
             "cut at the cap of 1024 where s121 was not: 0\n",
-            "gate closes not answered: 0\n",
-            "sends: 1, with 0 findings\n",
+            "gate closes not answered (bar item 4): 0\n",
+            "sends: 1, 0 exited 1, 3 or 4 (bar item 4), 0 named to read\n",
             "  tokens per second, card 0, the median per reply: not recorded (s121 21.2)\n",
             "  code the scorer ran identical to s121's, pass 2: 163 of 163\n",
             "  replies byte-identical to s121's: not read, no s121 replies named\n",
@@ -247,16 +247,16 @@ fn the_real_file_against_itself_holds_with_p_of_one() {
 /// - a send that exited 3 with its `.err` message.
 ///
 /// A second configuration agrees everywhere. The planted one fails, naming
-/// the difference and the card, and the clean one holds; the run fails, and
-/// the status is 1. A flip and a cut print both replies, `s121`'s from its
-/// replies, and a flip both statuses. The flips are one each way, so their
-/// p is 1: a flip is weighed by the test, never a failure by itself. A cut,
-/// a close and a send's finding are named in the verdict, to read, and do
-/// not fail it.
+/// each failure with the bar item it breaks, and the clean one holds; the
+/// run fails, and the status is 1. A flip and a cut print both replies,
+/// `s121`'s from its replies, and a flip both statuses. The flips are one
+/// each way, so their p is 1: a flip is weighed by the test, never a
+/// failure by itself.
 ///
 /// Perturbations: drop a member from the comparison of pass 1 with pass 2;
 /// compare pass 1 with itself; skip the same-card count; drop the gate
-/// closes; drop the send's findings. Each fails here. Watched under each.
+/// closes; drop the named send findings. Each fails here. Watched under
+/// each.
 #[test]
 fn every_planted_fault_is_found_and_named() {
     let dir = dir("planted");
@@ -303,10 +303,10 @@ fn every_planted_fault_is_found_and_named() {
             "cut at the cap of 1024 where s121 was not: 2\n",
             "  cut: pass 1 HumanEval/1 (s121's reply_reason null)\n    ours:  \"reply to HumanEval/1\"\n    s121:  \"reply to HumanEval/1\"\n",
             "  cut: pass 2 HumanEval/1 ",
-            "gate closes not answered: 2\n  gate_unreadable: pass 1 HumanEval/3\n  gate_unreadable: pass 2 HumanEval/3\n",
-            "sends: 2, with 2 findings\n  exit 3: pass 2 card 1\n  .err of pass 2 card 1, 1 lines:\n    | HumanEval/7: no answer within 632 seconds\n",
+            "gate closes not answered (bar item 4): 2\n  gate_unreadable: pass 1 HumanEval/3\n  gate_unreadable: pass 2 HumanEval/3\n",
+            "sends: 2, 1 exited 1, 3 or 4 (bar item 4), 1 named to read\n  exit 3, bar item 4: pass 2 card 1\n  .err of pass 2 card 1, 1 lines:\n    | HumanEval/7: no answer within 632 seconds\n",
             "  replies byte-identical to s121's, pass 2: 161 of 163\n",
-            "configuration 1: the bar fails (1 pass differences; 1 on the same card), with 2 cuts, 2 gate closes and 2 send findings to read\n",
+            "configuration 1: the bar fails (item 3: 1 pass differences; item 3: 1 on the same card; item 4: 2 closes not answered; item 4: 1 sends exited 1, 3 or 4), with 2 cuts and 1 send findings to read\n",
             "configuration 3: the bar holds\nrun: the bar fails (configurations 1)\n",
         ],
     );
@@ -328,7 +328,106 @@ fn every_planted_fault_is_found_and_named() {
     assert_eq!(one["same_card"][0]["task"], "HumanEval/4");
     assert_eq!(one["cuts"].as_array().unwrap().len(), 2);
     assert_eq!(one["gate_closes"][0]["reason"], "gate_unreadable");
-    assert_eq!(one["sends"][1]["finding"], "exit 3");
+    assert_eq!(one["sends"][1]["finding"], "exit 3, bar item 4");
+    assert_eq!(one["sends"][1]["fails"], true);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// **Bar item 4 fails the bar, and item 5 and the `.err` files only name**,
+/// on the Planner's reading of the approved bar's own text, 2026-12-23.
+/// Each case changes one thing in the real file's clean configuration:
+/// - a close not answered, `gate_ended`, fails, item 4;
+/// - a send that exited 1, 3 or 4 fails, item 4;
+/// - a send that exited 2 holds, named as not one the bar names;
+/// - a send that exited 0 with an `.err` not empty holds, its file listed
+///   whole and named;
+/// - a cut where `s121` was not holds, listed and named.
+///
+/// Perturbations: let a close not answered hold; let a send's exit of 1, 3
+/// or 4 hold; fail every exit but 0; fail a cut or a named finding. Each
+/// fails here. Watched under each.
+#[test]
+fn bar_item_4_fails_and_a_cut_or_an_err_only_names() {
+    let dir = dir("item-4");
+    let at = |task: &str| real().iter().position(|l| l["task_id"] == task).unwrap();
+    let judged = |configuration: &Value| {
+        let (out, text, _) = judge(&dir, std::slice::from_ref(configuration));
+        (out.status.code(), text)
+    };
+
+    let configuration = clean(&dir, "1");
+    let [mut first, mut second] = passes_of(&real());
+    for pass in [&mut first, &mut second] {
+        let card = pass[at("HumanEval/3")]["card"].as_u64().unwrap();
+        pass[at("HumanEval/3")] = reply("HumanEval/3", "", card, Some("gate_ended"));
+    }
+    write(&dir, "1-pass1.jsonl", &first);
+    write(&dir, "1-pass2.jsonl", &second);
+    let (code, text) = judged(&configuration);
+    assert_eq!(code, Some(1), "{text}");
+    contains_all(
+        &text,
+        &[
+            "  gate_ended: pass 1 HumanEval/3\n",
+            "configuration 1: the bar fails (item 4: 2 closes not answered)\n",
+        ],
+    );
+
+    for exit in [1, 3, 4] {
+        let mut configuration = clean(&dir, "1");
+        configuration["sends"][0]["exit"] = json!(exit);
+        let (code, text) = judged(&configuration);
+        assert_eq!(code, Some(1), "{text}");
+        contains_all(
+            &text,
+            &[
+                &format!("  exit {exit}, bar item 4: pass 1 card 0\n"),
+                "configuration 1: the bar fails (item 4: 1 sends exited 1, 3 or 4)\n",
+            ],
+        );
+    }
+
+    let mut configuration = clean(&dir, "1");
+    configuration["sends"][0]["exit"] = json!(2);
+    let (code, text) = judged(&configuration);
+    assert_eq!(code, Some(0), "{text}");
+    contains_all(
+        &text,
+        &[
+            "  exit 2, not one the bar names: pass 1 card 0\n",
+            "configuration 1: the bar holds, with 0 cuts and 1 send findings to read\n",
+        ],
+    );
+
+    let configuration = clean(&dir, "1");
+    std::fs::write(dir.join("1-card0.err"), "a warning\nand its second line\n").unwrap();
+    let (code, text) = judged(&configuration);
+    assert_eq!(code, Some(0), "{text}");
+    contains_all(
+        &text,
+        &[
+            "  .err of pass 1 card 0, 2 lines:\n    | a warning\n    | and its second line\n",
+            "configuration 1: the bar holds, with 0 cuts and 1 send findings to read\n",
+        ],
+    );
+
+    let configuration = clean(&dir, "1");
+    let mut scores = real();
+    scores[at("HumanEval/1")]["reply_reason"] = json!("stop_limit");
+    write(&dir, "1-scored1.jsonl", &scores);
+    write(&dir, "1-scored2.jsonl", &scores);
+    let [first, second] = passes_of(&scores);
+    write(&dir, "1-pass1.jsonl", &first);
+    write(&dir, "1-pass2.jsonl", &second);
+    let (code, text) = judged(&configuration);
+    assert_eq!(code, Some(0), "{text}");
+    contains_all(
+        &text,
+        &[
+            "cut at the cap of 1024 where s121 was not: 2\n",
+            "configuration 1: the bar holds, with 2 cuts and 0 send findings to read\n",
+        ],
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -419,7 +518,7 @@ fn a_missing_task_fails_the_bar_and_an_excluded_one_does_not() {
         &[
             "  pass 2 holds 162 tasks, the configuration names 163\n",
             "  HumanEval/99 from pass 2 replies\n",
-            "configuration 1: the bar fails (2 missing)",
+            "configuration 1: the bar fails (item 4: 2 missing from our replies)",
         ],
     );
 
@@ -435,6 +534,7 @@ fn a_missing_task_fails_the_bar_and_an_excluded_one_does_not() {
             "  HumanEval/999 from pass 1 replies\n",
             "  HumanEval/999 from pass 2 scored\n",
             "  HumanEval/999 from s121 scored\n",
+            "configuration 1: the bar fails (item 4: 2 missing from our replies; item 1: 2 missing from the scores)",
         ],
     );
 

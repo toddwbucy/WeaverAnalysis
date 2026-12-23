@@ -2417,18 +2417,25 @@ trace dependency, rather than through a new link from this crate.
     as one card;
   - planted in it, flips each way, a pass 2 difference, a task on the same card twice, a
     cut where `s121` was not, a `gate_unreadable` close, and a send that exited 3 with
-    its `.err` message are each found and named, beside a clean configuration that
-    holds, watched to fail when a member is dropped from the comparison, when pass 1 is
-    compared with itself, when the same-card count is skipped, when the gate closes are
-    dropped, and when a send's findings are dropped;
+    its `.err` message are each found and named, the failures with their bar items,
+    beside a clean configuration that holds, watched to fail when a member is dropped
+    from the comparison, when pass 1 is compared with itself, when the same-card count
+    is skipped, when the gate closes are dropped, and when the named findings are
+    dropped;
+  - bar item 4 fails the bar and the rest only name: a `gate_ended` close fails, as
+    does a send's exit of 1, 3 or 4, while an exit of 2, an `.err` not empty on an exit
+    of 0, and a cut where `s121` was not each hold and are named, watched to fail when
+    a close not answered holds, when an exit of 1, 3 or 4 holds, when every exit but 0
+    fails, and when a cut or a named finding fails;
   - six lost and none gained fails at p = 0.03125, five holds at 0.0625, six lost in
     pass 2 alone fails, and six gained and none lost fails, watched to fail when a lost
     task is counted as gained, when the bar moves off 0.05, when pass 1 is judged alone,
     and when only a loss fails;
   - a missing task fails the bar, a task our scored file alone holds included, and a
     task no scored file holds is excluded and does not, watched to fail when the bar
-    holds over a missing task, when the scored files' tasks are left out of the set
-    checked, and when an excluded task is judged missing;
+    holds over a task with no reply, when it holds over a task with no score, when the
+    scored files' tasks are left out of the set checked, and when an excluded task is
+    judged missing;
   - a task twice in a file, and a `--json` naming an input, refuse with status 2, and
     the input is not written over;
   - the exact p matches the table values 0.021484375, 0.0625 and 0.03125, and the tail
@@ -2511,11 +2518,9 @@ section 4.
   head and final-norm tensors, which section 5's reading needs, never come to the
   Weaver Web host. `src/lens.rs` stays as built and reads them from a path it is
   given. Where and how its reading runs on the appliance is open.
-- **The bar judge's provisional readings and its findings, opened 2026-12-23**
-  (section 9). `s121`'s reply is read in the shape of ours, and the rate's token count
-  at `gate.output_tokens`, until a real reply file of `s121`'s and a close carrying a
-  count are in hand. Whether a cut at the cap or a finding fails the bar, rather than
-  being named for reading, is the operator's to rule.
+- **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
+  `s121`'s reply, read in the shape of ours, and the rate's token count, read at
+  `gate.output_tokens`.
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
@@ -3176,6 +3181,17 @@ each time: each card runs half the tasks in pass 1, and the halves swap in pass 
 baseline is an earlier run, `s121`, whose replies were scored by the same scorer as
 ours, WeaverTrain's.
 
+**The bar's items, as approved on 2026-12-22**, by which a verdict names a failure:
+1. the pass rate, paired per configuration, by an exact McNemar test on the flips,
+   holding at p >= 0.05;
+2. every flip listed, both ways, with the task, both replies and both statuses;
+3. our own determinism, a hard bar: pass 2, on swapped cards, gives the replies of
+   pass 1 for every task;
+4. no new failure kind: no `refused`, `stopped` or `ended` answer, no crash, every turn
+   closed, and no turn past the driver's bound;
+5. every cut at the cap that `s121` did not make, listed as a flip is;
+6. recorded, not judged: the rate per card and the replies byte-identical to `s121`'s.
+
 **The manifest names every input**, as one JSON object with `configurations`, each
 holding:
 - `name` and `cap`;
@@ -3233,11 +3249,15 @@ configuration 1, pass 1.
    the same card in both passes are counted, and named.
 4. **Every task cut at the cap where `s121`'s was not**, read from the scorer's
    `reply_reason` on both sides, listed as a flip is.
-5. **Every close not answered**, a reply whose `reason` is `gate_<kind>`, `gate_ended`
-   and `gate_unreadable` among them; **every send's exit of 1, 3 or 4**, the gate
-   unanswered or unreadable, a turn overdue, and the agent stopped or refused, with any
-   other exit but 0 named as not one the bar names; and **every `.err` file not empty**,
-   listed whole. Each is a finding.
+5. **Bar item 4: every close not answered**, a reply whose `reason` is `gate_<kind>`,
+   `gate_ended` and `gate_unreadable` among them, and **every send's exit of 1, 3 or
+   4**: the gate unanswered or its answer unreadable, a turn overdue past the driver's
+   bound, and the agent stopped or refused. The driver writes no reply for a `stopped` or
+   `refused` close: it exits 4, and the task has no reply in that pass. An `ended` close
+   is written as `reason` `gate_ended`. So each answer item 4 names fails the bar by
+   these, and no other member of a reply carries one. **Named, not judged:** any other
+   exit but 0, named as not one the bar names, and every `.err` file not empty, listed
+   whole.
 6. **Recorded, not judged:** the tasks the scorer excluded; each card's rate, the median
    over its replies of tokens over wall seconds, beside `s121`'s; how many replies of
    each pass are byte-identical to `s121`'s, where its replies are named; and how many
@@ -3248,14 +3268,22 @@ and not judged. **A task missing** is one that some input holds and another lack
 among the rest, named with the input that lacks it, as is a pass holding other than
 `tasks` tasks.
 
-**The bar holds in a configuration** where both passes hold, pass 1 and pass 2 agree on
-every task, no task ran on the same card twice, and nothing is missing. **The test is
-two-sided**, as the bar states it: a pass that gains significantly on `s121` fails as
-one that loses does, since the bar asks that the bare run not differ from the baseline.
-A card a reply does not name, `null` included, is no card a task ran on twice. **A flip, a cut
-or a finding does not fail it by itself**: a flip is weighed by the test, and a cut or a
-finding is named in the verdict line, to be read. Whether a cut or a finding fails the
-bar is open (section 7). **The run holds where every configuration holds.**
+**The bar fails in a configuration**, on the Planner's reading of the approved bar's own
+text of 2026-12-23, wherever:
+- a pass's p is below 0.05 (item 1);
+- a task is missing from the scores, ours or `s121`'s (item 1, since it cannot be
+  paired), or from `s121`'s replies where they are named (item 2);
+- pass 1 and pass 2 differ on a task, or a task ran on the same card twice (item 3);
+- a task has no reply in a pass, or a pass holds other than `tasks` tasks, a close is
+  not answered, or a send exited 1, 3 or 4 (item 4).
+
+The verdict line names each failure with the item it breaks. **The test is two-sided**,
+as the bar states it: the bar judges behaviour against `s121`, not improvement, so a pass
+that gains significantly fails as one that loses does. A card a reply does not name,
+`null` included, is no card a task ran on twice. **A flip, a cut, an exit the bar does
+not name and an `.err` file not empty do not fail it**: a flip is weighed by the test,
+and the rest are named in the verdict line, to be read. **The run holds where every
+configuration holds.**
 
 **The exact McNemar p** is twice the lower binomial tail at the smaller of the two
 counts, n being their sum and each pair falling either way with probability one half:

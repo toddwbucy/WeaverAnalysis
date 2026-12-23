@@ -34,8 +34,9 @@ pub const BASELINE: &str = "s121";
 /// the whole line.
 pub const COMPARED: [&str; 5] = ["answer", "reason", "stop_type", "truncated", "failed"];
 
-/// The exits of a send the bar names: 1, the gate unanswered or its answer
-/// unreadable; 3, a turn overdue; 4, the agent stopped or refused a turn.
+/// The exits of a send that fail the bar, its item 4: 1, the gate
+/// unanswered or its answer unreadable; 3, a turn overdue past the driver's
+/// bound; 4, the agent stopped or refused a turn.
 pub const EXITS: [i64; 3] = [1, 3, 4];
 
 /// The scorer's `reply_reason` for a reply cut at the cap.
@@ -433,8 +434,30 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
             }
         }
     }
-    if !missing.is_empty() || !counts.is_empty() {
-        fails.push(format!("{} missing", missing.len() + counts.len()));
+    // A task with no reply in a pass is a turn that did not close (bar
+    // item 4); a task a score lacks cannot be paired (item 1); a task
+    // `s121`'s replies lack cannot be listed with both replies (item 2).
+    let from = |m: &Value, side: &str| m["from"].as_str().is_some_and(|f| f.ends_with(side));
+    let unreplied = missing
+        .iter()
+        .filter(|m| from(m, " replies") && !from(m, &format!("{BASELINE} replies")))
+        .count()
+        + counts.len();
+    let unscored = missing.iter().filter(|m| from(m, " scored")).count();
+    let unlisted = missing
+        .iter()
+        .filter(|m| from(m, &format!("{BASELINE} replies")))
+        .count();
+    if unreplied > 0 {
+        fails.push(format!("item 4: {unreplied} missing from our replies"));
+    }
+    if unscored > 0 {
+        fails.push(format!("item 1: {unscored} missing from the scores"));
+    }
+    if unlisted > 0 {
+        fails.push(format!(
+            "item 2: {unlisted} missing from {BASELINE}'s replies"
+        ));
     }
 
     // **1 and 2: ours against the baseline, per pass, each its own test.**
@@ -469,7 +492,7 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
             flips.push(flip);
         }
         if !holds {
-            fails.push(format!("pass {pass} p = {p:.6}"));
+            fails.push(format!("item 1: pass {pass} p = {p:.6}"));
         }
         // HumanEval+'s base tests, where both sides carry them: recorded on
         // a line of their own, never judged.
@@ -539,10 +562,10 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
         ));
     }
     if !differences.is_empty() {
-        fails.push(format!("{} pass differences", differences.len()));
+        fails.push(format!("item 3: {} pass differences", differences.len()));
     }
     if !same_card.is_empty() {
-        fails.push(format!("{} on the same card", same_card.len()));
+        fails.push(format!("item 3: {} on the same card", same_card.len()));
     }
 
     // **4: cut at the cap where the baseline was not**, read from the
@@ -580,8 +603,10 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
         ));
     }
 
-    // **5: every close not answered, read from the reply's `reason`, and
-    // every send's exit and `.err`.**
+    // **5: bar item 4, no new failure kind**: every close not answered,
+    // read from the reply's `reason`, and every send that exited 1, 3 or 4
+    // fails the bar. Any other exit but 0, and every `.err` not empty, is
+    // named to read.
     let mut gates = Vec::new();
     for (index, pass) in passes.iter().enumerate() {
         for (task, row) in pass {
@@ -592,7 +617,13 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
             }
         }
     }
-    text.push_str(&format!("gate closes not answered: {}\n", gates.len()));
+    text.push_str(&format!(
+        "gate closes not answered (bar item 4): {}\n",
+        gates.len()
+    ));
+    if !gates.is_empty() {
+        fails.push(format!("item 4: {} closes not answered", gates.len()));
+    }
     for g in &gates {
         text.push_str(&format!(
             "  {}: pass {} {}\n",
@@ -602,11 +633,12 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
         ));
     }
     let mut sends = Vec::new();
-    let mut send_findings = 0;
+    let (mut exited, mut named) = (0, 0);
     for send in &c.sends {
+        let failing = EXITS.contains(&send.exit);
         let exit = match send.exit {
             0 => None,
-            code if EXITS.contains(&code) => Some(format!("exit {code}")),
+            code if failing => Some(format!("exit {code}, bar item 4")),
             code => Some(format!("exit {code}, not one the bar names")),
         };
         let err = match &send.err {
@@ -619,13 +651,20 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
             None => None,
         };
         let err = err.filter(|text| !text.is_empty());
-        send_findings += usize::from(exit.is_some()) + usize::from(err.is_some());
-        sends.push(json!({"name": send.name, "exit": send.exit, "finding": exit, "err": err}));
+        exited += usize::from(failing);
+        named += usize::from(exit.is_some() && !failing) + usize::from(err.is_some());
+        sends.push(json!({
+            "name": send.name, "exit": send.exit, "fails": failing,
+            "finding": exit, "err": err,
+        }));
     }
     text.push_str(&format!(
-        "sends: {}, with {send_findings} findings\n",
+        "sends: {}, {exited} exited 1, 3 or 4 (bar item 4), {named} named to read\n",
         c.sends.len()
     ));
+    if exited > 0 {
+        fails.push(format!("item 4: {exited} sends exited 1, 3 or 4"));
+    }
     for s in &sends {
         let name = s["name"].as_str().unwrap_or_default();
         if let Some(finding) = s["finding"].as_str() {
@@ -738,7 +777,7 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
     }
 
     let holds = fails.is_empty();
-    let noted = cuts.len() + gates.len() + send_findings;
+    let noted = cuts.len() + named;
     let verdict = format!(
         "configuration {}: the bar {}{}{}",
         c.name,
@@ -752,10 +791,8 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
             String::new()
         } else {
             format!(
-                ", with {} cuts, {} gate closes and {} send findings to read",
-                cuts.len(),
-                gates.len(),
-                send_findings
+                ", with {} cuts and {named} send findings to read",
+                cuts.len()
             )
         },
     );
@@ -763,6 +800,7 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
         "name": c.name,
         "cap": c.cap,
         "holds": holds,
+        "fails": fails,
         "verdict": verdict,
         "against_baseline": tests,
         "pass_differences": differences,
