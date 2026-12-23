@@ -78,6 +78,7 @@ fn main() -> std::process::ExitCode {
         Some(("runs", records)) if !records.is_empty() => run_runs(records),
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
+        Some(("bar", rest)) => run_bar(rest),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
              [--readout] [--field-depth <n>] [--surprisal] \
@@ -90,8 +91,76 @@ fn main() -> std::process::ExitCode {
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] | acts <record>... \
+             | bar <manifest> [--json <path>] \
              (each <record> or <trace> a run's file from Weaver Web's store or a bare record)",
         ),
+    }
+}
+
+/// **The bar judge**, per `weaver-analysis-Spec` section 9: the judgement's
+/// text to the standard output and its JSON to the path `--json` names.
+/// The status is 0 where the bar holds, 1 where it fails and 2 where the
+/// verb refuses, so the scoring step tells a failed bar from an input it
+/// could not read. The JSON is never written over a file the manifest names.
+fn run_bar(rest: &[String]) -> std::process::ExitCode {
+    let refused = |why: &str| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::from(2)
+    };
+    let (manifest, json) = match rest {
+        [manifest] => (manifest, None),
+        [manifest, flag, path] | [flag, path, manifest] if flag == "--json" => {
+            (manifest, Some(std::path::Path::new(path)))
+        }
+        _ => return refused("usage: weaver-analysis bar <manifest> [--json <path>]"),
+    };
+    let manifest = std::path::Path::new(manifest);
+    if let Some(out) = json {
+        let inputs = match weaver_analysis::bar::inputs(manifest) {
+            Ok(inputs) => inputs,
+            Err(why) => return refused(&why),
+        };
+        // By path, by the path resolved, and by the file itself: a hard link
+        // to an input has a path of its own and the input's device and inode.
+        // The crate is built for Unix only (`is_fifo` below reads
+        // `FileTypeExt` with no fallback), so the third check has no other
+        // branch.
+        use std::os::unix::fs::MetadataExt;
+        let resolved = |path: &std::path::Path| std::fs::canonicalize(path).ok();
+        let file = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .ok()
+                .map(|meta| (meta.dev(), meta.ino()))
+        };
+        let written = resolved(out);
+        let same = file(out);
+        if inputs.iter().any(|input| {
+            input == out
+                || (written.is_some() && resolved(input) == written)
+                || (same.is_some() && file(input) == same)
+        }) {
+            return refused(&format!(
+                "--json {} names a file the manifest reads",
+                out.display()
+            ));
+        }
+    }
+    let judgement = match weaver_analysis::bar::judge(manifest) {
+        Ok(judgement) => judgement,
+        Err(why) => return refused(&why),
+    };
+    out!("{}", judgement.text());
+    if let Some(out) = json {
+        let mut text = serde_json::to_string_pretty(&judgement.json()).expect("a value");
+        text.push('\n');
+        if let Err(error) = std::fs::write(out, text) {
+            return refused(&format!("{}: {error}", out.display()));
+        }
+    }
+    if judgement.holds() {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::FAILURE
     }
 }
 

@@ -40,6 +40,7 @@
 //! ```
 
 pub mod acts;
+pub mod bar;
 pub mod capture;
 pub mod clear;
 pub mod declare;
