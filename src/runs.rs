@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
-use crate::capture::{File, Provenance, Sum};
+use crate::capture::{File, Parted, Provenance, Sum, parted};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -329,36 +329,34 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
             ));
         }
     }
-    let (Some(left_sum), Some(right_sum)) = (sum_of(l), sum_of(r)) else {
-        return if l == r { Ok(()) } else { Err(whole()) };
-    };
-    if left_sum != right_sum {
-        let at = |composer: &Composer| {
-            file_of(composer).map_or_else(
-                || "with no path named".to_string(),
-                |file| format!("at {}", quoted(file)),
-            )
-        };
-        return Err(format!(
-            "the loops differ: sha256 {left_sum} names the left run's loop file {} and sha256 {right_sum} the right's {}, so the prompts are two loops'",
-            at(l),
-            at(r)
-        ));
-    }
-    let keys: std::collections::BTreeSet<&str> = l
-        .keys()
-        .chain(r.keys())
-        .map(String::as_str)
-        .filter(|key| *key != "file")
-        .collect();
-    if let Some(key) = keys.into_iter().find(|key| l.get(*key) != r.get(*key)) {
-        return Err(format!(
+    // **The rule is `capture::parted`, which `capture::compare` asks too**,
+    // as of 2026-12-24, so the two verbs cannot part on whether one loop
+    // composed both. The sentences are this verb's, as they were.
+    match parted(l, r) {
+        None => Ok(()),
+        Some(Parted::Whole) => Err(whole()),
+        Some(Parted::Sums {
+            left: left_sum,
+            right: right_sum,
+        }) => {
+            let at = |composer: &Composer| {
+                file_of(composer).map_or_else(
+                    || "with no path named".to_string(),
+                    |file| format!("at {}", quoted(file)),
+                )
+            };
+            Err(format!(
+                "the loops differ: sha256 {left_sum} names the left run's loop file {} and sha256 {right_sum} the right's {}, so the prompts are two loops'",
+                at(l),
+                at(r)
+            ))
+        }
+        Some(Parted::Member { key, left, right }) => Err(format!(
             "the composers differ at {key}: {} on the left run and {} on the right, over one loop file by its sha256, so the prompts are two composers'",
-            spelled(l.get(key)),
-            spelled(r.get(key))
-        ));
+            spelled(left),
+            spelled(right)
+        )),
     }
-    Ok(())
 }
 
 /// The two paths one loop file's bytes stood at, for the verdict line of a

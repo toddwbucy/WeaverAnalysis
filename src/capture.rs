@@ -157,6 +157,88 @@ impl<'a> File<'a> {
     }
 }
 
+/// A composer that is an object: its members by name, as the record holds
+/// them.
+pub type Composer = serde_json::Map<String, serde_json::Value>;
+
+/// Where two composers part, by the one rule `compare` and `compare-runs`
+/// both ask ([`parted`]). Each verb says it in its own words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Parted<'a> {
+    /// Both name a sum and the sums differ: two loops.
+    Sums { left: &'a str, right: &'a str },
+    /// One sum, and a member other than `file` that the two do not hold
+    /// alike, the first by the order of the keys: two composers over one
+    /// loop file. A side that does not hold the member carries none.
+    Member {
+        key: &'a str,
+        left: Option<&'a serde_json::Value>,
+        right: Option<&'a serde_json::Value>,
+    },
+    /// A sum is not named on both sides, and the two composers are not
+    /// equal: nothing says they read one file's bytes.
+    Whole,
+}
+
+/// Where two composers part, or none where one loop composed both, per
+/// `weaver-analysis-Spec` section 5.
+///
+/// **Every member of a composer has to agree but the `file`**, in
+/// `compare` as in `compare-runs`: the `binary`, the `sha256`, and any
+/// member this crate does not know. It stands on the Planner's rulings of
+/// 2026-12-24, that `compare` compares a composer as `compare-runs` does
+/// and that a match that is false is worse than a fault of wording. Until
+/// that date `compare` read the `binary` and the `sha256` alone, so two
+/// composers that differed at another member, a `runtime` say, compared
+/// there and refused in `compare-runs`. So the rule is this one function,
+/// and both verbs ask it.
+///
+/// Where both name a sum, the sums have to agree, and then every member but
+/// the `file`: the path is where an agent keeps the loop, and nothing else
+/// in a composer is known to be that. Where a sum is not named on both
+/// sides the two composers have to be equal whole. **A member is matched by
+/// its value**, as `serde_json` holds it, and not by its text: the order of
+/// an object's keys decides nothing, and `0.0` is `-0.0`. A member that is
+/// wrong, a `sha256` that is no sum or a `file` that is no string or has no
+/// sum beside it, is refused by each verb before it asks.
+pub fn parted<'a>(left: &'a Composer, right: &'a Composer) -> Option<Parted<'a>> {
+    let sum = |composer: &'a Composer| match Sum::of(composer.get("sha256")) {
+        Sum::Named(sum) => Some(sum),
+        Sum::None | Sum::Other(_) => None,
+    };
+    let (Some(left_sum), Some(right_sum)) = (sum(left), sum(right)) else {
+        return (left != right).then_some(Parted::Whole);
+    };
+    if left_sum != right_sum {
+        return Some(Parted::Sums {
+            left: left_sum,
+            right: right_sum,
+        });
+    }
+    let keys: std::collections::BTreeSet<&str> = left
+        .keys()
+        .chain(right.keys())
+        .map(String::as_str)
+        .filter(|key| *key != "file")
+        .collect();
+    keys.into_iter()
+        .find(|key| left.get(*key) != right.get(*key))
+        .map(|key| Parted::Member {
+            key,
+            left: left.get(key),
+            right: right.get(key),
+        })
+}
+
+/// A member of a composer as a refusal spells it where two composers part
+/// at it: `absent` where the side does not hold it, else its JSON text,
+/// whole, a string quoted. So a member that is the string `absent` is not
+/// read as none. `compare-runs` spells it so, and `compare` does from
+/// 2026-12-24.
+pub fn member(value: Option<&serde_json::Value>) -> String {
+    value.map_or_else(|| "absent".to_string(), serde_json::Value::to_string)
+}
+
 /// What a record's `load` event says about who composed the run and
 /// whether the state member stood, per `weaver-trace-Spec` section 3 as of
 /// 2026-09-03: the two facts that decide whether two records are two
@@ -166,11 +248,11 @@ pub struct Provenance {
     /// The composer's `binary`, or the empty string where it names none:
     /// the member is absent, is no string, or is empty.
     pub binary: String,
-    /// What stands where the composer names no `binary`: `absent`, or the
-    /// member as JSON text, whole (`""`, `7`), as `compare-runs` spells a
-    /// member of a composer. None where a binary is named. Two composers
-    /// over one sum have to agree in this too, as they do in that verb.
-    pub not_a_binary: Option<String>,
+    /// The composer as the record holds it, every member: [`compare`] holds
+    /// each but the `file` to agree ([`parted`]). The members read apart
+    /// here are read from it by [`Provenance::of`], which is how a
+    /// provenance is made.
+    pub members: serde_json::Value,
     /// A composer that is no object, as a refusal spells it
     /// ([`Provenance::no_object`]), which [`compare`] refuses naming it.
     pub not_an_object: Option<String>,
@@ -199,9 +281,9 @@ impl Provenance {
     pub fn composer(&self) -> String {
         let quoted = |file: &String| serde_json::json!(file).to_string();
         let short = |digest: &String| digest[..digest.len().min(12)].to_string();
-        let binary = match self.not_a_binary.as_deref() {
-            None => self.binary.clone(),
-            Some("absent") => "a composer with no binary".to_string(),
+        let binary = match self.members.get("binary") {
+            _ if !self.binary.is_empty() => self.binary.clone(),
+            None => "a composer with no binary".to_string(),
             Some(other) => format!("a composer with the binary {other}"),
         };
         match (&self.file, &self.sha256) {
@@ -250,8 +332,8 @@ impl Provenance {
     /// all, and this returned before it read the other two. So [`compare`]
     /// called a composer whose `sha256` is no sum, or whose `file` is no
     /// string, a record older than the fact, where `compare-runs` named the
-    /// member. Such a composer is kept now with an empty `binary` and what
-    /// stands in its place, and [`compare`] says what is wrong in it first.
+    /// member. Such a composer is kept now with an empty `binary`, and
+    /// [`compare`] says what is wrong in it first.
     ///
     /// **A composer that is no object is kept as what it is**
     /// ([`Provenance::no_object`]), with no member read, and [`compare`]
@@ -267,11 +349,10 @@ impl Provenance {
         if composer.is_null() {
             return None;
         }
-        let (binary, not_a_binary) = match composer.get("binary") {
-            Some(serde_json::Value::String(binary)) if !binary.is_empty() => (binary.clone(), None),
-            Some(other) => (String::new(), Some(other.to_string())),
-            None => (String::new(), Some("absent".to_string())),
-        };
+        let binary = composer
+            .get("binary")
+            .and_then(|binary| binary.as_str())
+            .unwrap_or_default();
         let (file, not_a_path) = match File::of(composer.get("file")) {
             File::None => (None, None),
             File::Named(path) => (Some(path.to_string()), None),
@@ -283,8 +364,8 @@ impl Provenance {
             Sum::Other(spelled) => (None, Some(spelled)),
         };
         Some(Provenance {
-            binary,
-            not_a_binary,
+            binary: binary.to_string(),
+            members: composer.clone(),
             not_an_object: Provenance::no_object(composer),
             file,
             sha256,
@@ -292,23 +373,6 @@ impl Provenance {
             not_a_path,
             state_member,
         })
-    }
-
-    /// **The loop file is matched by its sha256 and never by its path**, per
-    /// `weaver-analysis-Spec` section 5 as of 2026-12-24: same bytes is the
-    /// stronger test, and two agents of one loop each keep it under their own
-    /// folder. The binary has to agree as before, and so has what stands
-    /// where none is named. A file is never without its sum here, since
-    /// [`compare`] refuses that shape before it asks.
-    fn same_composer(&self, other: &Provenance) -> bool {
-        self.same_binary(other) && self.sha256 == other.sha256
-    }
-
-    /// Whether two composers hold one `binary` member, as `compare-runs`
-    /// asks it: one name, or one spelling of what is no name, or none on
-    /// both sides.
-    fn same_binary(&self, other: &Provenance) -> bool {
-        self.binary == other.binary && self.not_a_binary == other.not_a_binary
     }
 }
 
@@ -510,57 +574,68 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
             };
         }
     }
-    // **Where the bytes differ, both sums are said in full**, as of
-    // 2026-12-24, and where they agree under two binaries the refusal does
-    // not call one file two loops. **A sum decides with no path beside it**,
-    // on either side: the rule the operator approved on that date matches a
-    // loop file by its sum alone, in this verb as in `compare-runs`. The
-    // path is spelled as JSON, quoted, as that verb spells it.
-    if let (Some(left_sum), Some(right_sum)) = (&a.sha256, &b.sha256) {
-        let at = |p: &Provenance| {
-            p.file.as_ref().map_or_else(
-                || "with no path named".to_string(),
-                |f| format!("at {}", serde_json::json!(f)),
-            )
-        };
-        if left_sum != right_sum {
-            return Comparison::Incomparable {
-                detail: format!(
-                    "the loops differ: sha256 {left_sum} names the left record's loop file {} and sha256 {right_sum} the right's {}, so the prompts are two loops' and no disagreement below is the engine's",
+    // **One rule decides whether one loop composed both, and it is
+    // `compare-runs`'s** ([`parted`]): the sums where both name one, then
+    // every member but the `file`, and the whole composer where a sum is not
+    // named on both sides. Until 2026-12-24 this verb read the `binary` and
+    // the `sha256` alone, and two composers that differed at another member
+    // compared.
+    if let (Some(l), Some(r)) = (a.members.as_object(), b.members.as_object()) {
+        let detail = match parted(l, r) {
+            None => None,
+            // **Where the bytes differ, both sums are said in full**, as of
+            // 2026-12-24. **A sum decides with no path beside it**, on
+            // either side. The path is spelled as JSON, quoted, as
+            // `compare-runs` spells it.
+            Some(Parted::Sums { left, right }) => {
+                let at = |p: &Provenance| {
+                    p.file.as_ref().map_or_else(
+                        || "with no path named".to_string(),
+                        |f| format!("at {}", serde_json::json!(f)),
+                    )
+                };
+                Some(format!(
+                    "the loops differ: sha256 {left} names the left record's loop file {} and sha256 {right} the right's {}, so the prompts are two loops'",
                     at(a),
                     at(b)
-                ),
-            };
-        }
-        // **A binary on one side alone parts the two, as two binaries
-        // do**, as `compare-runs` has it. Two names are spelled bare, as
-        // before. Where a side names none, both are spelled as that verb
-        // spells them, a name as JSON, quoted, so what is no name (`absent`,
-        // `""`, `7`) is not read as one.
-        if !a.same_binary(b) {
-            let named = a.not_a_binary.is_none() && b.not_a_binary.is_none();
-            let said = |p: &Provenance| match &p.not_a_binary {
-                Some(other) => other.clone(),
-                None if named => p.binary.clone(),
-                None => serde_json::json!(p.binary).to_string(),
-            };
-            return Comparison::Incomparable {
-                detail: format!(
-                    "the composers differ at binary: {} on the left record and {} on the right, over one loop file by its sha256, so the prompts are two composers' and no disagreement below is the engine's",
-                    said(a),
-                    said(b)
-                ),
-            };
-        }
-    }
-    if !a.same_composer(b) {
-        return Comparison::Incomparable {
-            detail: format!(
-                "the loops differ: {} composed the left record and {} the right, so the prompts are two loops' and no disagreement below is the engine's",
-                a.composer(),
-                b.composer()
-            ),
+                ))
+            }
+            // **One sum under composers that differ is two composers', and
+            // never two loops'**, with the member and both spellings, as
+            // `compare-runs` says it ([`member`]). **A `binary` is spelled
+            // as any member is**, as JSON, quoted, from 2026-12-24: it was
+            // spelled bare, and a binary named `absent` read as none.
+            Some(Parted::Member { key, left, right }) => Some(format!(
+                "the composers differ at {key}: {} on the left record and {} on the right, over one loop file by its sha256, so the prompts are two composers'",
+                member(left),
+                member(right)
+            )),
+            // **Where no sum stands on both sides, the sentence of
+            // 2026-09-07 is kept wherever it tells the two apart**, by the
+            // binary and the loop file. Where it would say one thing of
+            // both, two compiled loops of one binary that differ at another
+            // member, the two composers are spelled whole, as
+            // `compare-runs` says it, each as JSON with its members in the
+            // order of their names.
+            Some(Parted::Whole) => {
+                let (left, right) = (a.composer(), b.composer());
+                Some(if left == right {
+                    format!(
+                        "the composers differ: {} composed the left record and {} the right, so the prompts are two loops'",
+                        a.members, b.members
+                    )
+                } else {
+                    format!(
+                        "the loops differ: {left} composed the left record and {right} the right, so the prompts are two loops'"
+                    )
+                })
+            }
         };
+        if let Some(detail) = detail {
+            return Comparison::Incomparable {
+                detail: format!("{detail} and no disagreement below is the engine's"),
+            };
+        }
     }
     if a.state_member != b.state_member {
         return Comparison::Incomparable {
@@ -912,11 +987,13 @@ mod tests {
     /// composer that is `null`. **A composer that is no object is kept as a
     /// refusal spells it**, with no member read, as of 2026-12-24, since
     /// `compare` refuses naming it. **A composer with no binary, an empty
-    /// one, or one that is no string is kept with an empty `binary` and
-    /// with what stands in its place, as spelled, and its `file` and
-    /// `sha256` are read all the same**, as of 2026-12-24, since `compare`
-    /// says what is wrong in them, and compares such a composer by its sum. **A `file` with no sum and a sum with no `file` are each
-    /// kept**, since `compare` says which it met.
+    /// one, or one that is no string is kept with an empty `binary`, and
+    /// its `file` and `sha256` are read all the same**, as of 2026-12-24,
+    /// since `compare` says what is wrong in them, and compares such a
+    /// composer by its sum. **The composer is kept whole beside them, every
+    /// member as the record holds it**, since `compare` holds each but the
+    /// `file` to agree. **A `file` with no sum and a sum with no `file` are
+    /// each kept**, since `compare` says which it met.
     ///
     /// **A sum is 64 lower-case hexadecimal characters.** An empty `sha256`
     /// and a `null` are no sum, and any other spelling is kept as what it
@@ -936,8 +1013,9 @@ mod tests {
     /// 2026-12-24, and the composers with none carry no provenance; read a
     /// composer that is no object as an object that holds nothing and none
     /// of the five is kept as what it is; keep a `null` as a composer and it
-    /// carries a provenance; keep every composer with no binary as `absent`
-    /// and the empty one and the number are not told from it. Each watched.
+    /// carries a provenance; keep of a composer the three members read
+    /// apart and no other and the member this crate does not know is lost.
+    /// Each watched.
     #[test]
     fn the_provenance_holds_what_the_composer_says() {
         const SUM: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
@@ -955,7 +1033,7 @@ mod tests {
             compiled.provenance,
             Some(Provenance {
                 binary: "worker".into(),
-                not_a_binary: None,
+                members: serde_json::json!({"binary": "worker"}),
                 not_an_object: None,
                 file: None,
                 sha256: None,
@@ -1034,7 +1112,7 @@ mod tests {
             let held = Capture::of(&parse_record(&load(composer, "false"))).provenance;
             let held = held.unwrap_or_else(|| panic!("{composer} is read"));
             assert_eq!(held.binary, "", "{composer} names no binary");
-            assert_eq!(held.not_a_binary, text(binary), "{composer}");
+            assert_eq!(member(held.members.get("binary")), binary, "{composer}");
             assert_eq!(held.not_an_object, None, "{composer} is an object");
             assert_eq!(
                 (held.file, held.sha256, held.not_a_sum),
@@ -1052,9 +1130,19 @@ mod tests {
             "false",
         )));
         assert_eq!(
-            named.provenance.map(|p| (p.binary, p.not_a_binary)),
-            Some(("absent".to_string(), None)),
+            named.provenance.map(|p| (p.binary.clone(), p.composer())),
+            Some((
+                "absent".to_string(),
+                "absent reading a loop file with no path named (e5e5e5e5e5e5)".to_string()
+            )),
             "a binary of that name is a name"
+        );
+        let whole = r#"{"binary":"worker","runtime":"3.12","threads":[2,4]}"#;
+        let held = Capture::of(&parse_record(&load(whole, "false"))).provenance;
+        assert_eq!(
+            held.map(|p| p.members),
+            serde_json::from_str(whole).ok(),
+            "every member is kept"
         );
         for (composer, file, sum) in [
             (r#"{"binary":"w","file":"/l/a.py"}"#, text("/l/a.py"), None),
