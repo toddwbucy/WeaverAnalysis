@@ -68,9 +68,10 @@ diagnostic load, below.
     src/acts.rs       the admin acts a record carries, with their times, section 5
     src/clear.rs      where a `state.clear` stands, section 8.3
     src/bar.rs        the bar judge, a harness run's replies against its bar, section 9
+    src/failures.rs   the failure sort, a scored run's failed tasks by class, section 10
 
-Twenty-six rows for the twenty-six files the tree holds: `src/lib.rs` and the
-twenty-four modules it declares beside itself, twenty-five library files in all, and
+Twenty-seven rows for the twenty-seven files the tree holds: `src/lib.rs` and the
+twenty-five modules it declares beside itself, twenty-six library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -151,7 +152,8 @@ opens no database.
   holding both runs, as `two-loads.ndjson` does.
 - **Two:** `compare`, a capture for each side.
 - **None:** `bar` reads no record. It takes a manifest naming a harness run's replies
-  and their scores (section 9).
+  and their scores (section 9). `failures` reads none either. It takes the path of one
+  failure text (section 10).
 
 The usage line names these counts, as of 2026-12-21.
 
@@ -522,7 +524,7 @@ input it stands in.
 **A refusal names none**, its typed line standing alone, and a divergence, which is a
 reading, names them. The line comes after any other a verb writes on standard error, by
 section 1's rule for every verb, so `preload`'s report and `signals`' spikes stay the
-first line there. `bar` reads no record and says none.
+first line there. `bar` and `failures` read no record and say none.
 
 ```graph
 node: analysis-dropped-members-are-named
@@ -2450,10 +2452,10 @@ crate depending on this one, read from cargo's declared dependencies of every me
 - The existing semantic-skip test keeps diagnostic grouping unchanged when
   invented kinds and members appear. It does not watch raw reconstruction.
 - What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
-  - every verb but `lens` and `bar` names it once and last with a count, watched to fail
-    when either road leaves a line uncounted, when a verb says nothing, and when a member
-    not known is taken as known. `lens` says it by the same call, and no test watches
-    that one, since its reading needs a lens and weights;
+  - every verb but `lens`, `bar` and `failures` names it once and last with a count,
+    watched to fail when either road leaves a line uncounted, when a verb says nothing,
+    and when a member not known is taken as known. `lens` says it by the same call, and
+    no test watches that one, since its reading needs a lens and weights;
   - a line with no `session` is counted and a line that is no event is not, watched to
     fail when a `session` is asked of it, when no `sequence` is, and when a member given
     twice is taken;
@@ -2984,6 +2986,65 @@ trace dependency, rather than through a new link from this crate.
     computed exactly in integers to n = 120 within 1e-12, and stays finite at 1,116
     pairs, watched to fail when the tail is taken at the larger count and when the
     factor of two is left out.
+- The failure sort sorts by its table (`tests/failures.rs`, section 10), as of
+  2026-12-24, over records written for the tests in Python's grammar and its own
+  message forms, with no line of a real failure text among them:
+  - the answer is each task, each class, each row and a total, with every row of the
+    three tables under the class section 10 gives it, held as one list, watched to fail
+    when a row takes another class, when a row that sorted nothing is left out, when a
+    row's tracebacks are counted as its tasks, when another digest or another date is
+    named, when the tasks are written in another order than the file's, and when a file
+    holding no task or an empty line refuses;
+  - a status row sorts by the status alone, watched to fail when the tracebacks are
+    read under one, when any of the three syntax statuses is sorted by its traceback,
+    when `killed:` is a limit, and when `exit:` is read only where it stands alone; and
+    an `error:NAME` that is no syntax error is sorted by its traceback, watched to fail
+    when the file's module level is read as the test's and when every `ImportError`
+    is an `import-name`;
+  - it refuses what it cannot read and answers nothing, each ground by its own words
+    and its line, watched to fail when a task is written as it is sorted, when an
+    absent `status` is a `fail`, when `tracebacks` absent is none, when `cut_bytes`
+    absent is 0, when a task stands twice, when a `pass` is sorted, when the lines are
+    counted from 0, when bytes that are not UTF-8 are replaced, when a refusal exits
+    0, and when the first of two paths is taken;
+  - each traceback row fits where the table says and nowhere before it, watched to
+    fail under twelve changes of order or reach (`answer-raised` before `os-error`,
+    `signature` before `outside-answer` and before `none-value`, `value-type` before
+    `test-double`, an operator form raised in a library read as `value-type`, a type
+    matched by its last part, a `raise` in a library's frame read as the answer's,
+    and five more), under each of eleven rows dropped in turn, and under each of the
+    seventy-eight members of the five closed lists dropped in turn;
+  - the block read is the first failure the answer met, watched to fail when the last
+    block is read always, when the first is, when the walk goes back over a block
+    that opens in a library's frame, and when the answer is read as on the stack from
+    the last block alone;
+  - a frame of the one file is the test's by its name or by standing below a test,
+    watched to fail when every function that is no test by name is the answer's, when
+    the least test line is taken from the one traceback, when a comprehension is the
+    answer's always, when the test package is a library, when any of the five
+    functions named is the answer's, and when a frame of the runner's is a library's;
+  - the runner's own word sorts nothing, watched to fail when every traceback is
+    read and when a task with none read refuses;
+  - the grammar is Python's and a text outside it is not guessed at, watched to fail
+    when the text's last line is the exception line, when a mark line is the source
+    line, when the repeated-line note or a frame with no function refuses, when a
+    text with no header is read, when a cut text is parsed, when a block ends at any
+    chain line, and when any line is an exception line;
+  - several tracebacks take one class by the combining rows, watched to fail when a
+    wrong library call is first in the order, when environment comes before wrong
+    logic, unsorted before environment or wrong logic before a limit, when the row is
+    that of the last traceback of the class, when every task with several is
+    `agreed`, and when a class is counted once;
+  - no line carries text of the run, `base` is not sorted and `reply_reason` is
+    carried, watched to fail when the message or the raising frame's path is carried,
+    when `base` is sorted where it stands, and when a `null` `reply_reason` is
+    carried.
+
+  Six rows sorted no task of the files section 10 was written against: `no-reply`,
+  `killed`, `exit`, `memory`, `traceback-cut` and `traceback-unread`. Built records
+  alone hold them, and how a cut text looks is not known from those files. The table's
+  fit to real failures is no test's: it was read by eye over samples of nine files,
+  which are not in the tree.
 
   `s121`'s replies and the rate's token count are read by provisional readings, so the
   watches over them hold the judge's logic and not a real file's spelling.
@@ -3065,13 +3126,16 @@ section 4.
 - **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
   `s121`'s reply, read in the shape of ours, and the rate's token count, read at
   `gate.output_tokens`.
-- **The failure sort's three readings to rule on, opened 2026-12-24** (section 10):
+- **The failure sort's four readings to rule on, opened 2026-12-24** (section 10):
   - the combining order, under which a task is a wrong library call only where every
     traceback read is one, against the order that takes any wrong library call first;
   - what `environment` holds: every operating system's type, the answer's own `raise`
     of one included, and a test's double met where the real thing was wanted;
   - whose a frame of `solution.py` is, read from its function's name and its line,
-    since the record does not say where the tests begin.
+    since the record does not say where the tests begin;
+  - the two rows left `unsorted` because the text does not part a wrong call from
+    wrong logic, `argument-type` and `attribute-of-value`, and the two sorted
+    `wrong-logic` that hold some wrong calls, `value-in-library` and `name-undefined`.
 - **A turn that says it is the unload's, opened 2026-12-24.** Section 5 tells the
   wind-down by what its turn does not hold, so a last turn that never closed, or one with
   a line missing, is `unsettled`. `weaver-trace-Spec` section 3 already says
@@ -3883,8 +3947,8 @@ class is `unsorted` and the row says why: an unsorted share that is honest is wo
 more than a class that is guessed.
 
 **The six classes:**
-- `wrong-library-call`: the answer called a library by a name, a signature or an
-  argument's type the library does not take. The standard library is a library.
+- `wrong-library-call`: the answer called a library by a name the library does not
+  hold or a signature it does not take. The standard library is a library.
 - `wrong-logic`: the answer ran and gave or did the wrong thing: a check failed, a
   value was wrong, or its own code refused.
 - `malformed`: there was nothing to run.
@@ -3980,7 +4044,9 @@ opens in the answer's frame was caught by the answer, which raised the next whil
 handled the first: the first is the failure and the next is the answer's word about
 it. A block that opens in a library's frame was caught and said again by the library,
 and a test's by the test, and there the later block is the one read. **The raising
-frame** is the last frame of the block read, and `none` where it has no frame.
+frame** is the last frame of the block read. That block holds a frame: the last block
+is read only where one of its frames stands in `solution.py`, and an earlier block
+only where it opens in the answer's frame.
 
 **The status rows**, read first:
 
@@ -3996,8 +4062,8 @@ frame** is the last frame of the block read, and `none` where it has no frame.
 row's reason, in a sentence:
 - `timeout`: the run's clock ended it, whatever its tests had said by then.
 - `no-reply`: there was no reply to run.
-- `syntax`: the file did not compile, so no test ran. The status says it, and no
-  traceback is asked for.
+- `syntax`: the file did not compile, so no test ran. The status says it, and the
+  record's tracebacks are not read.
 - `killed` and `exit`: no file this section was written against holds one, and what
   each means of the answer is the scorer's to state before a row sorts it.
 
@@ -4018,11 +4084,11 @@ giving the class:
 | `signature` | the type is `TypeError` or `AttributeError` and the message holds a signature form (below) | `wrong-library-call` |
 | `attribute-of-module` | the type is `AttributeError` and the message begins `module '` and holds `' has no attribute ` | `wrong-library-call` |
 | `attribute-of-type` | the type is `AttributeError` and the message begins `type object '` and holds `' has no attribute ` | `wrong-library-call` |
-| `attribute-of-value` | the type is `AttributeError`, the message begins `'` and holds `' object has no attribute `, and the name between is one of the language's value types (below) | `wrong-logic` |
+| `attribute-of-value` | the type is `AttributeError`, the message begins `'` and holds `' object has no attribute `, and the name between is one of the language's value types (below) | `unsorted` |
 | `attribute-of-object` | the same form with any other name between | `wrong-library-call` |
 | `attribute-unread` | the type is `AttributeError`, in none of these forms | `unsorted` |
 | `value-type` | the type is `TypeError`, the raising frame is not a library's, and the message holds an operator form (below) | `wrong-logic` |
-| `argument-type` | the type is `TypeError` | `wrong-library-call` |
+| `argument-type` | the type is `TypeError` | `unsorted` |
 | `name-undefined` | the type is `NameError` or `UnboundLocalError` | `wrong-logic` |
 | `value-in-library` | the type is one of the value types (below) and the raising frame is a library's | `wrong-logic` |
 | `value-in-answer` | the type is one of the value types, raised elsewhere | `wrong-logic` |
@@ -4055,16 +4121,20 @@ row's reason, in a sentence:
 - `attribute-of-module` and `attribute-of-type`: the answer asked a module or a class
   for a name it does not hold.
 - `attribute-of-value`: the value in hand was a plain value of another type than the
-  answer took it for, which is the answer's flow.
+  answer took it for, and no text says whether a library returned it, which is a wrong
+  call, or the answer computed it, which is wrong logic.
 - `attribute-of-object`: the answer asked an object for a name its type does not
   hold, or handed a library an object of the wrong type, and the type's documents say
   what it holds.
 - `attribute-unread`: an `AttributeError` in a library's own words is not read.
 - `value-type`: an operator or protocol of the language met a value of the wrong
   type in the answer's own frame, which is the answer's flow.
-- `argument-type`: a callee refused the type of an argument: a library's frame
-  raised it, or a callee with no frame of its own did, a built-in or a compiled
-  function.
+- `argument-type`: a callee refused the type of an argument, a library's frame or a
+  callee with no frame of its own, a built-in or a compiled function. No text says
+  whether the answer misread what the callee takes, which is a wrong call, or carried
+  it a value of the wrong type, which is wrong logic, or handed it a test's double
+  whose message does not say `Mock`. Read by eye over the files this section was
+  written against, the row held more of the second and third than of the first.
 - `name-undefined`: the answer used a name it never bound or imported, which is its
   own text and no library's.
 - `value-in-library` and `value-in-answer`: an operation refused a value, a key or
@@ -4129,7 +4199,7 @@ be counted from the answer without a second sort.
 (section 5), each told by its `line`:
 - one `task` line per task, in the file's order: `task_id`, `status`, `class`, `rule`
   and `combined`. Where a traceback gave the row and was parsed, it carries the
-  exception's `type`, `raised_in` (`answer`, `test`, `library`, `runner` or `none`)
+  exception's `type`, `raised_in` (`answer`, `test`, `library` or `runner`)
   and `in_answer`. Where tracebacks were read, it carries `tracebacks`, their count,
   and `classes`. It carries `reply_reason` where the record's is a string;
 - one `class` line per class, all six, in the order above: its count of `tasks`;

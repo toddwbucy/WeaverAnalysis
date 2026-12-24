@@ -56,7 +56,7 @@ that resolves; `fmt` takes no flag.
 
 ```sh
 cargo build --locked
-cargo test --locked                       # 276 tests across 23 binaries
+cargo test --locked                       # 291 tests across 24 binaries
 cargo test --locked --test manifest       # the three leaf pins
 cargo test --locked <name_fragment>       # one test by substring
 cargo clippy --all-targets --locked -- -D warnings
@@ -86,6 +86,9 @@ verb refuses it as neither form.
 `s121-config1-scores.jsonl` is WeaverTrain's scorer's real output for one configuration of
 the baseline `bar` judges against, copied byte for byte and held by its sha256 in
 `tests/bar.rs`.
+`failures <failure-text>` sorts a scored run's failed tasks by class from a closed table
+(Spec section 10). It has no fixture: every record in `tests/failures.rs` is written
+for the tests, and no line of a real failure text enters the tree.
 
 Cargo writes diagnostics to stderr, so pipe with `2>&1`; a crate that fails to compile
 emits no `test result` line at all. Check the exit status where the answer matters.

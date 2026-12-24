@@ -93,6 +93,7 @@ fn main() -> std::process::ExitCode {
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("bar", rest)) => run_bar(rest),
+        Some(("failures", [text])) => run_failures(text),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
              [--readout] [--field-depth <n>] [--surprisal] \
@@ -105,7 +106,7 @@ fn main() -> std::process::ExitCode {
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] | acts <record>... \
-             | bar <manifest> [--json <path>] \
+             | bar <manifest> [--json <path>] | failures <failure-text> \
              (each <record> or <trace> a run's file from Weaver Web's store or a bare record)",
         ),
     }
@@ -175,6 +176,28 @@ fn run_bar(rest: &[String]) -> std::process::ExitCode {
         std::process::ExitCode::SUCCESS
     } else {
         std::process::ExitCode::FAILURE
+    }
+}
+
+/// **The failure sort**, per `weaver-analysis-Spec` section 10 as of
+/// 2026-12-24: one `task` line per failed task with its class and the row
+/// that gave it, then one line per class, one per row and a total, on the
+/// standard output, as `acts` writes its own counts after its lines. The
+/// whole file is sorted before a line is written, so a refusal writes none
+/// of the answer. The status is 0 where it answers and 1 where it refuses:
+/// there is no verdict here for a status of its own, as `bar` has.
+fn run_failures(text: &str) -> std::process::ExitCode {
+    match weaver_analysis::failures::sort(std::path::Path::new(text)) {
+        Ok(sorting) => {
+            for line in sorting.lines() {
+                outln!("{line}");
+            }
+            std::process::ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+            std::process::ExitCode::FAILURE
+        }
     }
 }
 
