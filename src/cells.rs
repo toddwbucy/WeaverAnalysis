@@ -231,8 +231,10 @@ pub struct Pair {
     pub gained: usize,
     /// Tasks that pass in the first cell and fail in the second.
     pub lost: usize,
-    /// The exact two-sided sign test on `gained` against `lost`.
-    pub p: f64,
+    /// The exact two-sided sign test on `gained` against `lost`, and `null`
+    /// where the cells hold no task in common: no test was made, and a 1
+    /// there would read as no difference found.
+    pub p: Option<f64>,
     pub gains: Vec<String>,
     pub losses: Vec<String>,
     /// Tasks the first cell holds and the second lacks, which are in no
@@ -319,8 +321,21 @@ pub fn pairs_of(
 }
 
 /// Compare the cells: the table, each pair by its places in `cells`, and
-/// each cell's own counts.
-pub fn compare(cells: &[Cell], pairs: &[(usize, usize)]) -> Compared {
+/// each cell's own counts. `named` says the caller named the pairs.
+///
+/// **Two cells that hold no task in common are not compared, and no reading
+/// says they were.** The likely causes are a file of another benchmark and
+/// task names spelled another way, and a p of 1 over no task would read as
+/// no difference found, the reading an empty file's refusal stops:
+///
+/// - a pair the caller named refuses, since the caller asked that test and
+///   it cannot be made;
+/// - a pair taken because no pair was named carries a `null` p beside its
+///   counts, since the caller did not ask it: cells of two benchmarks may
+///   stand in one call, and the pairs within each are still tested;
+/// - a reading in which no pair holds a task in common refuses, since it
+///   would compare nothing.
+pub fn compare(cells: &[Cell], pairs: &[(usize, usize)], named: bool) -> Result<Compared, String> {
     // **The table's order is the order each task first stands**, the cells
     // read as given: the first cell's file order, then the tasks only a later
     // cell holds, in its order. A sort by the task's name would put task 10
@@ -349,10 +364,25 @@ pub fn compare(cells: &[Cell], pairs: &[(usize, usize)]) -> Compared {
                 .collect(),
         })
         .collect();
-    let paired = pairs
+    let paired: Vec<Pair> = pairs
         .iter()
         .map(|&(first, second)| pair(&order, &cells[first], &cells[second]))
         .collect();
+    if named && let Some(apart) = paired.iter().find(|pair| pair.tasks == 0) {
+        return Err(format!(
+            "--pair {},{}: the two cells hold no task in common ({} tasks stand in the first \
+             alone and {} in the second alone)",
+            apart.first,
+            apart.second,
+            apart.only_first.len(),
+            apart.only_second.len()
+        ));
+    }
+    if paired.iter().all(|pair| pair.tasks == 0) {
+        return Err(
+            "no two of the cells hold a task in common, so no pair is compared".to_string(),
+        );
+    }
     let summaries = cells
         .iter()
         .map(|cell| {
@@ -378,7 +408,7 @@ pub fn compare(cells: &[Cell], pairs: &[(usize, usize)]) -> Compared {
             }
         })
         .collect();
-    Compared {
+    Ok(Compared {
         named: Named {
             line: "cells",
             cells: cells.iter().map(|cell| cell.name.clone()).collect(),
@@ -390,7 +420,7 @@ pub fn compare(cells: &[Cell], pairs: &[(usize, usize)]) -> Compared {
         rows,
         pairs: paired,
         cells: summaries,
-    }
+    })
 }
 
 /// **A pair is over the tasks both cells hold.** A task one of them lacks
@@ -407,7 +437,7 @@ fn pair(order: &[&str], first: &Cell, second: &Cell) -> Pair {
         both_fail: 0,
         gained: 0,
         lost: 0,
-        p: 1.0,
+        p: None,
         gains: Vec::new(),
         losses: Vec::new(),
         only_first: Vec::new(),
@@ -435,6 +465,11 @@ fn pair(order: &[&str], first: &Cell, second: &Cell) -> Pair {
             (None, None) => {}
         }
     }
-    pair.p = mcnemar(pair.lost as u64, pair.gained as u64);
+    // **No p stands over no task.** Where the pair holds tasks and none is
+    // discordant the exact test answers 1, which says the test found nothing
+    // against the cells being alike and not that they are alike.
+    if pair.tasks > 0 {
+        pair.p = Some(mcnemar(pair.lost as u64, pair.gained as u64));
+    }
     pair
 }

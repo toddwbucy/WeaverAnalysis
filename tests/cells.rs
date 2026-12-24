@@ -767,3 +767,90 @@ fn a_real_scored_file_reads_as_a_cell() {
         assert!((high - 0.919_149_875_336_975_8).abs() <= 1e-12, "{high}");
     }
 }
+
+/// **Two cells that hold no task in common are not compared, and no reading
+/// says they were.** A pair the caller named refuses, naming the pair and
+/// how many tasks stand in each cell alone. A pair taken because none was
+/// named carries a `null` p beside its counts, where another pair of the
+/// reading holds a task in common. A reading in which no pair does refuses.
+/// A p of 1 stands only where the pair holds a task and none is discordant,
+/// one task being enough.
+///
+/// Perturbation: test a pair over no task; let a named pair over no task
+/// through; refuse a pair that was not named as a named one is; write a
+/// reading in which no pair holds a task; refuse where any pair holds none.
+/// Each fails this. Watched under each.
+#[test]
+fn two_cells_with_no_task_in_common_are_not_compared() {
+    let scratch = Scratch::new("apart");
+    let a = scratch.cell("a", &scored(&[("inv/1", "pass"), ("inv/2", "fail")]));
+    let b = scratch.cell("b", &scored(&[("inv/1", "fail"), ("inv/2", "fail")]));
+    // Another benchmark's file, or the same tasks under other names.
+    let c = scratch.cell(
+        "c",
+        &scored(&[
+            ("other-1", "pass"),
+            ("other-2", "fail"),
+            ("other-3", "pass"),
+        ]),
+    );
+
+    // Two cells, no pair named: the one pair holds no task.
+    assert_eq!(
+        refusal(&[&a, &c]),
+        "no two of the cells hold a task in common, so no pair is compared"
+    );
+    // The pair named.
+    assert_eq!(
+        refusal(&[&a, &c, "--pair", "a,c"]),
+        "--pair a,c: the two cells hold no task in common (2 tasks stand in the first alone \
+         and 3 in the second alone)"
+    );
+    assert_eq!(
+        refusal(&[&a, &b, &c, "--pair", "a,b", "--pair", "c,b"]),
+        "--pair c,b: the two cells hold no task in common (3 tasks stand in the first alone \
+         and 2 in the second alone)"
+    );
+
+    // Three cells, no pair named: one pair holds tasks and is tested, and
+    // each of the two that hold none says `null`, with its counts.
+    let lines = read(&[&a, &b, &c]);
+    let pairs = of_line(&lines, "pair");
+    assert_eq!(pairs.len(), 3);
+    assert_eq!(
+        (&pairs[0]["first"], &pairs[0]["second"]),
+        (&json!("a"), &json!("b"))
+    );
+    assert_eq!(pairs[0]["tasks"], 2);
+    assert_eq!(pairs[0]["p"], 1.0, "one loss of two tasks");
+    for (pair, first) in [(pairs[1], "a"), (pairs[2], "b")] {
+        assert_eq!(
+            (&pair["first"], &pair["second"]),
+            (&json!(first), &json!("c"))
+        );
+        assert!(
+            pair.as_object().unwrap().contains_key("p") && pair["p"].is_null(),
+            "{pair}"
+        );
+        for count in ["tasks", "both_pass", "both_fail", "gained", "lost"] {
+            assert_eq!(pair[count], 0, "{count}");
+        }
+        assert_eq!(pair["only_first"], json!(["inv/1", "inv/2"]));
+        assert_eq!(
+            pair["only_second"],
+            json!(["other-1", "other-2", "other-3"])
+        );
+    }
+    // The pair that holds tasks, named alone, is tested as before.
+    let lines = read(&[&a, &b, &c, "--pair", "a,b"]);
+    assert_eq!(of_line(&lines, "pair").len(), 1);
+    assert_eq!(of_line(&lines, "pair")[0]["lost"], 1);
+
+    // One task in common is a pair: no discordant task there, and p is 1.
+    let d = scratch.cell("d", &scored(&[("inv/2", "fail"), ("other-9", "pass")]));
+    let lines = read(&[&a, &d, "--pair", "a,d"]);
+    let pair = of_line(&lines, "pair")[0];
+    assert_eq!(pair["tasks"], 1);
+    assert_eq!((&pair["gained"], &pair["lost"]), (&json!(0), &json!(0)));
+    assert_eq!(pair["p"], 1.0);
+}

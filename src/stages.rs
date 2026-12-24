@@ -18,6 +18,14 @@
 //! are the agent's laid schema's. So the caller names both, [`Asked`], and a
 //! stage whose names are not given is not read and has no member.
 //!
+//! **A `false` is written only where the record can say no.** A stage a
+//! turn does not show is `false` where the copy holds the turn whole and the
+//! run holds a `loop.ask`, and has no member otherwise: a turn cut off may
+//! have lost the ask, and a run that holds no `loop.ask` may be older than
+//! the kind, as `turns.rs` reads it. A diagnostic record refuses, since its
+//! vocabulary does not name the kind. Each run's total carries what `runs`
+//! says of the run, in its words, read by its own reader.
+//!
 //! **Used and Flipped are not read.** Each needs the grader's verdict on the
 //! turn's task, and the trace names no task on a turn. [`Stages::finish`]
 //! takes the one join there will be, a verdict by run and turn, and today's
@@ -29,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
+use crate::inventory::Inventory;
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 use crate::turns::{TurnKind, Turns};
@@ -58,7 +67,10 @@ pub struct Results {
     pub query: String,
     /// The result column that says how a tool result ended.
     pub column: String,
-    /// The value in that column that says it failed.
+    /// The value in that column that says it failed. **A `boolean` column's
+    /// value is the integer 0 or 1** (the loop contract's section 2.2), so
+    /// such a column is named by `0` or `1`: `true` and `false` are JSON's
+    /// own and equal no integer.
     pub value: Value,
 }
 
@@ -115,6 +127,13 @@ pub struct ResultsTally {
     pub without_column: usize,
     /// Answers that hold a failed result.
     pub failed: usize,
+    /// Rows whose column of the name holds a value, not `null`, of another
+    /// JSON type than the value given: no such row can match, so a count
+    /// here beside no `failed` says the value was given in the wrong type.
+    pub other_type: usize,
+    /// Answers whose `more` is `true`: the member stopped before a row, so
+    /// a failed result may stand in a row the answer does not hold.
+    pub more: usize,
 }
 
 /// The asks of the docs search.
@@ -124,6 +143,12 @@ pub struct DocsTally {
     pub forms: Forms,
     /// Answers whose `rows` hold at least one row.
     pub with_rows: usize,
+    /// Answers whose `more` is `true`.
+    pub more: usize,
+    /// Those of `more` whose `rows` hold no row: the search matched a row
+    /// too large for the answer, and the loop was given none. It is not
+    /// Found, since Found is what the loop was shown.
+    pub more_and_no_row: usize,
 }
 
 impl Forms {
@@ -158,10 +183,17 @@ pub struct TurnLine {
     /// known to be, per `turns.rs`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_kind: Option<TurnKind>,
-    /// Present where the caller named how a failed result shows.
+    /// Whether the copy holds the turn whole, per `turns.rs`: its
+    /// `turn.started` stands, its `turn.closed` landed, and no sequence
+    /// between them is missing.
+    pub whole: bool,
+    /// Present where the caller named how a failed result shows and the
+    /// record can say: `true` where a line held shows it, and `false` only
+    /// where the turn is whole and the run holds a `loop.ask`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<bool>,
-    /// Present, as `found` is, where the caller named the docs search.
+    /// Present, as `found` is, where the caller named the docs search and
+    /// the record can say, by the same rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asked: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -193,9 +225,25 @@ pub struct Total {
     /// Always `total`.
     pub line: &'static str,
     pub run: String,
+    /// What `runs` says of the run, in its words and by its reader: its
+    /// `load` landed, its `unload` landed, and the drain holds it from the
+    /// one to the other with nothing after.
+    pub loaded: bool,
+    pub unloaded: bool,
+    pub whole: bool,
     /// The distinct turns the run's lines name, each of which has a line.
     pub turns: usize,
-    /// The turns each stage is true of, each stage counted by itself.
+    /// Those the copy holds whole: a stage is `false` only of one of these.
+    pub whole_turns: usize,
+    /// Every `loop.ask` line of the run, whatever it asks. Where it is 0
+    /// the record may be older than the kind, and no stage has a member.
+    pub loop_asks: usize,
+    /// Those whose payload is absent or no object, or whose `ask` is absent
+    /// or no string: which ask each is cannot be read, so it stands in no
+    /// other count.
+    pub loop_asks_unread: usize,
+    /// The turns each stage is true of, each stage counted by itself, and
+    /// absent where the run holds no `loop.ask`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -245,12 +293,20 @@ struct Run {
     named: HashMap<String, usize>,
     unnamed: usize,
     without_turn: usize,
+    loop_asks: usize,
+    loop_asks_unread: usize,
+    /// The run holds a `replay.opened`.
+    replay: bool,
 }
 
 // The reader admits a line with no session, as the other serving readers do.
+// **It takes the lines `runs` takes and no other**, so each run's total can
+// carry what `runs` says of it: `session` is held to that end alone.
 #[derive(Deserialize)]
 struct Line {
     sequence: String,
+    #[allow(dead_code)]
+    session: Option<String>,
     run: String,
     turn: Option<String>,
     kind: String,
@@ -264,6 +320,20 @@ pub struct Stages {
     asked: Asked,
     runs: Vec<Run>,
     at: HashMap<String, usize>,
+    /// The reader of `runs`, given every line this reader takes.
+    inventory: Inventory,
+}
+
+/// The name of a value's JSON type.
+fn type_of(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
 }
 
 /// A member read as the string it holds, and not as its spelling, as
@@ -293,6 +363,17 @@ impl Stages {
         self.runs.iter().map(|run| run.run.clone()).collect()
     }
 
+    /// The first run drained that is a replay, where one is. **A diagnostic
+    /// record holds no stage**: its vocabulary does not name `loop.ask`
+    /// (`weaver-diagnostic-Spec` section 3.2), so every stage would read
+    /// `false` of a record that cannot hold the kind. The caller refuses.
+    pub fn replay(&self) -> Option<&str> {
+        self.runs
+            .iter()
+            .find(|run| run.replay)
+            .map(|run| run.run.as_str())
+    }
+
     fn observe(&mut self, line: Line) {
         let at = *self.at.entry(line.run.clone()).or_insert_with(|| {
             self.runs.push(Run {
@@ -302,6 +383,7 @@ impl Stages {
             self.runs.len() - 1
         });
         let run = &mut self.runs[at];
+        run.replay |= line.kind == "replay.opened";
         let payload = line.payload.as_deref();
         run.judge
             .observe(&line.kind, line.turn.as_deref(), &line.sequence, payload);
@@ -319,11 +401,17 @@ impl Stages {
         if line.kind != KIND {
             return;
         }
+        run.loop_asks += 1;
         // **A query ask is a `loop.ask` whose `ask` is the string `query`.**
-        // A payload that is no object holds no `ask`, and is said by the line
-        // of what the crate does not know (section 2).
-        let Some(payload) = payload else { return };
-        if string_at(payload, "ask").as_deref() != Some(QUERY) {
+        // **A `loop.ask` whose ask cannot be read is counted**: its payload
+        // is absent or no object, or its `ask` is absent or no string. It
+        // may have been a query, so it is not passed over in silence.
+        let ask = payload.and_then(|payload| string_at(payload, "ask"));
+        let (Some(payload), Some(ask)) = (payload, ask) else {
+            run.loop_asks_unread += 1;
+            return;
+        };
+        if ask != QUERY {
             return;
         }
         // **A query ask that names no turn is given to none.** The recorder
@@ -353,10 +441,15 @@ impl Stages {
             value_at(payload, "value").and_then(|value| serde_json::from_str(value.get()).ok());
         let held = &mut run.turns[turn];
         if self.asked.docs.as_deref() == Some(name.as_str()) {
-            let rows = form(value.as_ref(), &mut held.docs.forms);
-            // **Found: the answer's `rows` hold at least one row.**
-            if rows.is_some_and(|(_, rows)| !rows.is_empty()) {
-                held.docs.with_rows += 1;
+            // **Found: the answer's `rows` hold at least one row.** An answer
+            // with no row and `more` `true` is not Found: the search matched
+            // a row past the answer's bound and the loop was shown none. It
+            // is counted, so the reader sees it.
+            if let Some((answer, rows)) = form(value.as_ref(), &mut held.docs.forms) {
+                let more = answer.get("more") == Some(&Value::Bool(true));
+                held.docs.with_rows += usize::from(!rows.is_empty());
+                held.docs.more += usize::from(more);
+                held.docs.more_and_no_row += usize::from(more && rows.is_empty());
             }
         }
         if let Some(results) = &self.asked.results
@@ -378,14 +471,25 @@ impl Stages {
                         .collect()
                 })
                 .unwrap_or_default();
+            held.results.more += usize::from(answer.get("more") == Some(&Value::Bool(true)));
             if columns.is_empty() {
                 held.results.without_column += 1;
-            } else if rows.iter().filter_map(Value::as_array).any(|row| {
-                columns
-                    .iter()
-                    .any(|at| row.get(*at) == Some(&results.value))
-            }) {
-                held.results.failed += 1;
+            } else {
+                // **A value of another JSON type than the one given matches
+                // nothing, and the rows that hold one are counted**, so a
+                // `boolean` column asked for `false` shows as rows of
+                // another type and not as no failure. A `null` is no value
+                // and is not counted.
+                let given = type_of(&results.value);
+                let mut failed = false;
+                for row in rows.iter().filter_map(Value::as_array) {
+                    let held_at = || columns.iter().filter_map(|at| row.get(*at));
+                    failed |= held_at().any(|held| held == &results.value);
+                    held.results.other_type += usize::from(
+                        held_at().any(|held| !held.is_null() && type_of(held) != given),
+                    );
+                }
+                held.results.failed += usize::from(failed);
             }
         }
     }
@@ -397,12 +501,24 @@ impl Stages {
     pub fn finish(self, verdict: &dyn Fn(&str, &str) -> Option<Verdict>) -> Vec<RunStages> {
         let docs = self.asked.docs.is_some();
         let results = self.asked.results.is_some();
+        // What `runs` says of each run, by the run's name.
+        let said: HashMap<String, (bool, bool, bool)> = self
+            .inventory
+            .finish()
+            .into_iter()
+            .map(|entry| (entry.run, (entry.loaded, entry.unloaded, entry.whole)))
+            .collect();
         self.runs
             .into_iter()
             .map(|run| {
+                // **A run that holds no `loop.ask` says nothing of a
+                // stage.** A record from before the kind holds none in any
+                // turn, as `turns.rs` reads it, so its absence is not
+                // evidence that no loop asked.
+                let kind_held = run.loop_asks > 0;
                 let mut sum_results = ResultsTally::default();
                 let mut sum_docs = DocsTally::default();
-                let (mut seen, mut asked, mut found) = (0, 0, 0);
+                let (mut seen, mut asked, mut found, mut whole_turns) = (0, 0, 0, 0);
                 let turns: Vec<TurnLine> = run
                     .turns
                     .iter()
@@ -410,20 +526,38 @@ impl Stages {
                         sum_results.forms.add(&held.results.forms);
                         sum_results.without_column += held.results.without_column;
                         sum_results.failed += held.results.failed;
+                        sum_results.other_type += held.results.other_type;
+                        sum_results.more += held.results.more;
                         sum_docs.forms.add(&held.docs.forms);
                         sum_docs.with_rows += held.docs.with_rows;
-                        seen += usize::from(held.results.failed > 0);
-                        asked += usize::from(held.docs.forms.asks > 0);
-                        found += usize::from(held.docs.with_rows > 0);
+                        sum_docs.more += held.docs.more;
+                        sum_docs.more_and_no_row += held.docs.more_and_no_row;
+                        let shown = [
+                            held.results.failed > 0,
+                            held.docs.forms.asks > 0,
+                            held.docs.with_rows > 0,
+                        ];
+                        seen += usize::from(shown[0]);
+                        asked += usize::from(shown[1]);
+                        found += usize::from(shown[2]);
+                        let whole = run.judge.whole(&held.turn);
+                        whole_turns += usize::from(whole);
+                        // **A stage a turn shows is `true`. One it does not
+                        // show is `false` only where the turn is whole**:
+                        // the lines a cut turn lost may have held the ask.
+                        let stage = |named: bool, shown: bool| {
+                            (named && kind_held && (shown || whole)).then_some(shown)
+                        };
                         let joined = verdict(&run.run, &held.turn);
                         TurnLine {
                             line: "turn",
                             run: run.run.clone(),
                             turn: held.turn.clone(),
                             turn_kind: run.judge.apart(Some(&held.turn)),
-                            seen: results.then_some(held.results.failed > 0),
-                            asked: docs.then_some(held.docs.forms.asks > 0),
-                            found: docs.then_some(held.docs.with_rows > 0),
+                            whole,
+                            seen: stage(results, shown[0]),
+                            asked: stage(docs, shown[1]),
+                            found: stage(docs, shown[2]),
                             task: joined.as_ref().map(|joined| joined.task.clone()),
                             used: joined.as_ref().and_then(|joined| joined.used),
                             flipped: joined.as_ref().and_then(|joined| joined.flipped),
@@ -432,13 +566,21 @@ impl Stages {
                         }
                     })
                     .collect();
+                let (loaded, unloaded, whole) =
+                    said.get(&run.run).copied().unwrap_or((false, false, false));
                 let total = Total {
                     line: "total",
                     run: run.run,
+                    loaded,
+                    unloaded,
+                    whole,
                     turns: turns.len(),
-                    seen: results.then_some(seen),
-                    asked: docs.then_some(asked),
-                    found: docs.then_some(found),
+                    whole_turns,
+                    loop_asks: run.loop_asks,
+                    loop_asks_unread: run.loop_asks_unread,
+                    seen: (results && kind_held).then_some(seen),
+                    asked: (docs && kind_held).then_some(asked),
+                    found: (docs && kind_held).then_some(found),
                     results: results.then_some(sum_results),
                     docs: docs.then_some(sum_docs),
                     queries: run.queries,
@@ -488,6 +630,7 @@ impl Reader for Stages {
 
     fn line(&mut self, line: &str) -> Step {
         if let Ok(parsed) = serde_json::from_str::<Line>(line) {
+            self.inventory.line(line);
             self.observe(parsed);
         }
         Step::Continue

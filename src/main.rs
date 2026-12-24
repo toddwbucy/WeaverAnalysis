@@ -189,7 +189,8 @@ fn run_bar(rest: &[String]) -> std::process::ExitCode {
 /// operand, its name before the first `=` and its file after it, and no name
 /// is fixed here: the cells are the operator's to rule. The status is 0 where
 /// the reading is written and 1 where the verb refuses. It judges nothing, so
-/// no status says a verdict.
+/// no status says a verdict. Cells that hold no task in common are not
+/// compared: `cells::compare` says which of them refuse.
 fn run_compare_cells(rest: &[String]) -> std::process::ExitCode {
     const USAGE: &str = "compare-cells takes <cell>=<scores> <cell>=<scores>... \
                          [--pair <first>,<second>]..., a cell's name holding no comma";
@@ -242,7 +243,10 @@ fn run_compare_cells(rest: &[String]) -> std::process::ExitCode {
     }
     let header = weaver_analysis::header::Header::new("compare-cells")
         .records(cells.iter().map(|cell| Some(cell.record.clone())).collect());
-    let compared = weaver_analysis::cells::compare(&cells, &pairs);
+    let compared = match weaver_analysis::cells::compare(&cells, &pairs, !named.is_empty()) {
+        Ok(compared) => compared,
+        Err(why) => return refuse(why),
+    };
     for (index, line) in compared.lines().iter().enumerate() {
         if index == 0 {
             outln!("{}", header.first(line));
@@ -258,11 +262,14 @@ fn run_compare_cells(rest: &[String]) -> std::process::ExitCode {
 /// run a line for each turn and the run's total. The trace Spec names
 /// neither the docs search nor how a failed tool result shows, so each is
 /// the caller's to name, and a stage whose names are not given has no
-/// member. A record holding no run refuses.
+/// member. A `false` is written only where the record can say no: of a turn
+/// the copy holds whole, in a run that holds a `loop.ask`. A record holding
+/// no run refuses, and so does one holding a replay.
 fn run_stages(rest: &[String]) -> std::process::ExitCode {
     const USAGE: &str = "stages takes <record>... [--docs <query>] \
                          [--results <query> --failed-column <column> --failed-value <value>], \
-                         the last three together";
+                         the last three together, the value read as JSON where it is JSON \
+                         (a boolean column holds 0 or 1, and is named so)";
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
@@ -315,6 +322,15 @@ fn run_stages(rest: &[String]) -> std::process::ExitCode {
     if runs.is_empty() {
         return refuse("the record holds no run".into());
     }
+    // **A diagnostic record refuses**, per section 11: its vocabulary does
+    // not name `loop.ask`, so a stage read from it would be a `false` of a
+    // record that cannot hold the kind.
+    if let Some(run) = stages.replay() {
+        return refuse(format!(
+            "the run {run} is a replay: a diagnostic record's vocabulary does not name \
+             `loop.ask`, so no stage can be read from it"
+        ));
+    }
     let header = weaver_analysis::header::Header::new("stages")
         .inputs(&inputs)
         .runs(runs)
@@ -322,14 +338,16 @@ fn run_stages(rest: &[String]) -> std::process::ExitCode {
     let opening = serde_json::to_string(&stages.opening()).expect("an opening serializes");
     outln!("{}", header.first(&opening));
     // **A run read from a run's file that is not clean is said so on its
-    // total**, per section 5's rule for `runs`: the counts are of the lines
-    // the copy holds, and a line it lost may have been an ask.
+    // total, and is not whole**, per section 5's rule for `runs`: the counts
+    // are of the lines the copy holds, and a line it lost may have been an
+    // ask.
     let unvouched = inputs.unvouched();
     // **No verdict joins a turn today**: Used and Flipped are the grader's,
     // and this is the one place its verdicts will be handed in.
     for mut run in stages.finish(&|_run, _turn| None) {
         if unvouched.contains(&run.total.run) {
             run.total.unvouched = Some(true);
+            run.total.whole = false;
         }
         for turn in &run.turns {
             outln!(

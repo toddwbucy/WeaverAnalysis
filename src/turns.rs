@@ -264,6 +264,17 @@ impl Turns {
         self.kind(turn?).filter(|kind| *kind != TurnKind::Loop)
     }
 
+    /// Whether the copy holds a turn whole: its `turn.started` stands, every
+    /// line of the run from there to its `turn.closed` follows the one
+    /// before it, and that close landed. It is the ground on which the rule
+    /// above reads an absence, given to a reader that reads one of its own.
+    pub fn whole(&self, turn: &str) -> bool {
+        self.at.get(turn).is_some_and(|at| {
+            let turn = &self.turns[*at];
+            turn.whole && turn.close.is_some()
+        })
+    }
+
     /// The distinct turns the run's lines name.
     pub fn count(&self) -> usize {
         self.turns.len()
