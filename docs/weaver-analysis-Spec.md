@@ -1910,6 +1910,57 @@ inputs the record does carry, and the rendered prompt is the one that carries th
 system prompt into the model. It pairs no warm load with a cold one. The record does
 not mark either, and today every load is cold.
 
+**A member that is there and does not read refuses, as of 2026-12-24**, on the planning
+seat's ruling of that date, in `compare-runs` and in `compare`: a false match is worse
+than any refusal. A payload is held as raw text until a member is read out of it
+(section 2), so a line stands though one member of it is JSON this crate's parser
+refuses: a number past a float's range (`1e999`), a nesting past the parser's depth, a
+string holding half of a surrogate pair, or a value of a shape the member does not
+take. Until that date each such member read as absent, and two absences
+compare, as equal or as not asked. So two runs whose composers named two binaries, each
+beside such a number, were called identical, and so were two captures that each passed
+over one column. The rule, each choice with its reason:
+- **The members are those the two comparisons read.** In `compare-runs`: the `load`'s
+  `composer`, a `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
+  `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s `composer`,
+  a `residual.column`'s `position` and `values`, and a `model.measurement`'s
+  `output_tokens`. And the payload of each of those events, where one of its own member
+  names does not read or it is no object: until that date such a payload held no member
+  at all. An entropy is compared as spelled and never parsed, so no spelling of one fails
+  to read. Both verbs read by one reading (`read` in `src/capture.rs`).
+- **A `null` is absent, as before**, and so is a member the payload does not hold.
+  Neither says anything, and what two absences come to is each comparison's own rule
+  (above). A `null` composer names no composer in either verb, as before.
+- **The pair refuses before anything is compared**: in `compare-runs` after a run with
+  no `load` is refused and before one whose `load` names no composer, since a payload
+  that does not read names none, and in `compare` first, in both the left side's before
+  the right's. What the member holds is not known, so neither a match nor a
+  difference past it is the two sides'. Until that date drawn tokens that did not read
+  on one side alone were a divergence from `absent`, and a composer that did not read
+  was, in `compare`, a record older than the fact. `compare-runs` asks the two runs it
+  compares and no other run of the record.
+- **The refusal names the member and the ground**, in one sentence for both verbs after
+  the words that name the side, `run {run}'s` or `the left record's`: "{kind} in turn
+  {turn} names the {member} {text}, which this crate could not read ({ground}), so the
+  pair cannot be compared", with no turn where the event names none. It is the first
+  such member in the record's own order. The ground is the parser's own sentence, and
+  the line and the column it names count within the member's text. It keeps the
+  `incomparable` line on the standard error and status 1.
+- **No more than 64 characters of the text are spelled**, the length of a sum, and past
+  them the refusal says "(the first 64 of its {n} characters)". Nothing this crate knows
+  wrote such a member, so nothing else bounds the refusal. The cut is between
+  characters. The ground can quote the text, so it is bounded the same way, at 128.
+
+```graph
+node: analysis-member-not-read-refuses
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-member-not-read-refuses
+```
+
 **A loop file is matched by its sha256 and never by its path, as of 2026-12-24**, on the
 operator's approval of 2026-12-24, in `compare-runs` and in `compare`. Same bytes is the
 stronger test, and the baseline ladder compares two agents of one loop, each of which
@@ -2590,6 +2641,18 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - every drawn token is compared, watched to fail when tokens are compared only
     beside entropies; a divergence before a count difference is named, watched to
     fail when the count refuses before the walk.
+- A member that is there and does not read refuses, as of 2026-12-24, under
+  `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
+  the test:
+  - each member the comparison reads, and a payload, on both sides and on either alone,
+    refuses naming its side, event, turn, spelling and ground, watched to fail when the
+    refusal is dropped, when any one member is read as absent again, when a payload
+    that does not read holds no member again, when the right side is asked first, and,
+    in `compare-runs`, when the composer is asked before a payload that did not read;
+  - a `null` is absent and the first member that does not read is the one named, watched
+    to fail when a `null` does not read and when the last such member is kept;
+  - the member is spelled by its first 64 characters and the ground by its first 128,
+    watched to fail when either is spelled whole and when the cut is at a byte.
 - A loop file is matched by its sha256 and never by its path, as of 2026-12-24, under
   `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
   the test with invented sums and paths:

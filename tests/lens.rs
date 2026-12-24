@@ -1,3 +1,4 @@
+//! conforms: analysis-member-not-read-refuses
 //! conforms: analysis-control-gates-the-reading
 //! conforms: analysis-captures-compare-exactly
 //! conforms: analysis-threaded-head-is-bit-identical
@@ -700,6 +701,152 @@ fn columns_pair_by_turn() {
         twice.columns.len(),
         capture.columns.len(),
         "one bracket's positions do not multiply with a repeated record"
+    );
+}
+
+/// A capture of one turn, invented: a `load`, two columns of two layers and
+/// the measurement that drew at them.
+fn small_capture() -> String {
+    [
+        r#"{"session":"s","run":"r","sequence":"0","kind":"load","payload":{"composer":{"binary":"worker"},"state_member":true}}"#,
+        r#"{"session":"s","run":"r","turn":"t-1","sequence":"1","kind":"residual.column","payload":{"position":3,"values":[[0.5,0.25],[1.5,2.5]]}}"#,
+        r#"{"session":"s","run":"r","turn":"t-1","sequence":"2","kind":"residual.column","payload":{"position":4,"values":[[0.75,0.125],[3.5,4.5]]}}"#,
+        r#"{"session":"s","run":"r","turn":"t-1","sequence":"3","kind":"model.measurement","payload":{"output_tokens":[5,6]}}"#,
+    ]
+    .join("\n")
+        + "\n"
+}
+
+/// The `compare` verb over two copies of `small_capture`, the one `from` of
+/// each replaced by what is given, or left as written.
+fn compare_changed(
+    name: &str,
+    from: &str,
+    left: Option<&str>,
+    right: Option<&str>,
+) -> std::process::Output {
+    let scratch = Scratch::new(name);
+    let write = |file: &str, to: Option<&str>| {
+        let text = small_capture();
+        assert_eq!(text.matches(from).count(), 1, "{from} once");
+        let path = scratch.0.join(file);
+        std::fs::write(&path, to.map_or(text.clone(), |to| text.replace(from, to)))
+            .expect("a capture written");
+        path
+    };
+    std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("compare")
+        .arg(write("left.ndjson", left))
+        .arg(write("right.ndjson", right))
+        .output()
+        .expect("the binary runs")
+}
+
+/// **A member of a capture that is there and does not read refuses, naming
+/// the side**, per `weaver-analysis-Spec` section 5 as of 2026-12-24, in the
+/// words `compare-runs` says it in: the composer, a column's position, its
+/// values and the drawn tokens, and a payload whose own member name does not
+/// read, each on both sides, where the two differ in what could not be
+/// read, and on either side alone. Until that date a
+/// composer that did not read was called a record older than the fact, and
+/// two captures that each passed over one column, or one measurement's
+/// tokens, were called identical over the rest. **A `null` is absent, as
+/// before**: two captures whose measurement holds `"output_tokens":null`
+/// compare on their columns.
+///
+/// Perturbations: drop the refusal in `compare` and the composer's cases
+/// are called older than the fact and the others' first are identical; read
+/// any one member as before and its cases fail; read a payload that does
+/// not read as one holding no member and the last fails; ask the right
+/// record first and each first case names the right; read the tokens as a
+/// list and no `Option` and the `null` pair refuses. Each watched.
+#[test]
+fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
+    for (event, key, good, left, right, ground) in [
+        (
+            "load",
+            "composer",
+            r#"{"binary":"worker"}"#,
+            r#"{"binary":"one","n":1e999}"#,
+            r#"{"binary":"two","n":1e999}"#,
+            "number out of range",
+        ),
+        (
+            "residual.column in turn t-1",
+            "position",
+            "3",
+            "3.0",
+            "3.5",
+            "expected u64",
+        ),
+        (
+            "residual.column in turn t-1",
+            "values",
+            "[[0.5,0.25],[1.5,2.5]]",
+            "[[0.5,0.25],[1.5,1e999]]",
+            "[[9.5,0.25],[1.5,1e999]]",
+            "number out of range",
+        ),
+        (
+            "model.measurement in turn t-1",
+            "output_tokens",
+            "[5,6]",
+            "[5,1e999]",
+            "[9,1e999]",
+            "number out of range",
+        ),
+        (
+            "residual.column in turn t-1",
+            "payload",
+            r#"{"position":3,"values":[[0.5,0.25],[1.5,2.5]]}"#,
+            r#"{"position":3,"values":[[0.5]],"\ud800":1}"#,
+            r#"{"position":3,"values":[[9.5]],"\ud800":1}"#,
+            "hex escape",
+        ),
+    ] {
+        let member = |value: &str| format!(r#""{key}":{value}"#);
+        let (from, left, right) = (member(good), member(left), member(right));
+        let name = |case: &str| format!("not-read-{key}-{case}");
+        let whole = compare_changed(&name("whole"), &from, None, None);
+        assert_eq!(whole.status.code(), Some(0), "{key} as written");
+        for (case, l, r, side, bad) in [
+            ("both", Some(&left), Some(&right), "left", &left),
+            ("left", Some(&left), None, "left", &left),
+            ("right", None, Some(&right), "right", &right),
+        ] {
+            let out = compare_changed(
+                &name(case),
+                &from,
+                l.map(String::as_str),
+                r.map(String::as_str),
+            );
+            let stderr = incomparable(&out);
+            let spelled = serde_json::json!(bad[key.len() + 3..]).to_string();
+            let named = format!(
+                "the {side} record's {event} names the {key} {}, which this crate could not read (",
+                &spelled[1..spelled.len() - 1]
+            );
+            assert!(stderr.contains(&named), "{named}: {stderr}");
+            assert!(stderr.contains(ground), "{ground}: {stderr}");
+            assert!(
+                stderr.contains("so the pair cannot be compared"),
+                "{stderr}"
+            );
+            assert!(!stderr.contains("older than the fact"), "{stderr}");
+        }
+    }
+    let null = r#""output_tokens":null"#;
+    let out = compare_changed(
+        "not-read-null",
+        r#""output_tokens":[5,6]"#,
+        Some(null),
+        Some(null),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }
 

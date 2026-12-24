@@ -1,3 +1,4 @@
+//! conforms: analysis-member-not-read-refuses
 //! conforms: analysis-loop-file-matches-by-its-sha256
 //!
 //! Two serving runs compared, per `weaver-analysis-Spec` section 5 as of
@@ -35,6 +36,13 @@
 //! a run holding more generations than the other refuses, naming both
 //! counts. A run that measured no entropy refuses rather than comparing
 //! nothing and calling it equal.
+//!
+//! **A member that is there and does not read refuses**, as of 2026-12-24:
+//! the composer, a rendered prompt, a sampling, a weights hash, the
+//! entropies, the drawn tokens, or the payload that holds one. Each read as
+//! absent until that date, and two absences compare, so two runs of two
+//! loops were called identical. `capture::read` holds the reading and the
+//! sentence for both verbs.
 
 use std::collections::BTreeMap;
 
@@ -53,6 +61,9 @@ pub struct Held {
     /// The `load` event's `composer`, as the record spelled it.
     pub composer: Option<Box<RawValue>>,
     pub generations: Vec<Generation>,
+    /// The first member of the run that is there and did not read
+    /// (`capture::read`), as the close of the refusal that names it.
+    pub not_read: Option<String>,
 }
 
 /// One generation: the request it was asked under and what it measured.
@@ -108,6 +119,7 @@ impl Collector {
 
 impl Reader for Collector {
     fn event(&mut self, event: &Event) -> Step {
+        use crate::capture::read;
         let envelope = &event.envelope;
         if self.opening.is_none() {
             self.opening = Some(envelope.kind.clone());
@@ -128,27 +140,33 @@ impl Reader for Collector {
                     return Step::Refuse(format!("run {} has a repeated load", envelope.run));
                 }
                 held.loaded = true;
+                // **A composer that is there and does not read is noted**,
+                // as of 2026-12-24, and so is each member below: until that
+                // date each read as absent, and two absences compared.
+                let _ = read::<serde_json::Value>(event, "composer", &mut held.not_read);
                 held.composer = member("composer")
                     .filter(|v| v.get() != "null")
                     .map(RawValue::to_owned);
             }
             "model.request" => {
+                let not_read = &mut held.not_read;
+                let rendered = read::<Option<_>>(event, "rendered", not_read).flatten();
+                let sampling = read::<Option<_>>(event, "sampling", not_read).flatten();
                 let generation = Collector::open(held, &turn, true);
                 generation.requested = true;
-                generation.rendered =
-                    member("rendered").and_then(|v| serde_json::from_str(v.get()).ok());
-                generation.sampling =
-                    member("sampling").and_then(|v| serde_json::from_str(v.get()).ok());
+                generation.rendered = rendered;
+                generation.sampling = sampling;
             }
             "model.measurement" => {
+                let not_read = &mut held.not_read;
+                let weights_hash = read::<Option<_>>(event, "weights_hash", not_read).flatten();
+                let entropies = read::<Option<_>>(event, "entropies", not_read).flatten();
+                let tokens = read::<Option<_>>(event, "output_tokens", not_read).flatten();
                 let generation = Collector::open(held, &turn, false);
                 generation.measured = true;
-                generation.weights_hash =
-                    member("weights_hash").and_then(|v| serde_json::from_str(v.get()).ok());
-                generation.entropies =
-                    member("entropies").and_then(|v| serde_json::from_str(v.get()).ok());
-                generation.tokens =
-                    member("output_tokens").and_then(|v| serde_json::from_str(v.get()).ok());
+                generation.weights_hash = weights_hash;
+                generation.entropies = entropies;
+                generation.tokens = tokens;
             }
             _ => {}
         }
@@ -376,6 +394,16 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                 "run {} has no load, so the loop that composed it cannot be known",
                 held.run
             ));
+        }
+        // **A member that is there and did not read refuses, naming the
+        // run**, per `weaver-analysis-Spec` section 5 as of 2026-12-24, on
+        // the planning seat's ruling of that date, in the words
+        // `capture::compare` says it in: what the run holds there is not
+        // known, so neither a match nor a difference past it is the runs'.
+        // It is asked before the composer, since a `load` whose payload
+        // did not read names none.
+        if let Some(close) = &held.not_read {
+            return refuse(format!("run {}'s {close}", held.run));
         }
         if held.composer.is_none() {
             return refuse(format!(
