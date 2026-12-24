@@ -130,6 +130,7 @@ fn verbs(path: &str) -> Vec<Vec<&str>> {
         vec!["runs", path],
         vec!["acts", path],
         vec!["transcript", path],
+        vec!["stages", path, "--docs", "any"],
         vec!["signals", path],
         vec!["derive", path, "--as", "d", "--devices", "0"],
         vec!["preload", path, "-"],
@@ -780,6 +781,7 @@ fn a_line_with_no_session_is_counted_and_a_line_that_is_no_event_is_not() {
         vec!["runs", path.as_str()],
         vec!["signals", path.as_str()],
         vec!["transcript", path.as_str()],
+        vec!["stages", path.as_str()],
     ] {
         let out = verb(&arguments);
         let lines = said(&out);

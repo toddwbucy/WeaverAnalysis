@@ -68,9 +68,11 @@ diagnostic load, below.
     src/acts.rs       the admin acts a record carries, with their times, section 5
     src/clear.rs      where a `state.clear` stands, section 8.3
     src/bar.rs        the bar judge, a harness run's replies against its bar, section 9
+    src/cells.rs      the cells of an experiment, compared task by task, section 10
+    src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 11
 
-Twenty-six rows for the twenty-six files the tree holds: `src/lib.rs` and the
-twenty-four modules it declares beside itself, twenty-five library files in all, and
+Twenty-eight rows for the twenty-eight files the tree holds: `src/lib.rs` and the
+twenty-six modules it declares beside itself, twenty-seven library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -133,8 +135,8 @@ opens no database.
 - **One run's file:** `signals`, `field`, `read` and `derive`, each reading one run.
 - **One capture, by path alone:** `lens`, which takes no `-`, wherever its reading runs
   (section 7).
-- **One or more, in feed order, read as one record:** `runs`, `acts`, `transcript` and
-  `preload`.
+- **One or more, in feed order, read as one record:** `runs`, `acts`, `transcript`,
+  `stages` and `preload`.
   - A session's runs lie in several files, and `preload --through` cuts across them.
   - `preload`'s operands are its inputs and then `-`, the output: `preload <trace>...
     -`. Its last operand is the output, and every one before it an input. `-` as an
@@ -151,7 +153,8 @@ opens no database.
   holding both runs, as `two-loads.ndjson` does.
 - **Two:** `compare`, a capture for each side.
 - **None:** `bar` reads no record. It takes a manifest naming a harness run's replies
-  and their scores (section 9).
+  and their scores (section 9). `compare-cells` reads none either: each of its operands
+  names a cell and its scoring file (section 10).
 
 The usage line names these counts, as of 2026-12-21.
 
@@ -522,7 +525,7 @@ input it stands in.
 **A refusal names none**, its typed line standing alone, and a divergence, which is a
 reading, names them. The line comes after any other a verb writes on standard error, by
 section 1's rule for every verb, so `preload`'s report and `signals`' spikes stay the
-first line there. `bar` reads no record and says none.
+first line there. `bar` and `compare-cells` read no record and say none.
 
 ```graph
 node: analysis-dropped-members-are-named
@@ -2450,10 +2453,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
 - The existing semantic-skip test keeps diagnostic grouping unchanged when
   invented kinds and members appear. It does not watch raw reconstruction.
 - What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
-  - every verb but `lens` and `bar` names it once and last with a count, watched to fail
-    when either road leaves a line uncounted, when a verb says nothing, and when a member
-    not known is taken as known. `lens` says it by the same call, and no test watches
-    that one, since its reading needs a lens and weights;
+  - every verb but `lens`, `bar` and `compare-cells` names it once and last with a count,
+    `stages` among them, watched to fail when either road leaves a line uncounted, when a
+    verb says nothing, and when a member not known is taken as known. `lens` says it by
+    the same call, and no test watches that one, since its reading needs a lens and
+    weights;
   - a line with no `session` is counted and a line that is no event is not, watched to
     fail when a `session` is asked of it, when no `sequence` is, and when a member given
     twice is taken;
@@ -2987,6 +2991,93 @@ trace dependency, rather than through a new link from this crate.
 
   `s121`'s replies and the rate's token count are read by provisional readings, so the
   watches over them hold the judge's logic and not a real file's spelling.
+- The cells of an experiment are compared (`tests/cells.rs`, section 10), as of
+  2026-12-24, over scoring lines written in the test under invented task names, and
+  over `s121`'s real scored file read as a cell:
+  - the reading is the cells, the table, each pair and each cell, the table in the order
+    each task first stands, a pair over the tasks both cells hold, and each file named
+    in the header, watched to fail when the table is sorted by name, when a task one
+    cell lacks is counted, when the two cells of a pair are swapped, and when the files
+    are left off the header;
+  - a verdict is the line's `first_status` where it holds one and its `status` where it
+    holds none, and a task whose two members differ is named, watched to fail when
+    `status` is read first, when no such task is named, and when one whose members agree
+    is named;
+  - only `pass` passes, each other verdict known is a fail under its kind, and a verdict
+    of another spelling refuses, watched to fail when any verdict but `fail` passes,
+    when a spelling not known is taken, and when a named kind with nothing after its
+    `:` is taken;
+  - a file that is no cell refuses with its name and the line: absent, not UTF-8, a line
+    that is no JSON or no object, no `task_id` or one that is no string, no verdict
+    member or one that is no string, a task twice, and no task at all, watched to fail
+    when a `task_id` that is a number is read by its spelling, when a task twice is
+    taken, when an empty file is read as a cell, and when the lines are counted from 0;
+  - the operands name the cells and no name is fixed, watched to fail when an operand is
+    split at its last `=`, when one cell is taken, and when a name stands twice;
+  - every pair is tested where none is named, and the pairs named where some are, each
+    in its direction, watched to fail when only the first pair is tested, when a named
+    pair is turned to the cells' order, and when a pair stands twice;
+  - the exact p matches fifteen tables computed apart in exact fractions, the edges
+    among them (no discordant pair, every one a gain, every one a loss, one task), within
+    1e-12, and is exactly 1 where no pair is discordant, watched to fail when `gained`
+    is tested against the tasks that fail in both cells, and, in `src/bar.rs`, when the
+    tail is taken at the larger count, when the factor of two is left out, and when no
+    discordant pair answers 0;
+  - the Wilson interval matches sixteen counts computed apart in 60-digit decimals, the
+    edges among them (no pass, every task a pass, one task), within 1e-12, and its exact
+    ends are exactly 0 and 1, watched to fail when z is 1.96, when z^2/2n is left out of
+    the centre, when z^2/4n^2 is left out from under the root, when either exact end is
+    written as f64 gives it, and when the ends are swapped;
+  - `s121`'s real scored file reads as a cell by its `status`, 143 of its 163 tasks
+    passing, watched to fail when a `first_status` is asked of every line.
+
+  The values computed apart are a script's that shares no code with the crate. It is
+  not in this repository, and each table is written in the test.
+- A turn's stages are counted from the trace (`tests/stages.rs`, section 11), as of
+  2026-12-24, over records built in the test to `weaver-trace-Spec` section 3 and
+  `weaver-harness-loop-contract` section 2.2, under invented query names. No real trace
+  is read:
+  - the three stages are read for each turn and totalled for the run, each by itself,
+    under the names the first line says, watched to fail when an answer with no row is
+    found, when a failure is read from any column, when Found asks for Seen, when a
+    turn's count is left out of the run's sum, when the names are left off the first
+    line, and when the header names no run;
+  - a stage whose names are not given has no member, and the total names every query
+    asked, watched to fail when such a stage is written `false` and when the names are
+    left off the total;
+  - an ask is counted under one of four forms by its `value`, and Asked holds whatever
+    the form, watched to fail when a `null` is an answer, when a refusal is unread, when
+    an unread ask is not counted, and when Asked asks for an answer;
+  - Seen reads every column of the name given, for a value equal as JSON values are, and
+    an answer with no such column is counted, watched to fail when only the first column
+    of the name is read, when a value is compared by its spelling, when `without_column`
+    is not counted, and when the value named is always read as a string;
+  - a query ask is told by its `ask` and its query by its `arguments`' `name`, each as
+    the string it holds, watched to fail when `ask` is read by its spelling, when any
+    ask naming the query is read, when an ask naming none is not counted, when a query
+    of another name counts for the docs search, and when the names are put in byte
+    order;
+  - a query ask that names no turn is given to none and counted, watched to fail when it
+    is given to the run's last turn and when it is not counted;
+  - every run is read by itself, over one record, two inputs and standard input, a line
+    with no `session` is read, and a record with no run refuses, watched to fail when
+    the runs are read as one, when the reading stops at the second run, when a `session`
+    is asked of a line, and when a reading is written where no run stands;
+  - the unload's own turn says so and stands in the count of turns, watched to fail when
+    `turn_kind` is left off and when every turn that holds no ask is marked;
+  - a run whose file holds a `gap` or lacks its `end` is `unvouched` on its total and
+    read as it stands, and a clean file reads as its bare record, watched to fail when
+    nothing is said and when it is said of every run;
+  - a verdict joins a turn at `Stages::finish` and nowhere else, and the verb joins
+    none, watched to fail when the verdict is dropped, when every turn takes the first
+    turn's verdict, and when `used` is written `false` where none joined;
+  - the flags are the names, each at most once, and the three of a failed result
+    together, watched to fail when two of the three are taken and when a flag given
+    twice is taken.
+
+  The line of what the crate does not know is watched for `stages` in
+  `tests/dropped.rs` with the other verbs, to fail when the verb says nothing and when a
+  `session` is asked of a line.
 
 **Enforced by review, one residue.** That this crate's own code binds no listener is
 watched by `the_source_names_no_socket_type` as far as a listener must be named to be
@@ -3042,7 +3133,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs`, `tests/recordings.rs` |
 | `analysis-feed-event-crosses-byte-for-byte` | perturbation: `src/input.rs`, `src/main.rs`, `tests/store.rs` |
 | `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
-| `analysis-wind-down-turn-is-counted-apart` | perturbation: `src/turns.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `tests/turns.rs` |
+| `analysis-wind-down-turn-is-counted-apart` | perturbation: `src/turns.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/stages.rs`, `tests/turns.rs`, `tests/stages.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -3073,6 +3164,23 @@ section 4.
   loop's turn would let its presence settle a turn from its first line; a mark on the
   wind-down's own `turn.started` would settle both ways, an absence included. That is
   WeaverAgent's to write.
+- **The cells of the docs lookup experiment, opened 2026-12-24** (section 10). Which
+  cells it has, and which pairs are planned, is the operator's ruling, asked that day.
+  `compare-cells` fixes no name, so the ruling changes no code.
+- **Which member is a cell's verdict, opened 2026-12-24** (section 10). `first_status`
+  where a line holds one, read from the failure-text step's files and its summary and
+  from no document of WeaverTrain's. A statement of the four status members by
+  WeaverTrain would settle it.
+- **What `stages` is told and the agent's documents do not say, opened 2026-12-24**
+  (section 11), each a question for WeaverAgent:
+  - which laid query is the docs search, and by what name;
+  - which laid query's answer holds tool results, and which column and value say that a
+    result failed;
+  - whether Seen should be read from the tool's own events, `tool.call.completed` and
+    `message.tool_result`, where no query shows the loop a result;
+  - where a turn's task is named. The trace names none on a turn.
+- **Used and Flipped, opened 2026-12-24** (section 11). Both wait on the grader's
+  verdict and its shape, and on the join of a turn to a task.
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
@@ -3153,9 +3261,10 @@ reads them was written on 2026-12-16 in `src/clear.rs` and `src/transcript.rs`.
   optional (8.1).
 - `state.clear` names the routes table too: the nine, or `routes` alone (8.3).
 - A `translate` ask's `loop.ask` carries `translate_ns`, and a `script` ask's carries
-  `script_ns`. **No reader here reads a member of `loop.ask`**, only that a turn holds
-  one (section 5, as of 2026-12-24), and the diagnostic vocabulary does not name it, so
-  nothing changes. The contract's set-aside of the two (its section 6,
+  `script_ns`. **No reader here reads either**: section 5 reads only that a turn holds a
+  `loop.ask`, and `stages` reads a query ask's `ask`, `arguments.name` and `value`
+  (section 11), both as of 2026-12-24. The diagnostic vocabulary does not name the kind,
+  so nothing changes. The contract's set-aside of the two (its section 6,
   step 1) is the replay comparison's, which this crate does not run. The preload
   carries `loop.ask` by the election, as before.
 - `StopReason` gains `held`: a pass a hold ended without a release closes
@@ -3856,3 +3965,289 @@ path, by the path resolved, or by its device and inode, so a hard link to an inp
 refused too. The
 status is 0 where the bar holds, 1 where it fails and 2 where the verb refuses, so a
 scoring step tells a failed bar from an input it could not read.
+
+## 10. The cells of an experiment, compared
+
+**`compare-cells` reads two or more scoring files, each one cell of an experiment, and
+compares them task by task, as of 2026-12-24**, on the planning seat's request of that
+date. It is the reader side of the docs lookup experiment, whose tasks will be judged
+across cells: tools alone, a retry without docs hits, and a retry with them. It reads no
+trace, and none of sections 2 to 8 binds it. **It judges nothing.** No bar is approved
+for an experiment's cells, so it writes the table, each pair's counts with the test's p
+and each cell's rate with its interval, and a reader decides.
+
+**The cells are the caller's, and so are their names.** Which cells the experiment has
+is the operator's ruling, asked on 2026-12-24 and not made. So the verb fixes no cell's
+name, and no count but the least, two. The names follow the ruling when it is made, with
+no act here.
+
+**Each cell is an operand, `<cell>=<scores>`**: the name before the first `=` and the
+file's path after it, so a path may hold an `=`. A name is not empty and holds no `,`,
+and a path is not empty. A name given twice refuses, as does one cell alone. One file
+may stand under two names. **Arguments are chosen over the manifest `bar` takes**
+(section 9): a cell is one file under one name, so the invocation holds the whole input
+and no second file is written to name it. A configuration of `bar` has nine members,
+each with a role.
+
+**`--pair <first>,<second>` names a pair to test**, and may be given more than once.
+Without it every pair of two cells is tested, in the order the cells were given, the
+earlier cell first. A pair that names a cell not given, one cell twice, or a pair
+already named refuses. **Each pair is its own test, and no p is corrected for the
+others.** Which pairs are planned is the ruling's, so a reader of several applies its
+own correction.
+
+**A scoring line** is one JSON object for each task, in one of two shapes:
+- **a line of `statuses.jsonl`**, as WeaverTrain's failure-text step writes it:
+  `task_id`, `status` and `first_status`, and for HumanEval+ `base_status` and
+  `first_base_status`. The shape was read on 2026-12-24 from that step's real files,
+  none of which is in this repository;
+- **a scored line** of section 9, as WeaverTrain's scorer writes it, which holds
+  `status` and no `first_status`. `tests/fixtures/s121-config1-scores.jsonl` is a real
+  one.
+
+**A cell's verdict on a task is the line's `first_status` where it holds one, and its
+`status` where it holds none.** The failure-text step runs each task a second time,
+apart from the scoring. `first_status` is the scoring's verdict and `status` that second
+run's: the step's own summary names the scoring as the source of its verdicts, and in
+the one real file read where the two members differ, on one task, `first_status` holds
+the counts the summary gives for the scores and `status` the counts it gives for the
+second run. A scored line holds `status` alone, and there it is the scoring's. So both shapes
+are read by one rule, and a cell may be either. Each cell's line says how many
+verdicts it read from each member. **A task whose `status` is not its `first_status` is
+named on its cell's line**, as `rerun_differs`: it passed on one run and not on the
+other, which a reader of a flip wants to know. `base_status` and `first_base_status`
+are not read.
+
+**A task passes where its verdict is `pass`**, the benchmark's own test, as in section 9.
+**Every other verdict is a fail in the test**: `fail`, `timeout`, `no_reply`,
+`error:NAME`, `killed:SIGNAL` and `exit:CODE`, which with `pass` are the seven spellings
+section 9 lists. A task that timed out or raised is a task not solved, and the test has
+two outcomes. None stands apart in the counts, and none is lost: the table carries each
+verdict as spelled, and a cell's line counts each kind.
+
+**A verdict of another spelling refuses**, naming the file, the line and the spelling:
+one of the three named kinds with nothing after its `:`, and any other string. It may be
+a pass spelled another way, or a task that should stand apart as an excluded one does,
+and to count it as a fail would decide which. A spelling the scorer gains joins the list
+in an act on this section.
+
+**The verb refuses, naming the file and the line:**
+- a file it cannot read, or whose bytes are not UTF-8;
+- a line that is no JSON, or no object;
+- a line with no `task_id`, or whose `task_id` is no string. A number and a string of
+  its digits would otherwise join as one task across two cells;
+- a line with no `first_status` and no `status`, or whose verdict member is no string;
+- a task that stands twice in one file;
+- a cell that holds no task. An empty file is what a scoring step that did not run
+  leaves. Read as a cell it would pair with nothing and answer p = 1, which reads as no
+  difference found.
+
+A line that is empty or all spaces is passed over, as `bar` passes it. **A member the
+verb does not name is ignored**, so the scorer may add one.
+
+**A task one cell holds and another lacks is not refused.** The table shows it, with
+`null` for the cell that lacks it. A pair is over the tasks both of its cells hold, and
+the tasks only one of them holds are named on the pair's line and stand in none of its
+counts. A cell's own rate is over the tasks that cell holds. `bar` names a missing task
+the same way and judges the rest (section 9). There a missing task fails the bar. Here
+no bar stands, so nothing fails and the reader sees the count.
+
+**The table's order is the order each task first stands**, the cells read as given: the
+first cell's file order, then the tasks only a later cell holds, in that cell's order.
+The order is the scorer's and the benchmark's. A sort by name would put task 10 before
+task 2.
+
+**The exact test is the bar judge's**, `mcnemar` in `src/bar.rs`, by section 9's
+formula: one function for both verbs, so the two cannot part on it. For a pair,
+`gained` is the tasks that fail in the first cell and pass in the second, and `lost` the
+reverse. The p is two-sided, twice the lower binomial tail at the smaller of the two
+counts, at most 1, and 1 where no pair is discordant. Tasks that pass in both cells or
+fail in both do not move it.
+
+**A cell's interval is the Wilson score interval at 95 percent.** With k tasks passed
+of n, p = k/n and z = 1.959963984540054, the 0.975 quantile of the standard normal:
+
+    centre = (p + z^2 / 2n) / (1 + z^2 / n)
+    half   = z * sqrt(p (1 - p) / n + z^2 / 4n^2) / (1 + z^2 / n)
+
+and the interval is from centre - half to centre + half. It is chosen over the normal
+interval because it stays inside 0 and 1 and keeps a width where no task or every task
+passed, which a small cell can do. **It is computed in f64 and written unrounded**, as
+the p is, so a reader rounds for itself. **An end that is exact is written exact**: the
+low end is 0 where no task passed and the high end 1 where every task did. The formula
+gives both in exact arithmetic, and f64 gives them only to within a rounding.
+
+**The output is JSON lines on the standard output**, each told by its `line`:
+1. **`cells`**, the first line, which carries the header of section 5: `cells`, the
+   names in the order given, and `pairs`, each pair tested as its two names. The
+   header's `records` names each file by its sha256 and its length, in the same order.
+   It carries no `feeds`, `runs` or `facts`, since no input is a trace.
+2. **`task`**, one for each task: `task`, `verdicts`, each cell's verdict as spelled in
+   the order of `cells`, `null` where the cell lacks the task, and `passed`, `true`,
+   `false` or `null` in the same order.
+3. **`pair`**, one for each pair: `first`, `second`, `tasks`, the tasks both hold,
+   `both_pass`, `both_fail`, `gained` and `lost`, which sum to `tasks`, `p`, and four
+   lists of task names in the table's order: `gains`, `losses`, `only_first` and
+   `only_second`.
+4. **`cell`**, one for each cell: `cell`, `tasks`, `passed`, `rate`, `wilson_95` as its
+   low end and its high end, `verdicts`, the count of each kind, an `error:NAME` under
+   `error`, `read`, the count of verdicts read from `first_status` and from `status`,
+   and `rerun_differs`.
+
+**The status is 0 where the reading is written and 1 where the verb refuses**, a
+refusal being one typed line on standard error, as for every reading verb. There is no
+third status: no verdict is given. It reads no record, so it says no line of what the
+crate does not know (section 2).
+
+## 11. A turn's stages, counted from the trace
+
+**`stages` counts, for each turn of a run, how far the turn went toward a docs lookup,
+as of 2026-12-24**, on the planning seat's request of that date. A stage is one step of
+that path:
+- **Seen**: a query's answer shows the loop a failed tool result;
+- **Asked**: the loop asks the docs search;
+- **Found**: the search's answer holds a row.
+
+Two more, **Used** and **Flipped**, need the grader's verdict and are not read yet
+(below). The verb was written against the trace Spec and records built to it. **It has
+been run on no real trace**: none was at hand on 2026-12-24.
+
+**It reads one kind, `loop.ask`, and of it the asks of `query`**, as read from
+`toddwbucy/WeaverAgent` at commit `daa11927ede4506c7cd626cbcc6220df42b08b8c`:
+- `weaver-trace-Spec` section 3: a `loop.ask` is the record of one answered ask, authored
+  inside the pass's turn. Its payload holds `ask`, the ask's name, `tag`, and the ask's
+  `arguments` and `value`, each whole or, where the line would pass 1 MiB, as a digest
+  and a length (`value_sha256` and `value_bytes`). The recorder refuses one with no
+  turn;
+- `weaver-harness-loop-contract` section 2.2, row 10: a `query` ask's `arguments` are
+  `name`, the name of a query the agent's laid schema declares, and `params`. Its
+  `value` is `null` where the member did not answer or the pass had halted,
+  `{"refused": r}` where the member refused, and otherwise
+  `{"columns": [s, ...], "rows": [[v, ...], ...], "more": b}`. A row holds one value for
+  each column: `null`, an integer, a string, or a `json` column's value. The answer is
+  at most 65280 bytes, so a query's `value` is whole.
+
+Section 2 already knows a `loop.ask` whole, so reading these members names nothing new
+on the line of what the crate does not know.
+
+**Those documents do not say which query is the docs search, or how a failed tool result
+shows in an answer.** A query's name and its result columns are the agent's laid
+schema's, which the operator writes, and no document at that commit names a docs search
+or a table of tool results. Nothing here invents either. **The caller names them:**
+- `--docs <query>`: the name of the docs search;
+- `--results <query>`, `--failed-column <column>` and `--failed-value <value>`: the
+  query whose answer holds tool results, the result column that says how a result
+  ended, and the value there that says it failed. The three are given together, and
+  each flag at most once.
+
+**`--failed-value` is read as JSON where it is JSON, and as the string it is where it is
+not.** So `0` is the integer, `failed` the string, and `"0"` the string of one digit. A
+value is equal to it as JSON values are: a string to the same string, an integer to the
+same integer, `null` to `null`, and a list or an object member by member. An integer is
+named as an integer: `1.0` is a real number, which no answer holds.
+
+**A stage whose names are not given is not read, and its members are absent**, never
+`false`. So `stages <record>` alone is a reading too. It lists every turn, and each
+run's total names every query the run's asks named, which is where a caller that does
+not know the names finds them.
+
+**The rules, each closed:**
+- **A query ask** is a `loop.ask` event that names a turn, whose payload is an object
+  whose `ask` is the string `query`. It **names** the query N where its `arguments` is
+  an object whose `name` is the string N. Both are read as the strings they hold and
+  not by their spelling, as section 5 reads a close.
+- **Its form** is one of four, by its `value`: **answered**, an object holding a list at
+  `rows`; **refused**, an object holding `refused` and no such list; **unanswered**,
+  `null`; and **unread**, anything else: no `value`, the digest form, a value that does
+  not read, or another shape. Nothing is read from an unread ask, and it is counted.
+- **Asked** is true of a turn that holds a query ask naming `--docs`, whatever its form:
+  the loop asked, whether or not the member answered.
+- **Found** is true of a turn that holds an answered query ask naming `--docs` whose
+  `rows` holds at least one element.
+- **Seen** is true of a turn that holds an answered query ask naming `--results` in
+  which some row that is a list holds a value equal to `--failed-value` at a place where
+  `columns` holds the string `--failed-column`. A column's name may repeat, and every
+  column of the name is read.
+
+**Each stage is counted by itself.** A turn may be Asked and not Seen, and the reading
+does not ask that one ask stand before another. The turn's line carries all three, so a
+reader counts any chain of them.
+
+**What an answer cannot say is counted and not guessed:**
+- an answered ask naming `--results` whose `columns` hold no column of the name given is
+  counted as `without_column`. Nothing in it says whether a result failed, and a column
+  named wrongly would otherwise read as no failure seen;
+- an answer whose `more` is `true` was cut at the answer's bound, and a failed result
+  may stand in a row it does not hold. Seen is read from the rows it holds. `more` is
+  not counted today;
+- **Seen is the loop's view, read from a query's answer.** The record also holds each
+  tool's own events, `tool.call.completed` and `message.tool_result`. This verb does not
+  read them: the stage is what the loop was shown, and the first of those kinds is one
+  this crate does not know yet (section 2).
+
+**Every run the inputs hold is read, each by itself**, in the order each first landed,
+as `runs` lists them. A record of several runs is not refused, and no `--run` picks one:
+each line names its run. A record that holds no run refuses, as `runs` does. The inputs
+are those of `runs`: one or more run files or a bare record, or `-`.
+
+**The reading rules of sections 2 and 5 hold:**
+- **A line that is no event is passed over**, as every reader passes it. A line with no
+  `session` is read, as the other serving readers read it.
+- **Every turn the run's lines name has a line**, in the order each was first named, as
+  `runs` counts them, whether or not it holds an ask.
+- **A turn that is not a loop's says so**, with `turn_kind` `wind_down` or `unsettled`,
+  by the rule of section 5 (`src/turns.rs`). The unload's own turn holds no ask, so
+  every stage of it is false, and it is in the count of turns.
+- **A query ask that names no turn is given to none.** It is counted on the run's total
+  as `without_turn` and stands in no other count. Section 5's turn rule gives such a
+  line to the open bracket, because that rule reads what a turn does not hold. This one
+  reads what a turn holds, the recorder writes no such line, and the bracket would be a
+  guess at the turn a stage is counted for.
+- **A break is said in the header's `feeds`, and the run is read as it stands**, as
+  `acts` reads. A run read from a run's file that is not clean carries `unvouched`
+  `true` on its total: the counts are of the lines the copy holds, and a line it lost
+  may have been an ask.
+- **The line of what the crate does not know is said last on standard error**, by
+  section 2's rule, and the first line carries the header with `records`, `feeds`,
+  `runs` and `facts`.
+
+**The output is JSON lines on the standard output**, each told by its `line`:
+1. **`stages`**, the first line, which carries the header: `docs`, the name given, and
+   `results`, its `query`, `column` and `value`, each absent where it was not given. So
+   the lines say by which names they were counted.
+2. **`turn`**, one for each turn of a run: `run`, `turn`, `turn_kind` where the turn is
+   not a loop's, and where their names were given `seen`, `asked` and `found`, and the
+   counts behind them, `results` and `docs`. Each of those two holds `asks`, `answered`,
+   `refused`, `unanswered` and `unread`, the last four summing to the first. `results`
+   adds `without_column` and `failed`, the answers that hold a failed result, and `docs`
+   adds `with_rows`.
+3. **`total`**, one for each run, after its turns: `run`, `turns`, the count of turns
+   each stage is true of as `seen`, `asked` and `found`, `results` and `docs` summed
+   over the turns, `queries`, each query name the run's asks named with its `asks`, in
+   the order first asked, `unnamed`, the query asks in a turn that name no query,
+   `without_turn`, and `unvouched` where it holds.
+
+**`queries` is not bounded.** A query's name is at most 64 bytes and one the schema
+declares (the loop contract's section 2.2), so the list is as long as the schema's
+queries are many. A record that names more is written whole, as `transcript` writes a
+record's messages whole.
+
+**Used and Flipped are the grader's, and the seam for them is one join.** Both are said
+of a turn's task: whether the reply used what the search found, and whether the task's
+verdict flipped. What the grader writes is not known to this crate, so neither is
+defined here. What is built:
+- the `turn` line has three members that are absent today: `task`, `used` and
+  `flipped`;
+- `Stages::finish` in `src/stages.rs` takes the join, a function from a run and a turn
+  to a verdict naming its task. The verb passes one that answers none. That is the one
+  place a verdict joins a turn.
+
+**The trace names no task on a turn.** A `turn.started` carries `request`, `source`,
+`loop` and `conversation` (`weaver-trace-Spec` section 3), and none is a task's name. A
+driver knows which task it sent. The gate's close names its run and its turn
+(`weaver-gate-world-contract` section 3), and the bare baseline's driver keeps both in
+each reply's `gate` beside `task_id` (section 9), so that driver's reply file joins a
+turn to a task. Whether the docs lookup's driver writes the same is not known here, so
+the join's input is not chosen in this act.
+
+**The status is 0 where the reading is written and 1 where the verb refuses.**

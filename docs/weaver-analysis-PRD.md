@@ -53,6 +53,13 @@ replies the run's driver wrote, a scorer's results for ours and for the baseline
 the driver's error files. Its bar is the operator's approval of 2026-12-22
 (`weaver-analysis-Spec` section 9).
 
+**It also compares the cells of an experiment task by task, as of 2026-12-24**, on the
+planning seat's request of that date. `compare-cells` reads two or more scoring files
+and writes each task's verdict in each cell, the exact paired test for a pair of cells,
+and each cell's pass rate with its interval. It reads no trace and judges nothing: no
+bar is approved for it, and the cells are the operator's to rule
+(`weaver-analysis-Spec` section 10).
+
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
 and the agent holds neither: it reads a finished record Weaver Web hands it, preloads it
@@ -127,7 +134,8 @@ the agent's, append only on the appliance, owned by the admin service (the opera
 ruling of 2026-11-26). This crate reads a copy and changes nothing it reads.
 
 **Not the scorer.** `bar` scores no reply. A scorer's results are its input, and it
-judges them against the bar (`weaver-analysis-Spec` section 9).
+judges them against the bar (`weaver-analysis-Spec` section 9). `compare-cells` scores
+none either: it compares what a scorer wrote (section 10).
 
 **Not an organ.** An organ governs a domain and holds a duplex channel with
 the harness, both properties and neither alone. This crate has neither. It

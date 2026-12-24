@@ -42,6 +42,7 @@
 pub mod acts;
 pub mod bar;
 pub mod capture;
+pub mod cells;
 pub mod clear;
 pub mod declare;
 pub mod deposit;
@@ -60,6 +61,7 @@ pub mod record;
 pub mod runs;
 pub mod selection;
 pub mod signals;
+pub mod stages;
 pub mod stream;
 pub mod transcript;
 pub mod turns;

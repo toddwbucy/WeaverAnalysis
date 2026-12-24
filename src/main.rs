@@ -93,6 +93,8 @@ fn main() -> std::process::ExitCode {
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("bar", rest)) => run_bar(rest),
+        Some(("compare-cells", rest)) => run_compare_cells(rest),
+        Some(("stages", rest)) => run_stages(rest),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
              [--readout] [--field-depth <n>] [--surprisal] \
@@ -106,6 +108,9 @@ fn main() -> std::process::ExitCode {
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] | acts <record>... \
              | bar <manifest> [--json <path>] \
+             | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
+             | stages <record>... [--docs <query>] \
+             [--results <query> --failed-column <column> --failed-value <value>] \
              (each <record> or <trace> a run's file from Weaver Web's store or a bare record)",
         ),
     }
@@ -176,6 +181,169 @@ fn run_bar(rest: &[String]) -> std::process::ExitCode {
     } else {
         std::process::ExitCode::FAILURE
     }
+}
+
+/// **The cells of an experiment, compared**, per `weaver-analysis-Spec`
+/// section 10 as of 2026-12-24: JSON lines on the standard output, the cells
+/// named first, then the table, each pair and each cell. Each cell is an
+/// operand, its name before the first `=` and its file after it, and no name
+/// is fixed here: the cells are the operator's to rule. The status is 0 where
+/// the reading is written and 1 where the verb refuses. It judges nothing, so
+/// no status says a verdict.
+fn run_compare_cells(rest: &[String]) -> std::process::ExitCode {
+    const USAGE: &str = "compare-cells takes <cell>=<scores> <cell>=<scores>... \
+                         [--pair <first>,<second>]..., a cell's name holding no comma";
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let mut names: Vec<String> = Vec::new();
+    let mut paths: Vec<&str> = Vec::new();
+    let mut named: Vec<(String, String)> = Vec::new();
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--pair" => match arguments.next().and_then(|pair| pair.split_once(',')) {
+                Some((first, second))
+                    if !first.is_empty() && !second.is_empty() && !second.contains(',') =>
+                {
+                    named.push((first.to_string(), second.to_string()));
+                }
+                _ => return refuse(USAGE.into()),
+            },
+            other if other.starts_with("--") => return refuse(USAGE.into()),
+            other => match other.split_once('=') {
+                Some((name, path))
+                    if !name.is_empty() && !name.contains(',') && !path.is_empty() =>
+                {
+                    if names.iter().any(|held| held == name) {
+                        return refuse(format!("the cell {name} is given twice"));
+                    }
+                    names.push(name.to_string());
+                    paths.push(path);
+                }
+                _ => return refuse(USAGE.into()),
+            },
+        }
+    }
+    if names.len() < 2 {
+        return refuse(USAGE.into());
+    }
+    let pairs = match weaver_analysis::cells::pairs_of(&names, &named) {
+        Ok(pairs) => pairs,
+        Err(why) => return refuse(why),
+    };
+    let mut cells = Vec::new();
+    for (name, path) in names.iter().zip(&paths) {
+        match weaver_analysis::cells::read(name, std::path::Path::new(path)) {
+            Ok(cell) => cells.push(cell),
+            Err(why) => return refuse(why),
+        }
+    }
+    let header = weaver_analysis::header::Header::new("compare-cells")
+        .records(cells.iter().map(|cell| Some(cell.record.clone())).collect());
+    let compared = weaver_analysis::cells::compare(&cells, &pairs);
+    for (index, line) in compared.lines().iter().enumerate() {
+        if index == 0 {
+            outln!("{}", header.first(line));
+        } else {
+            outln!("{line}");
+        }
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+/// **A turn's stages toward a docs lookup**, per `weaver-analysis-Spec`
+/// section 11 as of 2026-12-24: what the caller named first, then for each
+/// run a line for each turn and the run's total. The trace Spec names
+/// neither the docs search nor how a failed tool result shows, so each is
+/// the caller's to name, and a stage whose names are not given has no
+/// member. A record holding no run refuses.
+fn run_stages(rest: &[String]) -> std::process::ExitCode {
+    const USAGE: &str = "stages takes <record>... [--docs <query>] \
+                         [--results <query> --failed-column <column> --failed-value <value>], \
+                         the last three together";
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let mut paths: Vec<&str> = Vec::new();
+    let mut flags: [Option<&str>; 4] = [None; 4];
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        let at = match argument.as_str() {
+            "--docs" => 0,
+            "--results" => 1,
+            "--failed-column" => 2,
+            "--failed-value" => 3,
+            other if other == "-" || !other.starts_with("--") => {
+                paths.push(other);
+                continue;
+            }
+            _ => return refuse(USAGE.into()),
+        };
+        match arguments.next() {
+            Some(value) if flags[at].is_none() => flags[at] = Some(value),
+            _ => return refuse(USAGE.into()),
+        }
+    }
+    let [docs, query, column, value] = flags;
+    let results = match (query, column, value) {
+        (Some(query), Some(column), Some(value)) => {
+            Some(weaver_analysis::stages::Results::new(query, column, value))
+        }
+        (None, None, None) => None,
+        _ => return refuse(USAGE.into()),
+    };
+    if paths.is_empty() {
+        return refuse(USAGE.into());
+    }
+    let mut stages = weaver_analysis::stages::Stages::new(weaver_analysis::stages::Asked {
+        docs: docs.map(str::to_string),
+        results,
+    });
+    let mut facts = weaver_analysis::header::Facts::default();
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut stages,
+    };
+    let (drained, inputs) = weaver_analysis::input::drain(&paths, &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
+        return refuse(why);
+    }
+    let runs = stages.runs();
+    if runs.is_empty() {
+        return refuse("the record holds no run".into());
+    }
+    let header = weaver_analysis::header::Header::new("stages")
+        .inputs(&inputs)
+        .runs(runs)
+        .facts(&facts);
+    let opening = serde_json::to_string(&stages.opening()).expect("an opening serializes");
+    outln!("{}", header.first(&opening));
+    // **A run read from a run's file that is not clean is said so on its
+    // total**, per section 5's rule for `runs`: the counts are of the lines
+    // the copy holds, and a line it lost may have been an ask.
+    let unvouched = inputs.unvouched();
+    // **No verdict joins a turn today**: Used and Flipped are the grader's,
+    // and this is the one place its verdicts will be handed in.
+    for mut run in stages.finish(&|_run, _turn| None) {
+        if unvouched.contains(&run.total.run) {
+            run.total.unvouched = Some(true);
+        }
+        for turn in &run.turns {
+            outln!(
+                "{}",
+                serde_json::to_string(turn).expect("a turn serializes")
+            );
+        }
+        outln!(
+            "{}",
+            serde_json::to_string(&run.total).expect("a total serializes")
+        );
+    }
+    say_dropped(&inputs.dropped().names());
+    std::process::ExitCode::SUCCESS
 }
 
 /// The inputs a verb read whole, as the header names them: each by the bytes
