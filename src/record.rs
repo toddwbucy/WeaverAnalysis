@@ -24,6 +24,56 @@
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+/// **What this crate decodes as a record is one JSON object**, per
+/// `weaver-analysis-Spec` section 2 as of 2026-12-24: an event line, and a
+/// member read into a struct of its own. A derived `Deserialize` takes a JSON
+/// array for a struct as well, element by element in the order the members
+/// are declared, so `["2","s","r","t-9","turn.started",{}]` read as an event
+/// of run `r` that named no member. This writes the type's `Deserialize` so
+/// that only an object is taken, wherever the type stands: at the top of a
+/// line, as a member, or as an element of a list.
+///
+/// The type derives with `#[serde(remote = "Self")]`, which makes the derive
+/// write its reading as the type's own function and leaves the trait to be
+/// written here: the trait asks the input for a map, which a JSON array is
+/// not, and hands the map to that function. With `serialize` the type's
+/// `Serialize`, which the attribute moves the same way, is handed back
+/// unchanged.
+///
+/// [`Event`] needs none: it flattens its envelope, and a flattened struct is
+/// read as a map already.
+macro_rules! object_only {
+    ($name:ty) => {
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+                struct Object;
+                impl<'de> serde::de::Visitor<'de> for Object {
+                    type Value = $name;
+                    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                        f.write_str("an object")
+                    }
+                    fn visit_map<A: serde::de::MapAccess<'de>>(
+                        self,
+                        map: A,
+                    ) -> Result<$name, A::Error> {
+                        <$name>::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+                    }
+                }
+                from.deserialize_map(Object)
+            }
+        }
+    };
+    ($name:ty, serialize) => {
+        $crate::record::object_only!($name);
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                <$name>::serialize(self, to)
+            }
+        }
+    };
+}
+pub(crate) use object_only;
+
 /// The envelope's five walked members, spelled as the record spells them.
 /// The sequence stays the decimal string the canonical form elects, parsed
 /// to a number only where an order is compared, so what crosses onward is

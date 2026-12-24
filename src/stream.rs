@@ -58,6 +58,16 @@ pub trait Reader {
         Step::Continue
     }
 
+    /// Whether this reader's envelope asks a `session` of an event, per
+    /// `weaver-analysis-Spec` section 2 as of 2026-12-24. [`Reader::line`]
+    /// as it stands here does, since [`Event`] holds one, so an event line
+    /// without one is passed over, and the count of what the inputs held
+    /// says so (`dropped.rs`). A reader that reads a line with its own
+    /// envelope and asks none answers false beside it.
+    fn asks_session(&self) -> bool {
+        true
+    }
+
     /// A break in a run's file, at its place among the events, per
     /// `weaver-analysis-Spec` section 5 as of 2026-12-21, with the run the
     /// file holds where its events named one. Only a reading with a place for

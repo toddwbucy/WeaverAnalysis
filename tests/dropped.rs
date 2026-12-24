@@ -1217,3 +1217,159 @@ fn the_readings_of_a_capture_and_a_position_name_them() {
         );
     }
 }
+
+/// **A key spelled as a mark, or one that holds a `.`, has a path of its
+/// own, and a key given twice is one member**, under every verb, by the one
+/// mechanism: a `\` stands before each `\`, `.`, `*`, `[` and `(` of a key.
+/// The four members this repository's issue #54 measured, `*`, `q[]`,
+/// `r(shape)` and `(line)` on one event, are four names and none of the four
+/// marks, and of issue #53's `{"a.b":1,"a":{"b":2}}` the one key is
+/// `payload.a\.b` and the nested member `payload.a.b`. A `novel` given twice
+/// is counted once.
+///
+/// Perturbation: spell a key as the record does, or walk a key given twice
+/// twice, and this fails under each verb. Each watched.
+#[test]
+fn a_key_spelled_as_a_mark_is_named_apart_from_it_by_every_verb() {
+    let scratch = Scratch::new("spelled");
+    let text = record(
+        LOAD,
+        r#","*":1,"q[]":1,"r(shape)":1,"(line)":1"#,
+        &[r#"{"resident_before":3,"a.b":1,"a":{"b":2},"novel":1,"novel":2,"resident_after":0}"#],
+    );
+    let path = scratch.write("record.ndjson", &text);
+    for arguments in verbs(&path) {
+        let out = verb(&arguments);
+        let lines = said(&out);
+        assert!(out.status.success(), "{arguments:?}: {lines:?}");
+        let more = usize::from(matches!(arguments[0], "signals" | "preload"));
+        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        assert_eq!(
+            names(&lines[more]),
+            [
+                "flush payload.a 1",
+                "flush payload.a.b 1",
+                r"flush payload.a\.b 1",
+                "flush payload.novel 1",
+                r"load \(line) 1",
+                r"load \* 1",
+                r"load q\[] 1",
+                r"load r\(shape) 1",
+            ],
+            "{arguments:?}"
+        );
+    }
+}
+
+const ACT: &str = r#"{"act":"0123456789abcdef","verb":"load","answer":"loaded","started_wall_ms":1,"ended_wall_ms":2,"started_monotonic_ns":"1000000","ended_monotonic_ns":"3000000"}"#;
+
+/// **A verb whose reader asks a `session` says the events it passed over
+/// for want of one**, each kind's under `(no session)`: `acts`, `derive` and
+/// `preload` read through `record.rs`, whose envelope holds a `session`, so
+/// a `flush` and an `admin.act` without one reach none of them. `acts`
+/// counted no act and said nothing of the one it passed over until
+/// 2026-12-24. **A verb whose reader asks none says no such row**: `runs`,
+/// `signals` and `transcript` read both lines, and their line is as it was.
+/// Standard output is the same either way.
+///
+/// Perturbations: ask no `session` of any reader's count and the first three
+/// say nothing; answer that every reader asks one and the last three name
+/// the two events. Each watched.
+#[test]
+fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
+    let scratch = Scratch::new("passed-over");
+    // The act stands before the run's last line, its `unload`.
+    let mut whole = record(LOAD, "", &[CUT]);
+    let last = whole.trim_end().rfind('\n').unwrap() + 1;
+    whole.insert_str(
+        last,
+        &event(13, "", "admin.act", "", ACT).replace(r#""13""#, r#""12b""#),
+    );
+    let mut mixed = String::new();
+    for line in whole.lines() {
+        let passed = line.contains(r#""kind":"flush""#) || line.contains(r#""kind":"admin.act""#);
+        mixed.push_str(&match passed {
+            true => line.replace(r#""session":"s","#, ""),
+            false => line.to_owned(),
+        });
+        mixed.push('\n');
+    }
+    assert_eq!(mixed.matches("session").count(), whole.lines().count() - 2);
+    let path = scratch.write("record.ndjson", &mixed);
+    for arguments in verbs(&path) {
+        let out = verb(&arguments);
+        let lines = said(&out);
+        assert!(out.status.success(), "{arguments:?}: {lines:?}");
+        assert!(!out.stdout.is_empty(), "{arguments:?} wrote its reading");
+        let more = usize::from(matches!(arguments[0], "signals" | "preload"));
+        if matches!(arguments[0], "runs" | "signals" | "transcript") {
+            assert_eq!(lines.len(), more, "{arguments:?}: {lines:?}");
+            continue;
+        }
+        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        assert_eq!(
+            names(&lines[more]),
+            ["admin.act (no session) 1", "flush (no session) 1"],
+            "{arguments:?}"
+        );
+    }
+    let acts = String::from_utf8(verb(&["acts", &path]).stdout).unwrap();
+    assert!(
+        acts.contains(r#""line":"total","acts":0,"standings":0"#),
+        "{acts}"
+    );
+}
+
+/// **A record none of whose events holds a `session` refuses by that**,
+/// under `acts` and under `preload`, each naming how many events it passed
+/// over, and the refusal stands alone. Until 2026-12-24 `acts` answered "the
+/// record holds no run" and `preload` "the record holds no event", of a
+/// record that holds a run of fifteen events. `derive` names the member, as
+/// it did. **A record that holds no event at all is refused as before.**
+///
+/// Perturbation: answer either verb's refusal as it was and this fails.
+/// Each watched.
+#[test]
+fn a_record_with_no_session_refuses_by_what_it_holds() {
+    let scratch = Scratch::new("none-read");
+    let text = format!(
+        "{}{}",
+        record(LOAD, "", &[CUT]),
+        event(90, "", "admin.act", "", ACT)
+    )
+    .replace(r#""session":"s","#, "");
+    assert!(!text.contains("session"));
+    let events = text.lines().count();
+    let path = scratch.write("record.ndjson", &text);
+    for (arguments, typed, refusal) in [
+        (
+            vec!["acts", path.as_str()],
+            "analysis_refusal",
+            format!(
+                "the record holds {events} events with no `session`, and acts reads no event \
+                 without one: it read none"
+            ),
+        ),
+        (
+            vec!["preload", path.as_str(), "-"],
+            "analysis_refusal",
+            format!(
+                "the record holds {events} events with no `session`, and preload reads no \
+                 event without one: it read none"
+            ),
+        ),
+        (
+            vec!["derive", path.as_str(), "--as", "d", "--devices", "0"],
+            "derive_refusal",
+            r#"MemberAbsent { member: "session" }"#.to_owned(),
+        ),
+    ] {
+        let out = verb(&arguments);
+        assert_eq!(out.status.code(), Some(1), "{arguments:?}");
+        assert!(out.stdout.is_empty(), "{arguments:?}");
+        let lines = said(&out);
+        assert_eq!(lines.len(), 1, "{arguments:?}: {lines:?}");
+        let line: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(line[typed], refusal.as_str(), "{arguments:?}");
+    }
+}

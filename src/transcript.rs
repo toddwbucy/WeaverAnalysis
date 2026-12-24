@@ -173,6 +173,7 @@ impl Line {
 // The transcript admits a line with no session, as the other serving
 // readers do.
 #[derive(Deserialize)]
+#[serde(remote = "Self")]
 struct Envelope {
     sequence: String,
     run: String,
@@ -184,6 +185,7 @@ struct Envelope {
     monotonic_ns: Option<serde_json::Value>,
     payload: Option<Box<RawValue>>,
 }
+crate::record::object_only!(Envelope);
 
 /// The members `weaver-trace-Spec` section 3 writes for each kind of Spec 15
 /// that the transcript shows, as of WeaverAgent #810, #814 and #819:
@@ -788,6 +790,10 @@ impl Reader for Transcript {
             Ok(envelope) => self.observe(envelope),
             Err(_) => Step::Continue,
         }
+    }
+
+    fn asks_session(&self) -> bool {
+        false
     }
 
     /// **A break in the run's file is a line of its own at its place**, per

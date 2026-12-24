@@ -360,6 +360,7 @@ pub fn drain_opened(
     for (path, source) in paths.iter().zip(sources) {
         let mut entry = Entry {
             path: (*path).to_owned(),
+            dropped: counted_for(reader),
             ..Entry::default()
         };
         if stopped {
@@ -383,6 +384,18 @@ pub fn drain_opened(
         (_, false) => Drained::Exhausted,
     };
     (drained, inputs)
+}
+
+/// The count of what a reader's lines held: one that says an event passed
+/// over for want of a `session` where the reader's envelope asks one
+/// (`dropped::NO_SESSION`), per `weaver-analysis-Spec` section 2 as of
+/// 2026-12-24.
+fn counted_for(reader: &dyn Reader) -> Dropped {
+    if reader.asks_session() {
+        Dropped::asking_session()
+    } else {
+        Dropped::default()
+    }
 }
 
 /// One input drained: `Continue` where it ended, `Done` where the reader
@@ -600,10 +613,13 @@ fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String>
             shown(path)
         )
     })?;
+    // **A record held whole is read through `record.rs`**, by every verb
+    // that takes this road, and its envelope asks a `session`.
     let mut entry = Entry {
         form: Some(form),
         ended: true,
         path: path.to_owned(),
+        dropped: Dropped::asking_session(),
         ..Entry::default()
     };
     let record = RecordRead::of_bytes(&bytes);

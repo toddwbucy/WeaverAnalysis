@@ -327,6 +327,34 @@ from: weaver-analysis
 to: analysis-parse-skips-the-unknown
 ```
 
+**An event line is one JSON object, as of 2026-12-24**, and so is every member this
+crate reads into a struct of its own: a load's `lineage` and its `tee` with each entry
+of `keys`, a `score`'s verdict with its `ratio`, each candidate of a `model.field`'s
+`ranked`, and an `admin.act`'s record (section 5). A JSON array is none of them,
+whatever it holds. Until that date a reader took one by position. Each envelope was a
+derived struct, and `serde` reads a struct from a sequence as well as from a map,
+element by element in the order the members are declared. So the line
+`["2","s","r","t-9","turn.started",{}]` read under `runs` as an event of a run `r`, and
+`runs` wrote a second run. Which array read so differed by reader, each envelope
+declaring its own order: that of `src/inventory.rs` and `src/signals.rs`, and that of
+`src/transcript.rs`. `src/record.rs` took none, since its envelope is flattened and a
+flattened struct is read as a map. Each such type now asks its input for a map
+(`object_only` in `src/record.rs`), wherever the type stands: at the top of a line, as
+a member, or as an element of a list.
+
+**An array line is passed over, as a line that is not JSON is, and is not refused.**
+The choice is the one this section already makes for a line that is no event, road by
+road (below):
+- in a bare record such a line is skipped by every reader and is not counted on the
+  `dropped` line, as a blank line and a line that is not JSON are. A refusal would make
+  a bare record with one stray line unreadable, which no other stray line does;
+- in a run's file an `event` body that is no object is an `unparsed` break, by the test
+  `src/feed.rs` made of it before that date. So it is said, and a verb that reads no
+  run across a break refuses.
+
+So the readers and the `dropped` line agree that an array is no event. No count is kept
+of a bare record's lines that are no event, an array among them.
+
 **What was skipped is said, as of 2026-12-24, in `src/dropped.rs`.** A verb that wrote its
 reading says on standard error what its inputs held and this crate does not know, each by
 its kind and its key path with a count, in one line after any other it writes there:
@@ -353,9 +381,8 @@ one object's key to the next, as every key path this crate reads does (`value_at
 is beneath it, as are members spelled `adapter.scale` and as the two `timings`. Until
 that date the walk asked the list of the keys joined, and passed such a member over
 without a word. The list is not asked of such a key at all, which is the rule a preload's
-carried paths already kept (below). A name is its keys joined, so such a member is
-written as the nested one would be, and telling the two apart in the line is this
-repository's issue #53.
+carried paths already kept (below). Such a member has a path of its own, told from the
+nested one's by its escape (below).
 
 **How each is named.** A path runs from the event's own members, so a payload's begins
 `payload.`, and what is beneath a member that is not known is named too, four levels in
@@ -364,6 +391,67 @@ not known is `(line)`, and its members are not named. The count is of occurrence
 the lines the reading drained, whichever run they are of. **The members of a run's
 file's own envelope are not covered**: `feeds.unknown` counts its bodies of a kind not
 known, and a member added to a known body is not said.
+
+**A key is written so that it is never read as the path's own, as of 2026-12-24.** A
+path steps by `.`, and its marks are `*`, `[]`, `(shape)`, `(line)` and `(no session)`.
+A key of a record may be spelled as any of them, or hold a `.`. So a `\` is written
+before each `\`, `.`, `*`, `[` and `(` that a key holds, and every other key is written
+byte for byte as the record spelled it:
+
+| The record's key | Its name in a path |
+| --- | --- |
+| `a.b` | `a\.b` |
+| `*` | `\*` |
+| `q[]` | `q\[]` |
+| `r(shape)` | `r\(shape)` |
+| `(line)` | `\(line)` |
+| `back\slash` | `back\\slash` |
+| `resident_before` | `resident_before` |
+
+A reader of the line reads a path from its start: a `\` gives the character after it
+as the key's own, and any other `.`, `*`, `[` or `(` is the path's. The line is JSON, so
+each `\` of a path stands in it as JSON writes one, doubled. Until that date a key was
+written as spelled. `{"a.b":1,"a":{"b":2}}` gave two rows of the one path `payload.a.b`
+(this repository's issue #53), and members spelled `*`, `q[]`, `r(shape)` and `(line)`
+gave rows that read as the names past a bound, an element, a shape not known and an
+event of a kind not known (issue #54). Each choice, with its reason:
+- **An escape, and not one reserved name for every such key.** The line is there to
+  name what the writer added, and a key spelled with a mark is as likely a mistake as
+  any other. One name for all of them would say that some such key stands and not which.
+- **Every key holding one of the five is escaped, and not only a key that spells a
+  whole mark.** The rule is then one sentence, a reader needs no list of the marks to
+  read a path back, and a mark added later that opens as these do needs no new rule.
+- **A `]` and a `)` are not escaped.** Each mark opens with `*`, `[` or `(`, so no mark
+  is read where its opening is the key's own.
+- **A key that is escaped is never a known member.** `KNOWN` spells a member by its
+  keys joined with `.`, and none of its keys holds one of the five
+  (`no_known_member_needs_the_escape`), so no member whose key is escaped is on the
+  list. A key holding a `.` is not asked of the list at all (above), since joined it
+  would spell another member's path. A preload's carried paths are matched against the
+  key as the record spelled it, since that is how `value_at` reads one: a member
+  spelled `q[]` under an elected path `q[]` crossed and is not named.
+- **The bound on a key's length counts the key and not its escapes** (below), so a key
+  that was named before that date is named still.
+- **A kind not known is written the same way in `kind`, but for its `.`**, which a kind
+  holds by its form and which is no step there. A kind spelled `*` is `\*`, and is not
+  the kinds past a bound.
+
+**A key given twice in one object is one member, the last, as of 2026-12-24.** Every
+other reading of the record keeps the last: a map read by `serde_json` holds the last
+value given under a key, and `value_at` reads a key path through such a map. So of
+`{"novel":1,"novel":2}` the `2` is the member and the `1` is none, and the walk reads
+each object so:
+- the member is counted once, and what is named beneath it is the last value's;
+- a member known beneath it is of the shape its last value has;
+- under a path a preload carried, what crossed is the last, so where only an earlier
+  value held the path's member, the last is named with what it holds;
+- the member stands where its last value stands, the earlier ones being no members, so
+  the order in which names are first read is the order of the members read;
+- a member of the envelope that is not known and is given twice is one member too.
+
+Until that date the walk counted each, `payload.novel` with a count of 2 on one line,
+and under a carried path took both as crossed where one did (issue #53). The line does
+not say that a key stood twice.
 
 **The kinds named `(line)` stay named, and none is left unread on purpose today**, on the
 planning seat's ruling of 2026-12-24. An event of a kind `KNOWN` lacks is said each time
@@ -424,10 +512,45 @@ does not change. So a verb whose reader asks a `session` names the members of a 
 passed over for want of one. A line that is no event is not counted: every reader
 passes it over whole.
 
+**An event passed over for want of a `session` is said, as of 2026-12-24.** The
+envelope of `src/record.rs` holds a `session`, so the verbs that read through it read
+no event without one: `derive`, `preload`, `read`, `compare`, `compare-runs`, `field`,
+`lens` and `acts`. Until that date each passed such an event over without a word, and
+`acts` counted no act of an `admin.act` it had not read. Where the verb's reader asks a
+`session` (`asks_session` in `src/stream.rs`), an event of a kind the crate knows that
+holds none is counted on the `dropped` line under `(no session)`, by its kind:
+
+    {"dropped":[{"kind":"admin.act","path":"(no session)","count":1}]}
+
+- **No `session` is what `src/record.rs` does not take for one**: none, a `null`, a
+  value that is no string, or two.
+- **The members of such an event are named beside the mark as before**, what the line
+  held being no less for who read it.
+- **An event of a kind not known is `(line)` with a `session` or without.** No reader
+  reads it either way, and the one mark says so.
+- **A verb whose reader asks none says no such row**: `runs`, `signals` and
+  `transcript` read the line, so nothing was passed over, and what each answers and
+  says is as it was. The header's `facts`, which are drained beside a reading through
+  `src/record.rs` (section 5), are absent for a run whose events hold no `session`, as
+  before, and the mark is not said for them.
+- **What `derive` answers is as it was**: of a record none of whose events holds a
+  `session` it refuses naming the member, `MemberAbsent`.
+
+**A record none of whose events holds a `session` is refused by that**, under `preload`
+and under `acts`: "the record holds {n} events with no `session`, and {verb} reads no
+event without one: it read none". A refusal names no dropped member (below), so the
+sentence carries the count. Until that date `preload` answered "the record holds no
+event" and `acts` "the record holds no run", of a record that holds both. The smallest
+change is chosen, a word where there was none and a true sentence where there was a
+false one. The envelope of `src/record.rs` asks what it asked, so no verb reads a line
+it did not read before.
+
 **It is bounded however long the record is**: one line, at most 32 names under one member
 and about 256 in all, and a key past either, or longer than 64 bytes, is counted under
 `*` in the member it stands in. So a map whose keys are data is 32 names and one `*`. The
-names and their counts are all that is held. The two marks, `*` and `(shape)`, are no
+names and their counts are all that is held. **The 64 bytes are the key's, as the
+record spelled it**, and not its name's with the escapes, so a name is at most 128
+bytes. The three marks, `*`, `(shape)` and `(no session)`, are no
 key's name and stand under neither bound, a member holding at most one of each, which is
 why the total is about 256. **A member the crate knows is no name either**: `payload`,
 and a member known by a path beneath it, as `stop` and `adapter` are, are named by the
@@ -471,7 +594,8 @@ reasons:
 - the bound under one member is not moved by it: a member's keys were joined in the
   order first read before, and still are.
 
-A mark, `*` or `(shape)`, and a member the crate knows are no names and hold no number.
+A mark, `*`, `(shape)` or `(no session)`, and a member the crate knows are no names and
+hold no number.
 Each joins where the nearest name above it does, or first where none stands above it,
 and takes no place. What an input counted under a member's `*` joins under that
 member's `*`, and a name the join's bounds refuse counts under `*` with all beneath it.
@@ -2253,7 +2377,9 @@ wall readings, and both monotonic readings, each the decimal spelling of an inte
 the end not before the start. A member it does
 not know is passed over, by section 2's reader rule, and no list of verbs is checked, so
 a verb admin gains later is read as any other. A record holding no run refuses, as
-`runs` does. A record whose runs carry no act answers its `total` alone. The reading
+`runs` does. A record none of whose events holds a `session` refuses by that, and an
+`admin.act` passed over for want of one is said (section 2). A record whose runs carry
+no act answers its `total` alone. The reading
 holds one record. Several records at once, with an act standing in two copies read
 once, are a later act's. The act's person is the service's and Weaver Web's record and
 never the agent's, so the reading names none.
@@ -2449,6 +2575,16 @@ crate depending on this one, read from cargo's declared dependencies of every me
 
 - The existing semantic-skip test keeps diagnostic grouping unchanged when
   invented kinds and members appear. It does not watch raw reconstruction.
+- What is decoded as a record is one JSON object, as of 2026-12-24 (`tests/objects.rs`):
+  - an array line is an event to no reader, in the order of each envelope, under
+    `runs`, `transcript`, `signals`, `acts`, `derive` and `preload`, and nothing is said
+    of it. Watched to fail when the trait is derived as before on the envelope of
+    `src/inventory.rs`, of `src/transcript.rs` and of `src/signals.rs`. The verbs that
+    read through `src/record.rs` stand there as a guard, that envelope having taken no
+    array before;
+  - a `lineage`, a `tee` and an entry of its `keys`, a verdict and its `ratio`, and a
+    candidate of `ranked` that is an array are each refused or passed over as malformed,
+    each watched to fail when the trait is derived as before on its type.
 - What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
   - every verb but `lens` and `bar` names it once and last with a count, watched to fail
     when either road leaves a line uncounted, when a verb says nothing, and when a member
@@ -2474,6 +2610,28 @@ crate depending on this one, read from cargo's declared dependencies of every me
     those changes;
   - a key holding a `.` is not known (`src/dropped.rs`), watched to fail when the known
     paths are asked of a key of any spelling;
+  - a key is never read as a mark or as a step (`src/dropped.rs`): keys spelled as each
+    mark, ending as one, and holding a `.` or a `\` each have a path of their own that
+    reads back to the key, in the envelope and in a payload, and an ordinary key is
+    written as it stands. Watched to fail when a key is written as spelled, when any
+    one of the five characters is left out of the escape, and when a name is bounded by
+    its bytes as written. A key spelled `*` is a name under the bound and a kind
+    spelled `*` is a kind, each watched to fail when written as spelled. No known member
+    needs the escape, watched to fail when one is added that does. Every verb writes
+    the two issues' records so (`tests/dropped.rs`), watched to fail under the first of
+    those changes;
+  - a key given twice is one member, the last (`src/dropped.rs`): counted once, named
+    beneath by its last value, of its last value's shape, crossed by its last value,
+    and standing where that value stands. Watched to fail when every member given is
+    walked, when the first is kept, and when the member keeps its first place;
+  - an event passed over for want of a `session` is said where the reader asks one and
+    nowhere else (`src/dropped.rs`), watched to fail when it is counted whatever the
+    reader asks, when a `session` that is no string or one of two is taken for one, and
+    when the count is left out of a join. `acts`, `derive` and `preload` say it and
+    `runs`, `signals` and `transcript` do not (`tests/dropped.rs`), watched to fail when
+    no reader's count asks and when every reader's does. A record with no `session`
+    refuses by what it holds under `acts` and `preload`, each watched to fail when its
+    refusal is as it was;
   - a member the crate knows stands under no bound, so a mark beneath it keeps its name
     beside 32 keys not known and it takes no name's place, watched to fail when a known
     member is bounded as a key is;
@@ -3003,8 +3161,8 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-no-runtime-no-socket-crate` | manifest and source scan: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
-| `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `tests/driver.rs` |
-| `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
+| `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/lineage.rs`, `src/selection.rs`, `src/field.rs`, `tests/driver.rs`, `tests/objects.rs` |
+| `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/stream.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |
