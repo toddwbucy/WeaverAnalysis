@@ -381,7 +381,11 @@ fn paired<'a>(
             (None, None) => return None,
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
-            (Some(a), Some(b)) => a.name.cmp(&b.name),
+            (Some(a), Some(b)) => {
+                #[cfg(test)]
+                tests::COMPARED.with(|count| count.set(count.get() + 1));
+                a.name.cmp(&b.name)
+            }
         };
         Some(match order {
             Ordering::Less => (l.next(), None),
@@ -1385,46 +1389,75 @@ mod tests {
         assert_eq!(spelled(&serde_json::json!(7)), "7");
     }
 
-    /// **Two loads' loops are paired in one pass**: two lists of 60,000
-    /// loops, each laid at its own path, are compared and their paths said
-    /// within a bound a search for each name does not keep. The lists are in
-    /// name order, as `Laid::of` asks, so the pairing walks each once.
+    thread_local! {
+        /// The name comparisons [`paired`] has made on this thread: the
+        /// tests' count of its work, which reads no clock.
+        pub(super) static COMPARED: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+    }
+
+    /// **Two loads' loops are paired in one pass**, counted by the name
+    /// comparisons made and not by a clock: two lists of 1,000 loops under
+    /// the same names take 1,000 comparisons to compare and 1,000 to say
+    /// the paths of, and two lists that share no name, each name falling
+    /// between two of the other's, take one fewer than their sum.
     ///
-    /// The bound is a wall clock's and is set wide: the walk takes a small
-    /// part of a second here, and a search for each name took tens of
-    /// seconds on the same machine.
+    /// The count is `paired`'s own, so what is held is that both functions
+    /// pair through it and that it compares a name once. A search put
+    /// beside the walk, comparing names by another road, is not counted.
     ///
-    /// Perturbation: find each name by a search of the other list, in
-    /// `same_laid` or in `laid_loop_files`, and this fails. Each watched.
+    /// Perturbations: find each name by a search of the other list, in
+    /// `same_laid` or in `laid_loop_files`, and the count is 0; compare a
+    /// pair of names twice in `paired` and it doubles. Each watched.
     #[test]
-    fn two_long_lists_of_laid_loops_are_paired_in_one_pass() {
-        const LOOPS: usize = 60_000;
-        let side = |folder: &str| {
+    fn two_lists_of_laid_loops_are_paired_in_one_pass() {
+        const LOOPS: usize = 1_000;
+        let side = |folder: &str, names: &dyn Fn(usize) -> usize| {
             let entries: Vec<serde_json::Value> = (0..LOOPS)
                 .map(|at| {
+                    let name = format!("loop-{:06}", names(at));
                     serde_json::json!({
-                        "name": format!("loop-{at:06}"),
-                        "file": format!("/{folder}/loop-{at:06}.py"),
+                        "name": name,
+                        "file": format!("/{folder}/{name}.py"),
                         "sha256": LAID_SUM,
                     })
                 })
                 .collect();
             Laid::of(Some(&serde_json::Value::Array(entries)))
         };
-        let (left, right) = (side("one"), side("two"));
+        let compared = |work: &mut dyn FnMut()| {
+            COMPARED.with(|count| count.set(0));
+            work();
+            COMPARED.with(std::cell::Cell::get)
+        };
+        let (left, right) = (side("one", &|at| at), side("two", &|at| at));
         let (Laid::Loops(l), Laid::Loops(r)) = (&left, &right) else {
             panic!("both lists are read");
         };
         assert_eq!((l.len(), r.len()), (LOOPS, LOOPS));
-        let started = std::time::Instant::now();
-        assert_eq!(same_laid(l, r, "run"), Ok(()));
-        let files = laid_loop_files(&left, &right).expect("each loop at two paths");
-        assert_eq!(files.as_array().map(Vec::len), Some(LOOPS));
-        let took = started.elapsed();
-        assert!(
-            took < std::time::Duration::from_secs(5),
-            "pairing {LOOPS} loops took {took:?}"
+        assert_eq!(
+            compared(&mut || assert_eq!(same_laid(l, r, "run"), Ok(()))),
+            LOOPS
         );
+        assert_eq!(
+            compared(&mut || {
+                let files = laid_loop_files(&left, &right).expect("each loop at two paths");
+                assert_eq!(files.as_array().map(Vec::len), Some(LOOPS));
+            }),
+            LOOPS
+        );
+        // No name shared: the evens on the left, the odds on the right.
+        let (evens, odds) = (side("one", &|at| 2 * at), side("two", &|at| 2 * at + 1));
+        let (Laid::Loops(l), Laid::Loops(r)) = (&evens, &odds) else {
+            panic!("both lists are read");
+        };
+        assert_eq!(
+            compared(&mut || {
+                assert!(paired(l, r).all(|pair| pair.0.is_some() != pair.1.is_some()));
+            }),
+            2 * LOOPS - 1
+        );
+        assert_eq!(paired(l, r).count(), 2 * LOOPS);
     }
 
     /// **The load's `loops` is read beside the provenance, from the same

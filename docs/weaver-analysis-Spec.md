@@ -2828,8 +2828,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
     character and on a member that is no string (`src/capture.rs`), watched to fail when
     it falls a character early or late, when bytes are counted, and when the text of a
     member that is no string is quoted;
-  - two lists of 60,000 loops are paired and their paths said within a wall-clock bound
-    (`src/capture.rs`), watched to fail when either is done by a search for each name;
+  - two lists of 1,000 loops are compared, and their paths said, in 1,000 comparisons of
+    names each, and two lists sharing no name are paired in one fewer than their sum
+    (`src/capture.rs`), counted by the pairing itself and by no clock, watched to fail
+    when either is done by a search for each name and when a pair of names is compared
+    twice. A search put beside the walk is not counted and is held by no test;
   - a laid loop's `sha256` of another shape, its `file` that is no string and a loop with
     no sum each refuse, named, in that order, watched to fail when any string is a sum,
     when the case is folded, when either shape is read as none named, and when a loop
