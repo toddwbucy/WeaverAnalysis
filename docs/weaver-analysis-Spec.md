@@ -3065,6 +3065,13 @@ section 4.
 - **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
   `s121`'s reply, read in the shape of ours, and the rate's token count, read at
   `gate.output_tokens`.
+- **The failure sort's three readings to rule on, opened 2026-12-24** (section 10):
+  - the combining order, under which a task is a wrong library call only where every
+    traceback read is one, against the order that takes any wrong library call first;
+  - what `environment` holds: every operating system's type, the answer's own `raise`
+    of one included, and a test's double met where the real thing was wanted;
+  - whose a frame of `solution.py` is, read from its function's name and its line,
+    since the record does not say where the tests begin.
 - **A turn that says it is the unload's, opened 2026-12-24.** Section 5 tells the
   wind-down by what its turn does not hold, so a last turn that never closed, or one with
   a line missing, is `unsettled`. `weaver-trace-Spec` section 3 already says
@@ -3856,3 +3863,292 @@ path, by the path resolved, or by its device and inode, so a hard link to an inp
 refused too. The
 status is 0 where the bar holds, 1 where it fails and 2 where the verb refuses, so a
 scoring step tells a failed bar from an input it could not read.
+
+## 10. The failure sort
+
+**`failures` sorts a scored run's failed tasks by how each failed, as of 2026-12-24**,
+on the operator's purpose of that date: to part a wrong library call from wrong logic,
+so that an arm which looks a library's documents up can later be scored against the
+sort. It reads no trace, and none of the earlier sections' rules binds it. Its input is
+the failure text the scoring side writes, and it scores nothing and judges nothing:
+the verdicts are the scorer's (section 9), and this reading says only how each failed
+task failed.
+
+**The rules are a closed table, written here before the code.** A rule reads the
+status, the exception's type, the first line of its message by fixed forms, the frame
+it was raised in, and whether the answer stood on the stack. No rule names a task, a
+benchmark or a library, and none is fitted to one task's text. Every task gets one
+class and the row that gave it, by the row's name. Where the text does not decide, the
+class is `unsorted` and the row says why: an unsorted share that is honest is worth
+more than a class that is guessed.
+
+**The six classes:**
+- `wrong-library-call`: the answer called a library by a name, a signature or an
+  argument's type the library does not take. The standard library is a library.
+- `wrong-logic`: the answer ran and gave or did the wrong thing: a check failed, a
+  value was wrong, or its own code refused.
+- `malformed`: there was nothing to run.
+- `environment`: the world the test built refused: the operating system, or a test's
+  double that the answer met where the real thing was wanted.
+- `limit`: a limit of the run was reached.
+- `unsorted`: none of the above is shown.
+
+**A failure text** is one JSON line per task that did not pass, written by a second run
+of each scored reply, apart from the scoring, that keeps the text of each failure. The
+reading takes:
+- `task_id`;
+- `status`, in the scorer's spelling (section 9);
+- `tracebacks`, a list, each with its `text` and `cut_bytes`, the bytes cut from the
+  text where it was longer than the run kept;
+- `reply_reason`, where it is a string, carried to the answer and never read by a row.
+
+Every other member is passed over: `stdout`, `stderr`, `returncode`, `seconds`,
+`traceback_file_bytes`, a traceback's `where` and `bytes`, and `base`. **`base` is not
+sorted.** It is HumanEval+'s base tests alone, a second result for the same answer,
+which section 9 records and does not judge. A task fails by `status`, the benchmark's
+own tests, and that failure is the one sorted. A traceback's `where` is not read
+either, since its frames say what it says.
+
+**It refuses**, naming the file and the line: a file it cannot read or that is not
+UTF-8, a line that is no JSON object, a line with no `task_id`, a task standing twice,
+a `status` that is absent or no string, a `status` the table has no row for, `pass`
+among them, `tracebacks` absent or no list, and a traceback that is no object or
+lacks a `text` that is a string or a `cut_bytes` that is a count. An empty line is
+passed over. A file holding no task answers its counts alone.
+
+**A traceback's grammar** is Python's own. The text is read line by line, and its
+closing empty lines are dropped. It is one or more blocks. A block is:
+1. the line `Traceback (most recent call last):`;
+2. its frames, outermost first. A frame is a line `  File "<path>", line <n>, in
+   <function>`, or the same with no `, in <function>`, which is how a syntax error
+   names its place. The path ends at the last `", line ` of the line. Each line after
+   it that begins with four spaces is that frame's: the first is its source line and
+   the rest are passed over. A line that begins `  [Previous line repeated ` is passed
+   over;
+3. the exception line, the first line that is neither: `<type>` alone, or `<type>:
+   <message>`, cut at its first `: `. The type is a dotted name of ASCII letters,
+   digits and underscores, none of its parts empty or opening with a digit;
+4. the rest of its message, passed over. Only the exception line's part is read.
+
+A block ends at the text's end, or where the next four lines are an empty line, one of
+Python's two chain lines (`During handling of the above exception, another exception
+occurred:` and `The above exception was the direct cause of the following
+exception:`), an empty line, and the next block's first line. **A text that is not in
+this grammar is not guessed at**: it sorts `unsorted` by `traceback-unread`. A text
+with `cut_bytes` above 0 sorts `unsorted` by `traceback-cut` and is not parsed, since a
+cut can take the exception line or the frames between.
+
+**A frame is one of four kinds**, by its path and its function:
+- `runner`: a path that begins `WORK/`, or `<call>`, the scorer's own program and the
+  call it compiles;
+- `test` or `answer`: the path `solution.py`, the one file that holds the answer and
+  then the tests. In this order:
+  1. a frame with no function, or the function `<module>`, is the answer's. The
+     tests' own module level is the benchmark's and loads under a right answer;
+  2. a function that begins `test`, or is `setUp`, `tearDown`, `setUpClass`,
+     `tearDownClass` or `check`, is the test's;
+  3. a function that begins `<`, a comprehension, a generator expression or a lambda,
+     takes the kind of the nearest frame before it in its block that stands in
+     `solution.py` and is none of these, and is the answer's where none stands;
+  4. a function whose line is past the record's least test line is the test's. The
+     least test line is the least line of any frame row 2 names, over every traceback
+     of the record that parses. The tests stand after the answer in the file, so a
+     function below a test is the test's own helper;
+  5. any other is the answer's;
+- `test` again: a path that holds `/unittest/`, the standard library's test package,
+  whose doubles and assertion methods are the test's;
+- `library`: every other path, the standard library's among them.
+
+**The record does not say where the tests begin**, so row 5 reads a test's helper
+that is defined above every failing test as the answer's. A test's helper mostly holds
+its checks, and a failed check is an `AssertionError`, which row `assertion` sorts the
+same from either side, so the misreading moves a class only where a helper fails some
+other way. The line the tests begin at, written in the record, would close it, and is
+the scoring side's to write.
+
+**Which traceback is read.** One that is cut or not in the grammar is sorted as above,
+whatever it held. Any other is read where a frame of its last block stands in
+`solution.py`. One that holds none is the runner's own word that a failure was seen,
+its `assert` that the suite passed, and sorts nothing.
+
+**Which block is read.** The last block is the exception that ended the test, and its
+frames are the whole stack. **The answer stood on the stack** where any of them is the
+answer's, or where an earlier block is the one read. The block read is the last one,
+and then, as long as the block before the one read opens in the answer's frame, that
+block before. An exception is caught in the frame its block opens in, so a block that
+opens in the answer's frame was caught by the answer, which raised the next while it
+handled the first: the first is the failure and the next is the answer's word about
+it. A block that opens in a library's frame was caught and said again by the library,
+and a test's by the test, and there the later block is the one read. **The raising
+frame** is the last frame of the block read, and `none` where it has no frame.
+
+**The status rows**, read first:
+
+| Row | A `status` of | Class |
+| --- | --- | --- |
+| `timeout` | `timeout` | `limit` |
+| `no-reply` | `no_reply` | `malformed` |
+| `syntax` | `error:SyntaxError`, `error:IndentationError` or `error:TabError` | `malformed` |
+| `killed` | `killed:SIGNAL` | `unsorted` |
+| `exit` | `exit:CODE` | `unsorted` |
+
+`fail`, and `error:NAME` with any other name, send the task to its tracebacks. Each
+row's reason, in a sentence:
+- `timeout`: the run's clock ended it, whatever its tests had said by then.
+- `no-reply`: there was no reply to run.
+- `syntax`: the file did not compile, so no test ran. The status says it, and no
+  traceback is asked for.
+- `killed` and `exit`: no file this section was written against holds one, and what
+  each means of the answer is the scorer's to state before a row sorts it.
+
+**The traceback rows**, read in this order for the block read, the first that fits
+giving the class:
+
+| Row | Fits where | Class |
+| --- | --- | --- |
+| `assertion` | the type is `AssertionError` | `wrong-logic` |
+| `memory` | the type is `MemoryError` | `limit` |
+| `os-error` | the type is one of the operating system's (below) | `environment` |
+| `answer-raised` | the raising frame is the answer's and its source line is a `raise` statement | `wrong-logic` |
+| `outside-answer` | the answer did not stand on the stack | `wrong-logic` |
+| `test-double` | the message holds `Mock` | `environment` |
+| `double-raised` | the raising frame is the test's | `wrong-logic` |
+| `import-name` | the type is `ImportError` or `ModuleNotFoundError` and the message begins `No module named ` or `cannot import name ` | `wrong-library-call` |
+| `none-value` | the type is `TypeError` or `AttributeError` and the message holds `NoneType` | `wrong-logic` |
+| `signature` | the type is `TypeError` or `AttributeError` and the message holds a signature form (below) | `wrong-library-call` |
+| `attribute-of-module` | the type is `AttributeError` and the message begins `module '` and holds `' has no attribute ` | `wrong-library-call` |
+| `attribute-of-type` | the type is `AttributeError` and the message begins `type object '` and holds `' has no attribute ` | `wrong-library-call` |
+| `attribute-of-value` | the type is `AttributeError`, the message begins `'` and holds `' object has no attribute `, and the name between is one of the language's value types (below) | `wrong-logic` |
+| `attribute-of-object` | the same form with any other name between | `wrong-library-call` |
+| `attribute-unread` | the type is `AttributeError`, in none of these forms | `unsorted` |
+| `value-type` | the type is `TypeError`, the raising frame is not a library's, and the message holds an operator form (below) | `wrong-logic` |
+| `argument-type` | the type is `TypeError` | `wrong-library-call` |
+| `name-undefined` | the type is `NameError` or `UnboundLocalError` | `wrong-logic` |
+| `value-in-library` | the type is one of the value types (below) and the raising frame is a library's | `wrong-logic` |
+| `value-in-answer` | the type is one of the value types, raised elsewhere | `wrong-logic` |
+| `unread-type` | any other type | `unsorted` |
+
+A type is matched whole, so a library's `errors.ValueError` is no `ValueError`. Each
+row's reason, in a sentence:
+- `assertion`: a check failed, the test's on what the answer gave or did, or the
+  answer's own, and a failed check is a wrong value whichever frame raised it.
+- `memory`: the run's memory bound was reached.
+- `os-error`: the operating system refused a path or a call, and no text says whether
+  the path was the answer's mistake or the test's world. The answer's own `raise` of
+  one of these types is sorted here too, so the same missing path is one class whether
+  the answer looked first or let the call fail.
+- `answer-raised`: the answer's own check refused what the test handed it, which is
+  the answer's logic whatever type it chose to raise.
+- `outside-answer`: the answer had returned, or was refused at its own signature, so
+  what failed is what it gave back or left behind.
+- `test-double`: a test's double reached an operation that wanted the real thing, so
+  the answer took a road the test did not lay, and no document of the library's would
+  have told it which road the test laid.
+- `double-raised`: the test's double raised it, a fault the test planted, and the
+  answer did not answer the fault as the test asked.
+- `import-name`: the answer named a module, or a name in one, that the installed
+  library does not hold.
+- `none-value`: a `None` stood where a value was wanted, which is the answer's flow
+  and not a call's form.
+- `signature`: a call's arguments did not fit the callee's signature, by Python's own
+  message for it.
+- `attribute-of-module` and `attribute-of-type`: the answer asked a module or a class
+  for a name it does not hold.
+- `attribute-of-value`: the value in hand was a plain value of another type than the
+  answer took it for, which is the answer's flow.
+- `attribute-of-object`: the answer asked an object for a name its type does not
+  hold, or handed a library an object of the wrong type, and the type's documents say
+  what it holds.
+- `attribute-unread`: an `AttributeError` in a library's own words is not read.
+- `value-type`: an operator or protocol of the language met a value of the wrong
+  type in the answer's own frame, which is the answer's flow.
+- `argument-type`: a callee refused the type of an argument: a library's frame
+  raised it, or a callee with no frame of its own did, a built-in or a compiled
+  function.
+- `name-undefined`: the answer used a name it never bound or imported, which is its
+  own text and no library's.
+- `value-in-library` and `value-in-answer`: an operation refused a value, a key or
+  an index, which is the answer having computed or carried the wrong thing. The two
+  rows part by frame so the library's can be read apart: a library that refuses the
+  form of an argument with a `ValueError` is sorted here though it is a wrong call,
+  since the type does not part the two.
+- `unread-type`: a type no row names, a library's own among them, says nothing this
+  table reads.
+
+**The closed lists.**
+- The operating system's types: `OSError`, `IOError`, `EnvironmentError`,
+  `FileNotFoundError`, `FileExistsError`, `NotADirectoryError`, `IsADirectoryError`,
+  `PermissionError`, `BlockingIOError`, `ChildProcessError`, `ConnectionError`,
+  `BrokenPipeError`, `ConnectionAbortedError`, `ConnectionRefusedError`,
+  `ConnectionResetError`, `InterruptedError`, `ProcessLookupError` and `TimeoutError`.
+- The value types: `ValueError`, `KeyError`, `IndexError`, `ZeroDivisionError`,
+  `OverflowError`, `ArithmeticError`, `FloatingPointError`, `UnicodeError`,
+  `UnicodeDecodeError`, `UnicodeEncodeError`, `UnicodeTranslateError`, `StopIteration`
+  and `RecursionError`. `LookupError` alone is not among them: a library raises it
+  for a resource it could not find.
+- The language's value types, for `attribute-of-value`: `str`, `bytes`, `bytearray`,
+  `int`, `float`, `complex`, `bool`, `list`, `tuple`, `dict`, `set`, `frozenset` and
+  `range`.
+- The signature forms, each a part of one of Python's own messages: `got an
+  unexpected keyword argument`, `got multiple values for argument`, `got multiple
+  values for keyword argument`, `required positional argument`, `required
+  keyword-only argument`, `positional argument but`, `positional arguments but`,
+  `takes no arguments`, `takes no keyword arguments`, `takes exactly`, `takes at
+  most`, `takes at least`, `is an invalid keyword argument for`, `needs an argument`,
+  `missing a required argument`, `too many positional arguments`, ` argument, got `
+  and ` arguments, got `, the last two with the space before them.
+- The operator forms, likewise: `unsupported operand type(s) for `, ` object is not
+  subscriptable`, ` object is not iterable`, ` object is not callable`, ` object is
+  not an iterator`, `cannot unpack non-iterable `, ` has no len()`, ` not supported
+  between instances of `, ` indices must be integers`, ` object cannot be interpreted
+  as an integer`, `can only concatenate `, `unhashable type: `, ` object does not
+  support item assignment`, ` object does not support item deletion`, `can't multiply
+  sequence by non-int` and `bad operand type for `, each with the spaces shown.
+
+**A task with several tracebacks takes one class**, by the combining rows:
+
+| `combined` | Where | The task's class and row |
+| --- | --- | --- |
+| `status` | a status row sorted it | that row's |
+| `none` | no traceback was read | `unsorted`, by the row `no-traceback` |
+| `one` | one traceback was read | its own |
+| `agreed` | several were read and sorted to one class | that class, by the row of the first of them |
+| `precedence` | several were read and sorted to more than one class | the first of `limit`, `wrong-logic`, `environment`, `unsorted` and `wrong-library-call` that any of them holds, by the row of the first of them in that class |
+
+The first is the first in the record's order. **A task is a wrong library call only
+where every traceback read is one.** That is the task a lookup of the library's
+documents could turn by itself: any other failure leaves the task failing when every
+call is mended, so the task takes that failure's class. Among the others a limit
+reached comes first, since it ended the run; a settled fault of the answer's logic
+comes before a refusal of the test's world; and a failure that was read comes before
+one that was not. The reading under the other order is kept on the line: `classes`
+counts the tracebacks of each class, so the tasks holding any wrong library call can
+be counted from the answer without a second sort.
+
+**The answer goes to standard output as JSON lines**, as `acts` writes its own
+(section 5), each told by its `line`:
+- one `task` line per task, in the file's order: `task_id`, `status`, `class`, `rule`
+  and `combined`. Where a traceback gave the row and was parsed, it carries the
+  exception's `type`, `raised_in` (`answer`, `test`, `library`, `runner` or `none`)
+  and `in_answer`. Where tracebacks were read, it carries `tracebacks`, their count,
+  and `classes`. It carries `reply_reason` where the record's is a string;
+- one `class` line per class, all six, in the order above: its count of `tasks`;
+- one `rule` line per row, every row of the three tables in their order, with
+  `no-traceback`, `traceback-cut` and `traceback-unread` last: its `class`, the
+  `tasks` whose line names it, and the `tracebacks` it sorted, so a row that sorts
+  nothing or nearly everything is seen;
+- one `total` line: `tasks`, `tracebacks` read, `table`, the date of this table, and
+  `input`, the file's `sha256` and `bytes`.
+
+**No line carries a message, a source line, a path or any output of the run.** A type
+is a dotted name and the rest are this table's own words, so the answer can be carried
+where the failure text cannot. Nothing is written before the whole file is read, so a
+refusal writes no line of the answer. The status is 0 where it answers and 1 where it
+refuses. The verb takes the file's path and carries no header: it is no reading of a
+record, as `bar` is none.
+
+**What the table does not read.** It reads no standard output and no standard error,
+so a failed task whose run kept no traceback is `unsorted` by `no-traceback` even
+where its output names an exception. It reads the first line of a message alone. It
+does not know a library's own exception types. And it cannot tell a missing path that
+is the answer's mistake from one the sandbox lacks: both are `environment`.
