@@ -63,12 +63,13 @@ diagnostic load, below.
     src/inventory.rs  the runs a record holds, listed on the drain, section 5
     src/header.rs     the header every reading's first line carries, section 5
     src/transcript.rs one run's turns, messages and generations in order, section 5
+    src/turns.rs      whose each turn is, the loop's or the unload's own, section 5
     src/acts.rs       the admin acts a record carries, with their times, section 5
     src/clear.rs      where a `state.clear` stands, section 8.3
     src/bar.rs        the bar judge, a harness run's replies against its bar, section 9
 
-Twenty-four rows for the twenty-four files the tree holds: `src/lib.rs` and the
-twenty-two modules it declares beside itself, twenty-three library files in all, and
+Twenty-five rows for the twenty-five files the tree holds: `src/lib.rs` and the
+twenty-three modules it declares beside itself, twenty-four library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1693,7 +1694,8 @@ picker. One JSON line per run, in the order each run first landed:
   spelled it and absent where the record lacks it or wrote `null`;
 - `loaded` and `unloaded`;
 - `whole`, and the run's `digest` when whole;
-- the count of distinct `turns`;
+- the count of distinct `turns`, and beside it `loop_turns`, `wind_down_turns` and
+  `unsettled_turns`, the three it is made of (below);
 - the count of `generations`, each `model.measurement` whose drawn tokens read, which is
   each entry `signals` writes for the run.
 
@@ -1705,6 +1707,64 @@ no digest, for the reason the summary's is absent: it cannot vouch for bytes it 
 see whole. **It refuses nothing a record can hold.** A record of several runs, a partial
 run and a run written before a member existed are each listed as they are. Only a
 record holding no run refuses.
+
+**The unload's own turn is counted apart, as of 2026-12-24, in `src/turns.rs`.** At a
+graceful unload the harness runs one turn of its own, the wind-down, which asks the
+model where the work stands. It stands on the record as any turn does, and no loop was
+asked for it. Three readings say which turn it is:
+- `runs` keeps `turns`, the total, and splits it in three beside it: `loop_turns`,
+  `wind_down_turns` and `unsettled_turns`. They sum to `turns`. `turns` keeps its
+  meaning because a member is never repurposed (`weaver-analysis-web-contract` section
+  7). `generations` still counts every entry `signals` writes, the wind-down's too, since
+  the transcript joins the series on that index.
+- `transcript` writes `turn_kind`, `wind_down` or `unsettled`, on every line of such a
+  turn, and `signals` writes it on the entry of such a turn's generation. **It is absent
+  on a loop's turn**, and in a replay, whose turns are another run's: a replay carries
+  none of the three counts either. The points and the spikes are as before.
+
+No other reader counts turns. `compare-runs` pairs generations, and the wind-down's is
+compared as any other is: two loads of one seat run it alike.
+
+**The rule reads the turn's shape and never its words.** The harness authors one
+`loop.ask` for each ask of a loop, a decode that halted or failed among them, before the
+loop hears the answer, and only a decode authors a turn's `message.user`. The wind-down
+goes to the model with no loop between. So a turn is the wind-down's where all of these
+hold:
+- it is the run's last turn, since the harness runs none after it;
+- its lines run from its `turn.started` to its `turn.closed` with no sequence missing;
+- it holds a `message.user` and no `loop.ask`, and its start names no `source` and no
+  `loop`;
+- its close is `clean` with a null `reply` and it holds a `model.output`, or it is
+  `stopped` for `unload`, `refused` or `fault`, the closes of a wind-down that was cut or
+  failed, in a run that holds a `loop.ask` in some turn.
+
+**A null `reply` alone does not tell it**, because a loop that ended its pass with no
+reply writes the same close. That loop's turn holds its `loop.ask`, or holds no message
+at all. A run a forced unload ended holds no wind-down, and neither does one whose worker
+died before its leave.
+
+**What the record does not settle is counted under its own name and never guessed.** The
+last turn is `unsettled` where nothing in it says it is a loop's and the rule above does
+not hold:
+- it never closed, so the worker died in a loop's first decode or in the wind-down;
+- a line of it is missing, by a `gap` or one that did not parse, and may have been its
+  `loop.ask`;
+- its close is `clean` with no `reply` member, as records before 2026-12-03 write it;
+- it was stopped by an unload, a refusal or a fault in a run holding no `loop.ask`, which
+  may be a record from before that kind.
+
+An earlier turn with the wind-down's shape is `unsettled` too, since no harness writes
+one. Section 7 says what WeaverAgent would write to settle the first two.
+
+```graph
+node: analysis-wind-down-turn-is-counted-apart
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-wind-down-turn-is-counted-apart
+```
 
 **One run's transcript is read, as of 2026-12-02, in `src/transcript.rs` under the verb
 `transcript`.** It is the text a front end shows above the series: the run's turn
@@ -2128,6 +2188,19 @@ crate depending on this one, read from cargo's declared dependencies of every me
     record's spelling, each watched to fail under its own change;
   - runs list in landing order and an empty record refuses, watched to fail when the
     entries are sorted and when an empty record lists as success.
+- The unload's own turn is counted apart, as of 2026-12-24 (`tests/turns.rs`), on
+  records built in the test:
+  - `runs`, `transcript` and `signals` each say it, watched to fail when it is counted
+    with the loop's turns and when either mark is dropped;
+  - a loop that ended with no reply is a loop's turn, watched to fail when a null `reply`
+    alone is taken as the mark and when a turn with no message is not read as a loop's;
+  - a wind-down cut or failed is still apart, watched to fail when no stopped close is
+    taken;
+  - a turn the record does not settle is said so, watched to fail when a missing line is
+    not looked for, when a stopped close asks for no `loop.ask` in the run, when a
+    following turn is not looked for, and when an unsettled turn is read as a loop's;
+  - a start naming a source is a loop's and a replay sorts none, each watched to fail
+    under its own change.
 - One run's transcript reads in landing order and joins the series
   (`tests/transcript.rs`):
   - the real record's runs read as turn, messages, generation, message and close, with
@@ -2517,6 +2590,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs`, `tests/recordings.rs` |
 | `analysis-feed-event-crosses-byte-for-byte` | perturbation: `src/input.rs`, `src/main.rs`, `tests/store.rs` |
 | `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
+| `analysis-wind-down-turn-is-counted-apart` | perturbation: `src/turns.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `tests/turns.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -2539,6 +2613,14 @@ section 4.
 - **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
   `s121`'s reply, read in the shape of ours, and the rate's token count, read at
   `gate.output_tokens`.
+- **A turn that says it is the unload's, opened 2026-12-24.** Section 5 tells the
+  wind-down by what its turn does not hold, so a last turn that never closed, or one with
+  a line missing, is `unsettled`. `weaver-trace-Spec` section 3 already says
+  `turn.started` carries `source` and `loop`, absent on Loop 0's own turn, and the harness
+  writes neither on any turn as read at WeaverAgent `daa11927`. Writing them on every
+  loop's turn would let its presence settle a turn from its first line; a mark on the
+  wind-down's own `turn.started` would settle both ways, an absence included. That is
+  WeaverAgent's to write.
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
@@ -2619,13 +2701,15 @@ reads them was written on 2026-12-16 in `src/clear.rs` and `src/transcript.rs`.
   optional (8.1).
 - `state.clear` names the routes table too: the nine, or `routes` alone (8.3).
 - A `translate` ask's `loop.ask` carries `translate_ns`, and a `script` ask's carries
-  `script_ns`. **No reader here reads `loop.ask`**, and the diagnostic vocabulary does
-  not name it, so nothing changes. The contract's set-aside of the two (its section 6,
+  `script_ns`. **No reader here reads a member of `loop.ask`**, only that a turn holds
+  one (section 5, as of 2026-12-24), and the diagnostic vocabulary does not name it, so
+  nothing changes. The contract's set-aside of the two (its section 6,
   step 1) is the replay comparison's, which this crate does not run. The preload
   carries `loop.ask` by the election, as before.
 - `StopReason` gains `held`: a pass a hold ended without a release closes
-  `Stopped { reason: held }`. **No reader here parses a close**: the transcript splices
-  it as the record spelled it, so nothing changes, and a guard holds that.
+  `Stopped { reason: held }`. The transcript splices a close as the record spelled it, so
+  nothing changes there, and a guard holds that. **`src/turns.rs` alone reads one**, as of
+  2026-12-24, and takes `held` as a loop's.
 
 **Every reader but `transcript` and the ordinary preload reads them under section 2's
 rule.** A reader skips a kind it does not know and ignores a member it does not know. A
@@ -3004,7 +3088,7 @@ passes on the act's branch, but those this list names as guards:
   ask's `loop.ask` after the end reads clean, and inside a hold with no end it is
   refused. Letting a `loop.ask` stand in a hold fails.
 - A close `Stopped { reason: held }` is shown as the record spelled it. It is a guard
-  that passes on main, since no reader parses a close.
+  that passes on main, since the transcript parses no close.
 - A `state.write`'s `origin` and `derived_from` cross as the record spells them.
   Dropping them, defaulting the origin, or inferring it from the content fails. It is a
   guard that passes on main, since 8.4 needs no new code.

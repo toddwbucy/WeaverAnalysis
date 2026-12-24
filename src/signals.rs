@@ -5,6 +5,7 @@
 //! conforms: analysis-signals-keep-absence
 //! conforms: analysis-summary-reports-residency
 //! conforms: analysis-summary-reports-the-record-identity
+//! conforms: analysis-wind-down-turn-is-counted-apart
 //!
 //! The per-position signals, read as a series, per `weaver-analysis-Spec`
 //! section 5 as of 2026-09-05.
@@ -25,6 +26,7 @@
 use crate::deposit::{CodeIdentity, Deposit};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
+use crate::turns::{TurnKind, Turns};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
@@ -53,6 +55,10 @@ pub struct Point {
 pub struct GenerationSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
+    /// `wind_down` or `unsettled` where the generation's turn is not a
+    /// loop's, or not known to be, per `turns.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_kind: Option<TurnKind>,
     /// The measurement's `perplexity`, held as f64 because the record spells
     /// one: an f32 would write a shorter number than the record holds.
     #[serde(
@@ -227,6 +233,7 @@ struct Run {
     pending: Option<Generation>,
     prefix: Option<u64>,
     entries: Vec<usize>,
+    turns: Turns,
     sampling: Option<serde_json::Value>,
     weights: Option<String>,
     verdict: Option<Verdict>,
@@ -251,8 +258,7 @@ struct Generation {
 // to require its full envelope. No missing session is manufactured for it.
 #[derive(Deserialize)]
 struct SignalEvent {
-    #[serde(rename = "sequence")]
-    _sequence: String,
+    sequence: String,
     session: Option<String>,
     run: String,
     turn: Option<String>,
@@ -316,6 +322,8 @@ impl Signals {
             run.session = Some(session.clone());
         }
         let payload = event.payload.as_deref();
+        run.turns
+            .observe(&event.kind, event.turn.as_deref(), &event.sequence, payload);
         let member = |key: &str| payload.and_then(|p| value_at(p, key));
         // A member carried whole, as the record spelled it; a `null` is a
         // member the record did not fill and crosses absent.
@@ -522,7 +530,7 @@ impl Reader for Signals {
     fn event(&mut self, event: &Event) -> Step {
         self.observe(
             SignalEvent {
-                _sequence: event.envelope.sequence.clone(),
+                sequence: event.envelope.sequence.clone(),
                 session: Some(event.envelope.session.clone()),
                 run: event.envelope.run.clone(),
                 turn: event.envelope.turn.clone(),
@@ -548,7 +556,16 @@ impl Reader for Signals {
     /// closed, which is their stated answer: each describes a whole run and
     /// a partial one cannot vouch for either. The verdict is a fact the
     /// record holds, and its absence would say no score was taken.
+    ///
+    /// **Whose turn each entry's is settles here too**, since a turn is known
+    /// to be the run's last only once the run's lines are done.
     fn end(&mut self) -> Step {
+        for run in self.runs.values() {
+            for index in &run.entries {
+                let entry = &mut self.series.generations[*index];
+                entry.turn_kind = run.turns.apart(entry.turn.as_deref());
+            }
+        }
         match self.runs.iter().find(|(_, run)| run.verdict.is_some()) {
             Some((name, _)) => Step::Refuse(format!(
                 "run {name} is scored and the record ends before its unload, so the verdict has no closing generation to cross on"

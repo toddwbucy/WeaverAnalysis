@@ -1,5 +1,6 @@
 //! conforms: analysis-spec-15-records-are-read
 //! conforms: analysis-feed-says-every-break
+//! conforms: analysis-wind-down-turn-is-counted-apart
 //!
 //! One run's transcript, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: its turn boundaries, its messages and its generations, one
@@ -49,6 +50,7 @@ use crate::feed::Break;
 use crate::input::BreakEntry;
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
+use crate::turns::{TurnKind, Turns};
 
 /// One line of the transcript.
 #[derive(Debug, Serialize)]
@@ -56,6 +58,10 @@ pub struct Line {
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
+    /// On every line of a turn that is not a loop's, or not known to be:
+    /// `wind_down` or `unsettled`, per `turns.rs`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_kind: Option<TurnKind>,
     /// The envelope's sequence: every line's but a break's, which stands
     /// where no event did.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,6 +141,7 @@ impl Line {
         Self {
             kind: kind.to_string(),
             turn,
+            turn_kind: None,
             sequence: Some(sequence),
             role: None,
             content: None,
@@ -319,6 +326,8 @@ pub struct Transcript {
     landings: HashMap<String, (usize, bool)>,
     /// Each landing line a match names, to that match's line.
     named: HashMap<usize, usize>,
+    /// The run's turns, by whose each is.
+    turns: Turns,
 }
 
 impl Transcript {
@@ -339,13 +348,18 @@ impl Transcript {
             open_hold: None,
             landings: HashMap::new(),
             named: HashMap::new(),
+            turns: Turns::default(),
         }
     }
 
     /// The lines as the transcript writes them: each save or append a match
     /// names directly under that match, an append no match names where it
-    /// landed, and a write no match names left out.
+    /// landed, and a write no match names left out. **Each line of a turn
+    /// that is not a loop's says so**, which only the run's end settles.
     pub fn finish(&mut self) {
+        for line in &mut self.lines {
+            line.turn_kind = self.turns.apart(line.turn.as_deref());
+        }
         let landing: HashMap<usize, bool> = self.landings.values().copied().collect();
         let mut under: HashMap<usize, usize> = HashMap::new();
         for (&landed, &by) in &self.named {
@@ -412,6 +426,12 @@ impl Transcript {
             ));
         }
         let payload = envelope.payload.as_deref();
+        self.turns.observe(
+            &envelope.kind,
+            envelope.turn.as_deref(),
+            &envelope.sequence,
+            payload,
+        );
         let spliced = |key: &str| {
             payload
                 .and_then(|p| value_at(p, key))

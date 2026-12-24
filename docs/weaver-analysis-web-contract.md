@@ -233,7 +233,13 @@ series by joining on the run and that index, with no alignment of tokens to char
 As of 2026-12-22 a generation line also carries its measurement's `input_count`,
 `prefill_ns` and `decode_ns`, and the context's `resident`, `resident_before` and
 `residual`, printed and never judged (`weaver-analysis-Spec` section 5). The summary's
-entries do not move.
+entries do not move. As of 2026-12-24 every line of a turn that is not a loop's carries
+`turn_kind`: `wind_down` for the turn the harness runs for itself at an unload, and
+`unsettled` where the record does not say which a run's last turn is
+(`weaver-analysis-Spec` section 5). **Its absence means a loop's turn, or a replay's, or
+an emitter older than this clause.** The `runs` reading tells the last apart: an entry
+of a serving run carries `loop_turns`, `wind_down_turns` and `unsettled_turns` beside
+`turns`, always all three, and they sum to it.
 The record carries the drawn tokens as identifiers and each generation's text whole, and
 no per-token text, so no reading derives one.
 
@@ -254,7 +260,8 @@ its perplexity where the record holds one, **the resident count at the
 generation's close beside the count of output tokens**, which are what
 section 3's conversion reads, and **the weights hash the generation's
 measurement carries**, the record's identity of the artifact per
-`weaver-spu-Spec` section 3, spelled as the record spelled it.
+`weaver-spu-Spec` section 3, spelled as the record spelled it. As of 2026-12-24 an entry
+carries `turn_kind` too, on the terms of section 2.1's transcript line.
 
 **The weights hash is per generation on the wire and once per run in the
 reader's row.** A run admits one artifact, so its generations agree, and a
