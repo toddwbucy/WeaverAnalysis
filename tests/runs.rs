@@ -1,3 +1,5 @@
+//! conforms: analysis-loop-file-matches-by-its-sha256
+//!
 //! The watches of `compare-runs`, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: an equal pair is identical, each input difference refuses
 //! naming what differs, and a changed entropy names its turn.
@@ -397,6 +399,220 @@ fn what_cannot_be_compared_refuses() {
     );
     let stderr = refusal(&compare_runs(&[&path, "--runs", "a,z"]));
     assert!(stderr.contains("holds no run z"), "{stderr}");
+}
+
+/// Two invented sums and two invented folders: no test here reads a real
+/// loop file, and none of these names one.
+const SUM_ONE: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+const SUM_TWO: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+const PATH_ONE: &str = "/srv/one/loop/main.py";
+const PATH_TWO: &str = "/srv/two/loop/main.py";
+
+/// A composer naming a loop file by its path and its sum.
+fn file_loop(file: &str, sum: &str) -> String {
+    format!(r#"{{"binary":"worker","file":"{file}","sha256":"{sum}"}}"#)
+}
+
+/// `compare-runs` over runs `a` and `b` as `two_turns` writes them, each
+/// under the composer given, spliced as spelled.
+fn composed_pair(left: &str, right: &str) -> Output {
+    let scratch = Scratch::new();
+    let under = |run: &str, composer: &str| {
+        let text = two_turns(run, SECOND);
+        let from = r#"{"composer":{"binary":"worker"}}"#;
+        assert_eq!(text.matches(from).count(), 1, "one load in run {run}");
+        text.replace(from, &format!(r#"{{"composer":{composer}}}"#))
+    };
+    let path = scratch.write("pair.ndjson", &(under("a", left) + &under("b", right)));
+    compare_runs(&[&path])
+}
+
+/// **One loop file kept at two paths compares, and the verdict says the two
+/// paths**, per `weaver-analysis-Spec` section 5 as of 2026-12-24: two runs
+/// whose composers name one sha256 under two folders are identical, and the
+/// line carries `loop_file` with the sum and each side's path. A pair naming
+/// one path carries no `loop_file`, so what compared before reads as it did.
+/// A divergence across two paths carries the member too.
+///
+/// Perturbations: put the whole-composer equality back and the first case
+/// refuses; write `loop_file` on every verdict and the one-path case carries
+/// it; leave it off a divergence and the last case fails. Watched under
+/// each.
+#[test]
+fn one_loop_file_at_two_paths_compares() {
+    let out = composed_pair(&file_loop(PATH_ONE, SUM_ONE), &file_loop(PATH_TWO, SUM_ONE));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v = verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert_eq!(
+        (v["generations"].as_u64(), v["entropies"].as_u64()),
+        (Some(2), Some(5))
+    );
+    assert_eq!(
+        v["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "left": PATH_ONE, "right": PATH_TWO})
+    );
+
+    let out = composed_pair(&file_loop(PATH_ONE, SUM_ONE), &file_loop(PATH_ONE, SUM_ONE));
+    let v = verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert!(v.get("loop_file").is_none(), "one path, no member: {v}");
+
+    let scratch = Scratch::new();
+    let left =
+        two_turns("a", SECOND).replace(r#"{"binary":"worker"}"#, &file_loop(PATH_ONE, SUM_ONE));
+    let right = two_turns("b", SECOND)
+        .replace(r#"{"binary":"worker"}"#, &file_loop(PATH_TWO, SUM_ONE))
+        .replace(GEN0_ENTROPY.0, GEN0_ENTROPY.1);
+    let path = scratch.write("parted.ndjson", &(left + &right));
+    let out = compare_runs(&[&path]);
+    assert_eq!(out.status.code(), Some(1));
+    let v = verdict(&out);
+    assert_eq!(v["verdict"], "diverged");
+    assert_eq!(v["loop_file"]["right"], PATH_TWO);
+}
+
+/// **Loop files of other bytes refuse, and the refusal names both sums**,
+/// whole: two runs under two folders whose composers name two sha256s were
+/// composed by two loops, and a reader of the refusal can check each sum
+/// against the file it holds.
+///
+/// Perturbations: match the composers with the sha256 set aside as the path
+/// is, and this pair is identical; name one sum in the sentence, or the first
+/// twelve characters of each, and an assertion below fails. Watched under
+/// each.
+#[test]
+fn loop_files_of_other_bytes_refuse_naming_both_sums() {
+    let out = composed_pair(&file_loop(PATH_ONE, SUM_ONE), &file_loop(PATH_TWO, SUM_TWO));
+    let stderr = refusal(&out);
+    assert!(stderr.contains("incomparable"), "{stderr}");
+    assert!(stderr.contains("the loops differ"), "{stderr}");
+    assert!(
+        stderr.contains(&format!("sha256 {SUM_ONE} names the left run's loop file")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("sha256 {SUM_TWO} the right's")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(PATH_ONE) && stderr.contains(PATH_TWO),
+        "{stderr}"
+    );
+}
+
+/// **A path does not vouch for the bytes under it**: two runs whose composers
+/// name one path and two sha256s refuse as two loops, both sums named. One
+/// folder holds one loop at a time and not one loop for all time.
+///
+/// Perturbation: match the composers with the sha256 set aside and this pair
+/// is identical. Watched. The whole-composer equality of 2026-12-02 refused
+/// this pair too, in a sentence that did not say the bytes are what parted.
+#[test]
+fn one_path_does_not_vouch_for_other_bytes() {
+    let out = composed_pair(&file_loop(PATH_ONE, SUM_ONE), &file_loop(PATH_ONE, SUM_TWO));
+    let stderr = refusal(&out);
+    assert!(
+        stderr.contains(&format!("the loops differ: sha256 {SUM_ONE} names")),
+        "{stderr}"
+    );
+    assert!(stderr.contains(SUM_TWO), "{stderr}");
+    assert!(stderr.contains("two loops'"), "{stderr}");
+}
+
+/// **A loop file with no sum refuses, and its path never stands in**: a
+/// composer naming a `file` and no `sha256`, on the right alone, on both
+/// sides at one path, with a `null` sum and with an empty one, each refuses
+/// naming the run, the file and what is missing. The both-sides case is two
+/// composers equal member for member, which compared until 2026-12-24.
+///
+/// Perturbations: drop the check, so a pair naming no sum is matched whole as
+/// two compiled loops are, and the first case refuses in the sentence of
+/// 2026-12-02 while the other three are identical; take a `null` or an empty
+/// string for a sum and its case is identical. Watched under each.
+#[test]
+fn a_loop_file_with_no_sum_refuses() {
+    let no_sum = format!(r#"{{"binary":"worker","file":"{PATH_ONE}"}}"#);
+    let null_sum = format!(r#"{{"binary":"worker","file":"{PATH_ONE}","sha256":null}}"#);
+    let empty_sum = format!(r#"{{"binary":"worker","file":"{PATH_ONE}","sha256":""}}"#);
+    let named = file_loop(PATH_ONE, SUM_ONE);
+    for (left, right, run) in [
+        (named.as_str(), no_sum.as_str(), "b"),
+        (no_sum.as_str(), no_sum.as_str(), "a"),
+        (null_sum.as_str(), null_sum.as_str(), "a"),
+        (empty_sum.as_str(), empty_sum.as_str(), "a"),
+    ] {
+        let stderr = refusal(&composed_pair(left, right));
+        assert!(stderr.contains("incomparable"), "{stderr}");
+        assert!(
+            stderr.contains(&format!(
+                r#"run {run}'s composer names the file \"{PATH_ONE}\" and no sha256"#
+            )),
+            "{right}: {stderr}"
+        );
+        assert!(
+            stderr.contains("a path does not stand for them"),
+            "{stderr}"
+        );
+    }
+}
+
+/// **Every member but the path still has to agree, and a pair naming no sum
+/// compares whole as before.** Over one loop file at two paths, another
+/// `binary` refuses, and so does a member this crate does not know, differing
+/// or held by one side alone, each named with both spellings and never
+/// called two loops. Two compiled loops, and two composers that are not
+/// objects, are matched whole and refused in the sentence of 2026-12-02.
+///
+/// Perturbations: match on the sums alone and the first three cases are
+/// identical; pass over a composer that is not an object and the last is.
+/// Watched under each.
+#[test]
+fn the_rest_of_the_composer_still_agrees() {
+    let with = |file: &str, more: &str| {
+        format!(r#"{{"binary":"worker","file":"{file}","sha256":"{SUM_ONE}"{more}}}"#)
+    };
+    let other_binary = with(PATH_TWO, "").replace(r#""worker""#, r#""another""#);
+    for (left, right, named) in [
+        (
+            with(PATH_ONE, ""),
+            other_binary,
+            r#"the composers differ at binary: \"worker\" on the left run and \"another\" on the right"#,
+        ),
+        (
+            with(PATH_ONE, r#","runtime":"3.12""#),
+            with(PATH_TWO, r#","runtime":"3.13""#),
+            r#"the composers differ at runtime: \"3.12\" on the left run and \"3.13\" on the right"#,
+        ),
+        (
+            with(PATH_ONE, ""),
+            with(PATH_TWO, r#","runtime":"3.13""#),
+            r#"the composers differ at runtime: absent on the left run and \"3.13\" on the right"#,
+        ),
+    ] {
+        let stderr = refusal(&composed_pair(&left, &right));
+        assert!(stderr.contains(named), "{named}: {stderr}");
+        assert!(stderr.contains("two composers'"), "{stderr}");
+        assert!(!stderr.contains("two loops'"), "one loop file: {stderr}");
+    }
+    for (left, right) in [
+        (r#"{"binary":"worker"}"#, r#"{"binary":"another"}"#),
+        (r#""worker""#, r#""another""#),
+    ] {
+        let stderr = refusal(&composed_pair(left, right));
+        assert!(
+            stderr.contains("the composers differ: ") && stderr.contains("two loops'"),
+            "{stderr}"
+        );
+    }
+    let v = verdict(&composed_pair(r#""worker""#, r#""worker""#));
+    assert_eq!(v["verdict"], "identical");
+    assert!(v.get("loop_file").is_none(), "{v}");
 }
 
 /// Run `compare-runs` over run `a` as `two_turns` writes it beside run `b`

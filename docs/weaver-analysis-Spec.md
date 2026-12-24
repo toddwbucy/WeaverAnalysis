@@ -1309,9 +1309,10 @@ to: analysis-captures-compare-exactly
 ```
 
 **The comparison reads each record's `load` event before it reads a value**, as
-of 2026-09-07 per the charter's section 3: the composer, by binary and by file and
-digest where the loop is a file, and whether the state member stood, both as
-`weaver-trace-Spec` section 3 spells them on the payload. Two records naming
+of 2026-09-07 per the charter's section 3: the composer, by its binary and, where the
+loop is a file, by the file's sha256, and whether the state member stood, both as
+`weaver-trace-Spec` section 3 spells them on the payload. The file's path is read and,
+as of 2026-12-24, not compared (the loop-file rule below). Two records naming
 different composers, or one standing the member and one not, refuse as incomparable
 with the differing fact named, and a record whose `load` names neither refuses as
 one whose loop cannot be known. The refusal stands ahead of the token-path check,
@@ -1692,7 +1693,8 @@ records, and `--runs <left>,<right>` names them where a record holds others. It 
 serving record's counterpart of the capture comparison above and keeps that
 comparison's discipline: **what was put in is read before what came out.**
 - Each run's `load` names its `composer`, the loop that composed its prompts. A run
-  with no `load`, or one naming no composer, refuses: its loop cannot be known.
+  with no `load`, or one naming no composer, refuses: its loop cannot be known. Two
+  composers are one loop's by the loop-file rule below.
 - Each run's measurements name one weights hash.
 - Each generation's `model.request` carries the declared sampling (the block less
   its per-generation derived seed, per `weaver-spu-Spec` section 8.5) and the rendered
@@ -1736,6 +1738,62 @@ identity, Python version or runner digest is carried. So the comparison holds th
 inputs the record does carry, and the rendered prompt is the one that carries the
 system prompt into the model. It pairs no warm load with a cold one. The record does
 not mark either, and today every load is cold.
+
+**A loop file is matched by its sha256 and never by its path, as of 2026-12-24**, on the
+operator's approval of 2026-12-24, in `compare-runs` and in `compare`. Same bytes is the
+stronger test, and the baseline ladder compares two agents of one loop, each of which
+keeps the loop under its own folder. Until that date both verbs asked two composers to
+agree in `file` too, so such a pair was refused as two loops', which was false of it. No
+other verb matches one run's loop against another's: `runs` splices the composer as
+spelled and judges nothing.
+
+The rule, each choice with its reason:
+- **Where both composers name a sum, the path is set aside and every other member has to
+  agree.** `binary` has to, and in `compare-runs` so has a member this crate does not
+  know. The path is where an agent keeps the file, a fact of the folder and not of the
+  loop. Nothing says that of another member: `binary` is the worker that ran the loop
+  (`weaver-trace-Spec` section 3), and what a member not known means is not known, so
+  none is set aside on a guess. `compare` reads the composer in that Spec's shape,
+  `binary`, `file` and `sha256`, and no other member, as before.
+- **The sums compare as the records spelled them.** A sum is a `sha256` that is a string
+  and not empty. This crate holds no loop file and computes no sum.
+- **A `file` with no sum beside it refuses, on either side**, though both sides name one
+  path: the bytes are not named, and a path does not stand for them. `compare-runs`
+  names the run, the file and the missing sum. `compare` has refused that shape since
+  2026-09-07 as a loop that cannot be known, and still does. No older rule is kept for
+  such a record: `weaver-trace-Spec` section 3 has written the file with its digest
+  since the `load` first named a composer, on 2026-09-03, so no vintage of record holds
+  the one without the other, and no fixture here does. Under `compare-runs` two such
+  composers equal member for member compared until this date, and refuse now.
+- **A pair that does not name a sum on both sides is matched as before**: two compiled
+  loops, a compiled loop beside a file loop, and in `compare-runs` a composer that is
+  not an object. `compare-runs` matches them whole and `compare` by binary and sum. A
+  run naming no composer still refuses.
+
+**A refusal says what parted, and says two loops only where the bytes do.** Each keeps
+its `incomparable` line on the standard error and its status 1:
+- sums that differ are two loops', with both sums whole and each side's path;
+- one sum under composers that differ elsewhere is two composers' over one loop file,
+  with the member, which in `compare` is the binary, and both spellings;
+- a pair that names no sum on both sides keeps the sentence each verb wrote before.
+
+**A verdict over one loop file kept at two paths says so.** The verdict line of either
+verb, identical or diverged, carries `loop_file`: the `sha256` both sides name, and
+`left` and `right`, each side's `file` as its record spelled it. It rides the verdict
+line and not the header, whose `facts` are each run's own and stand on every reading's
+first line. **It is absent where the two sides name one path or no loop file**, and from
+an emitter older than this date, so the standard output of every pair that compared
+before and still does is the bytes it was (`weaver-analysis-web-contract` section 7).
+
+```graph
+node: analysis-loop-file-matches-by-its-sha256
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-loop-file-matches-by-its-sha256
+```
 
 **The runs a record holds are listed, as of 2026-12-02, in `src/inventory.rs` under the
 verb `runs`.** It is the index every per-run reading selects from, and a front end's run
@@ -2244,6 +2302,21 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - every drawn token is compared, watched to fail when tokens are compared only
     beside entropies; a divergence before a count difference is named, watched to
     fail when the count refuses before the walk.
+- A loop file is matched by its sha256 and never by its path, as of 2026-12-24, under
+  `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
+  the test with invented sums and paths:
+  - one sum at two paths compares and the verdict carries `loop_file`, watched to fail
+    when the `file` is compared again, when the member is written for one path, and when
+    a divergence leaves it off;
+  - two sums refuse naming both whole, at two paths and at one, watched to fail when
+    the sha256 is set aside as the path is, when one sum is left out of the sentence,
+    and when each is cut to its first characters;
+  - a `file` with no sum refuses, a `null` and an empty sum among them, watched to fail
+    when such a pair is matched whole, when either is taken for a sum, and, in
+    `compare`, when a file is accepted without its digest;
+  - the rest of the composer still agrees, watched to fail when the sums alone decide;
+    two compiled loops and two composers that are not objects are matched whole, watched
+    to fail when a composer that is not an object is passed over.
 - The index lists what the record holds (`tests/inventory.rs`):
   - both runs of the real two-load record are whole, each with its own lines' digest,
     watched to fail when every line is hashed into each digest, when the `lineage`

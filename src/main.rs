@@ -555,11 +555,21 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         .facts(&facts);
     let left = weaver_analysis::Capture::of(&a_events);
     let right = weaver_analysis::Capture::of(&b_events);
+    // **A verdict over one loop file kept at two paths says so**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
+    // where the two records name one path or no loop file.
+    let loop_file = weaver_analysis::capture::loop_file(&left, &right);
+    let said = |mut verdict: serde_json::Value| {
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
+            object.insert("loop_file".into(), member);
+        }
+        verdict
+    };
     match weaver_analysis::compare(&left, &right) {
         weaver_analysis::Comparison::Identical { positions, values } => {
-            let verdict = serde_json::json!({
+            let verdict = said(serde_json::json!({
                 "verdict": "identical", "positions": positions, "values": values,
-            });
+            }));
             outln!("{}", header.first(&verdict.to_string()));
             say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
@@ -571,10 +581,10 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
             left,
             right,
         } => {
-            let verdict = serde_json::json!({
+            let verdict = said(serde_json::json!({
                 "verdict": "diverged", "turn": turn, "position": position,
                 "layer": layer, "left": left, "right": right,
-            });
+            }));
             outln!("{}", header.first(&verdict.to_string()));
             say_dropped(&inputs.dropped().names());
             std::process::ExitCode::FAILURE
@@ -913,25 +923,35 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
         .inputs(&inputs)
         .runs(vec![left.run.clone(), right.run.clone()])
         .facts(&facts.borrow());
+    // **A verdict over one loop file kept at two paths says so**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
+    // where the two runs name one path or no loop file.
+    let loop_file = weaver_analysis::runs::loop_file(&left, &right);
+    let said = |mut verdict: serde_json::Value| {
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
+            object.insert("loop_file".into(), member);
+        }
+        verdict
+    };
     match weaver_analysis::compare_runs(&left, &right) {
         weaver_analysis::RunComparison::Identical {
             generations,
             entropies,
         } => {
-            let verdict = serde_json::json!({
+            let verdict = said(serde_json::json!({
                 "verdict": "identical", "left_run": left.run, "right_run": right.run,
                 "generations": generations, "entropies": entropies,
-            });
+            }));
             outln!("{}", header.first(&verdict.to_string()));
             say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         weaver_analysis::RunComparison::Diverged(d) => {
-            let mut verdict = serde_json::json!({
+            let mut verdict = said(serde_json::json!({
                 "verdict": "diverged", "left_run": left.run, "right_run": right.run,
                 "generation": d.generation, "member": d.member,
                 "left": d.left, "right": d.right,
-            });
+            }));
             let object = verdict.as_object_mut().expect("an object");
             if let Some(turn) = d.turn {
                 object.insert("turn".into(), turn.into());

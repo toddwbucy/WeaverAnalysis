@@ -1,5 +1,6 @@
 //! conforms: analysis-captures-compare-exactly
 //! conforms: analysis-compare-refuses-across-loops-and-members
+//! conforms: analysis-loop-file-matches-by-its-sha256
 //! conforms: analysis-reading-drains-within-a-turn
 //!
 //! A capture's columns and their comparison, per `weaver-analysis-Spec`
@@ -88,8 +89,13 @@ impl Provenance {
         })
     }
 
+    /// **The loop file is matched by its sha256 and never by its path**, per
+    /// `weaver-analysis-Spec` section 5 as of 2026-12-24: same bytes is the
+    /// stronger test, and two agents of one loop each keep it under their own
+    /// folder. The binary has to agree as before. A file is never without its
+    /// sum here, since [`Provenance::of`] reads that shape as no loop named.
     fn same_composer(&self, other: &Provenance) -> bool {
-        self.binary == other.binary && self.file == other.file && self.sha256 == other.sha256
+        self.binary == other.binary && self.sha256 == other.sha256
     }
 }
 
@@ -231,6 +237,33 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
             };
         }
     };
+    // **Where the bytes differ, both sums are said in full**, as of
+    // 2026-12-24, and where they agree under two binaries the refusal does
+    // not call one file two loops.
+    if let (Some(left_sum), Some(right_sum)) = (&a.sha256, &b.sha256) {
+        let at = |p: &Provenance| {
+            p.file
+                .as_ref()
+                .map_or_else(|| "with no path named".to_string(), |f| format!("at {f}"))
+        };
+        if left_sum != right_sum {
+            return Comparison::Incomparable {
+                detail: format!(
+                    "the loops differ: sha256 {left_sum} names the left record's loop file {} and sha256 {right_sum} the right's {}, so the prompts are two loops' and no disagreement below is the engine's",
+                    at(a),
+                    at(b)
+                ),
+            };
+        }
+        if a.binary != b.binary {
+            return Comparison::Incomparable {
+                detail: format!(
+                    "the composers differ at binary: {} on the left record and {} on the right, over one loop file by its sha256, so the prompts are two composers' and no disagreement below is the engine's",
+                    a.binary, b.binary
+                ),
+            };
+        }
+    }
     if !a.same_composer(b) {
         return Comparison::Incomparable {
             detail: format!(
@@ -325,6 +358,30 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
         positions: left.columns.len(),
         values,
     }
+}
+
+/// The two paths one loop file's bytes stood at, for the verdict line of a
+/// pair `compare` did not refuse, per `weaver-analysis-Spec` section 5 as of
+/// 2026-12-24: the sum both records name and each side's path. None where
+/// the two name one path, or no loop file, so a reading of two captures of
+/// one folder is as it was before that date.
+pub fn loop_file(left: &Capture, right: &Capture) -> Option<serde_json::Value> {
+    let (a, b) = (left.provenance.as_ref()?, right.provenance.as_ref()?);
+    let sum = a
+        .sha256
+        .as_ref()
+        .filter(|sum| b.sha256.as_ref() == Some(*sum))?;
+    if a.file == b.file {
+        return None;
+    }
+    let mut member = serde_json::Map::new();
+    member.insert("sha256".into(), sum.as_str().into());
+    for (side, provenance) in [("left", a), ("right", b)] {
+        if let Some(file) = &provenance.file {
+            member.insert(side.into(), file.as_str().into());
+        }
+    }
+    Some(member.into())
 }
 
 /// The capture read as the stream drains, per `weaver-analysis-Spec`

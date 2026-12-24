@@ -692,7 +692,11 @@ is its own act.
 beside every member the line already carried, never in place of one, and so is its
 `facts` member of 2026-12-10. So are its `feeds` member and the code identity's `runner`
 of 2026-12-21, the closing line that carries `feeds` where the header cannot, and the
-`transcript` line that carries a `break` (section 2.1).
+`transcript` line that carries a `break` (section 2.1). So is `loop_file` on the verdict
+line of `compare-runs` and of `compare`, as of 2026-12-24: the sha256 two sides' loop
+files share and the path each side kept it at (`weaver-analysis-Spec` section 5). **Its
+absence means the two sides name one path or no loop file, or an emitter older than
+that date.**
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction
