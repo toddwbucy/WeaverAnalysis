@@ -29,6 +29,7 @@ fn named(record: &str) -> Capture {
         file: None,
         sha256: None,
         not_a_sum: None,
+        not_a_path: None,
         state_member: false,
     });
     capture
@@ -65,6 +66,7 @@ fn two_captures_compare_only_under_one_loop_and_one_member() {
         file: Some("/usr/local/libexec/weaver/loops/alpha_loop.py".into()),
         sha256: Some("5d34b9df996815d9f228a70f0d38f5dbbb17a878ed5ded578c5e87ec3071cc00".into()),
         not_a_sum: None,
+        not_a_path: None,
         state_member: false,
     });
     match compare(&named(CERTIFIED), &other_loop) {
@@ -477,6 +479,66 @@ fn a_sha256_of_another_shape_is_no_sum_for_a_capture() {
         "{stderr}"
     );
     assert!(!stderr.contains("two loops'"), "{stderr}");
+}
+
+/// **A `file` is a path only where it is a string, for a capture too**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24: a number, a boolean, a
+/// list and an object each refuse, named as spelled, on either side, with a
+/// sum beside it and with none, in the words `compare-runs` says it in.
+/// Until that date this verb read such a `file` as none named, so two such
+/// captures compared, with a sum and with none. **A `null` names none**, as
+/// an absent `file` does: beside a sum the pair is matched by the sum.
+///
+/// Perturbations: read a `file` that is no string as none named again, in
+/// `Provenance::of`, and this fails at the first pair, which compares; drop
+/// the check in `compare` and it fails the same way; refuse a `null` as
+/// another shape and the last pair refuses. Each watched.
+#[test]
+fn a_file_that_is_no_string_refuses_for_a_capture() {
+    for (at, other) in [
+        "7",
+        "true",
+        r#"["/srv/one/loop/main.py"]"#,
+        r#"{"path":"p"}"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let escaped = other.replace('"', r#"\""#);
+        let named = |side: &str| {
+            format!(
+                "the {side} record's composer names the file {escaped}, which is not a string, so it is not a path and the composer is not one this crate reads"
+            )
+        };
+        let alone = format!(r#"{{"binary":"worker","file":{other}}}"#);
+        let summed = format!(r#"{{"binary":"worker","file":{other},"sha256":"{SUM_ONE}"}}"#);
+        for (name, composer) in [("alone", &alone), ("summed", &summed)] {
+            let name = format!("file-shape-{name}-{at}");
+            let stderr = incomparable(&compare_under(&name, composer, composer));
+            assert!(stderr.contains(&named("left")), "{composer}: {stderr}");
+        }
+        let stderr = incomparable(&compare_under(
+            &format!("file-shape-right-{at}"),
+            &file_loop(PATH_ONE, SUM_ONE),
+            &summed,
+        ));
+        assert!(stderr.contains(&named("right")), "{summed}: {stderr}");
+    }
+    let null = format!(r#"{{"binary":"worker","file":null,"sha256":"{SUM_ONE}"}}"#);
+    let out = compare_under("file-null", &null, &file_loop(PATH_ONE, SUM_ONE));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        line.contains(&format!(
+            r#""loop_file":{{"right":"{PATH_ONE}","sha256":"{SUM_ONE}"}}"#
+        )),
+        "{line}"
+    );
 }
 
 /// **The binary still has to agree**: two captures under one loop file's

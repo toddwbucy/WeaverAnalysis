@@ -75,6 +75,52 @@ impl<'a> Sum<'a> {
     }
 }
 
+/// What a composer's `file` says of where its loop file stood, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24. `compare` and
+/// `compare-runs` both read the member by this and by nothing else, as they
+/// read the `sha256` by [`Sum`], so the two cannot part on what a path is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum File<'a> {
+    /// No path is named: the member is absent or `null`.
+    None,
+    /// A path, as the record spelled it, the empty string among them: the
+    /// path decides nothing, so no spelling of one is refused.
+    Named(&'a str),
+    /// A `file` that is no string, as the record spelled it, as JSON: it is
+    /// no path, and it is not no path named either, so the pair refuses
+    /// naming it.
+    Other(String),
+}
+
+impl<'a> File<'a> {
+    /// The reading of a composer's `file` member.
+    ///
+    /// **A `file` is a path only where it is a string**, on the executor's
+    /// ruling of 2026-12-24. `weaver-trace-Spec` section 3 writes the loop
+    /// file's path as a string, so a number, a boolean, a list or an object
+    /// there was written by nothing this crate knows, and the composer rule
+    /// compares what it can read. Until that date `compare-runs` took any
+    /// `file` but a `null` for a path and `compare` took one that is no
+    /// string for none named, so one pair refused under one verb and
+    /// compared under the other.
+    pub fn of(member: Option<&'a serde_json::Value>) -> Self {
+        match member {
+            None | Some(serde_json::Value::Null) => File::None,
+            Some(serde_json::Value::String(path)) => File::Named(path),
+            Some(other) => File::Other(other.to_string()),
+        }
+    }
+
+    /// The close of the refusal of a `file` that is no string, after the
+    /// words that say whose composer it is, in one place so both verbs say
+    /// it alike.
+    pub fn refusal(spelled: &str) -> String {
+        format!(
+            "composer names the file {spelled}, which is not a string, so it is not a path and the composer is not one this crate reads"
+        )
+    }
+}
+
 /// What a record's `load` event says about who composed the run and
 /// whether the state member stood, per `weaver-trace-Spec` section 3 as of
 /// 2026-09-03: the two facts that decide whether two records are two
@@ -89,6 +135,9 @@ pub struct Provenance {
     /// A `sha256` the composer spells that is no sum ([`Sum::Other`]), as
     /// JSON text, which [`compare`] refuses naming it.
     pub not_a_sum: Option<String>,
+    /// A `file` the composer spells that is no string ([`File::Other`]), as
+    /// JSON text, which [`compare`] refuses naming it.
+    pub not_a_path: Option<String>,
     pub state_member: bool,
 }
 
@@ -131,16 +180,18 @@ impl Provenance {
     /// as of 2026-12-24, as it is none in `compare-runs`: it names no bytes,
     /// so a `file` beside it is a file with no sum. **An empty `file` stays
     /// as spelled**: the path decides nothing. Both verbs read the two
-    /// members alike in this, the `sha256` by [`Sum::of`].
+    /// members alike in this, the `sha256` by [`Sum::of`] and the `file` by
+    /// [`File::of`].
     pub fn of(composer: &serde_json::Value, state_member: bool) -> Option<Provenance> {
         let binary = composer.get("binary").and_then(|b| b.as_str())?;
         if binary.is_empty() {
             return None;
         }
-        let file = composer
-            .get("file")
-            .and_then(|f| f.as_str())
-            .map(str::to_string);
+        let (file, not_a_path) = match File::of(composer.get("file")) {
+            File::None => (None, None),
+            File::Named(path) => (Some(path.to_string()), None),
+            File::Other(spelled) => (None, Some(spelled)),
+        };
         let (sha256, not_a_sum) = match Sum::of(composer.get("sha256")) {
             Sum::None => (None, None),
             Sum::Named(sum) => (Some(sum.to_string()), None),
@@ -151,6 +202,7 @@ impl Provenance {
             file,
             sha256,
             not_a_sum,
+            not_a_path,
             state_member,
         })
     }
@@ -306,14 +358,20 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
     // **A composer that names its loop file and not the file's bytes
     // refuses, saying which**, as of 2026-12-24, in the words `compare-runs`
     // says it in (`runs::same_loop`) and in its order, the left side first:
-    // a `sha256` that is no sum, then a `file` with no sum beside it. Neither
-    // is a record older than the fact, and the refusal no longer says so.
+    // a `sha256` that is no sum, then a `file` that is no string, then a
+    // `file` with no sum beside it. None is a record older than the fact,
+    // and the refusal no longer says so.
     for (side, composer) in [("left", a), ("right", b)] {
         if let Some(spelled) = &composer.not_a_sum {
             return Comparison::Incomparable {
                 detail: format!(
                     "the {side} record's composer names the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named"
                 ),
+            };
+        }
+        if let Some(spelled) = &composer.not_a_path {
+            return Comparison::Incomparable {
+                detail: format!("the {side} record's {}", File::refusal(spelled)),
             };
         }
         if let (Some(file), None) = (&composer.file, &composer.sha256) {
@@ -708,19 +766,25 @@ mod tests {
     /// **A sum is 64 lower-case hexadecimal characters.** An empty `sha256`
     /// and a `null` are no sum, and any other spelling is kept as what it
     /// is, no sum and not nothing: a short one, a long one, an upper-case
-    /// one, and one that is no string.
+    /// one, and one that is no string. **A path is a string**, and a `file`
+    /// of another shape is kept as what it is too, no path and not nothing.
     ///
     /// Perturbations: read a file with no sum as no composer again and the
     /// second case carries no provenance; take the empty string, or any
     /// string, for a sum and the third or the short one carries one; fold
-    /// the case and the upper-case one is a sum. Each watched.
+    /// the case and the upper-case one is a sum. Each watched. Read a `file`
+    /// that is no string as none named, as until 2026-12-24, and the shapes
+    /// of the last loop are not kept. Watched.
     #[test]
     fn the_provenance_holds_what_the_composer_says() {
         const SUM: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
         let read = |composer: &str| {
             Capture::of(&parse_record(&load(composer, "false")))
                 .provenance
-                .map(|p| (p.file, p.sha256, p.not_a_sum))
+                .map(|p| {
+                    assert_eq!(p.not_a_path, None, "{composer}");
+                    (p.file, p.sha256, p.not_a_sum)
+                })
         };
         let text = |text: &str| Some(text.to_string());
         let compiled = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "false")));
@@ -731,6 +795,7 @@ mod tests {
                 file: None,
                 sha256: None,
                 not_a_sum: None,
+                not_a_path: None,
                 state_member: false
             })
         );
@@ -782,6 +847,16 @@ mod tests {
                 read(&format!(r#"{{"binary":"w","sha256":{other}}}"#)),
                 Some((None, None, Some(other.clone()))),
                 "{other} is no sum, and is kept as spelled"
+            );
+        }
+        for other in ["7", "false", r#"["/l/a.py"]"#, r#"{"path":"/l/a.py"}"#] {
+            let composer = format!(r#"{{"binary":"w","file":{other},"sha256":"{SUM}"}}"#);
+            let held = Capture::of(&parse_record(&load(&composer, "false"))).provenance;
+            let held = held.expect("a composer is named");
+            assert_eq!(
+                (held.file, held.not_a_path, held.sha256),
+                (None, text(other), text(SUM)),
+                "{other} is no path, and is kept as spelled"
             );
         }
         let unnamed = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "null")));

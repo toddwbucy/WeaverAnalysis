@@ -50,8 +50,10 @@ pub struct Entry {
     /// The distinct turns the run's lines name.
     pub turns: usize,
     /// The three kinds `turns` is made of, per `turns.rs`: the loop's, the
-    /// unload's own wind-down, and the last turn where the record does not
-    /// say which it is. They sum to `turns`, and are absent for a replay.
+    /// unload's own wind-down, and those the record does not settle, which
+    /// are the last turn where it does not say which it is and an earlier
+    /// turn in the wind-down's shape. They sum to `turns`, and are absent
+    /// for a replay.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loop_turns: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]

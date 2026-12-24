@@ -287,6 +287,61 @@ fn a_turn_the_record_does_not_settle_is_said_unsettled() {
     }
 }
 
+/// **A close is read as the strings it holds, and not as their spelling**:
+/// `close` and `reason` written with an escape, as JSON allows of any
+/// character, read as the same words written plain. A wind-down closed
+/// `clean` with a null `reply`, and one cut by the unload or failed, are
+/// still the wind-down's, and a close that names a reply, or a reason that
+/// is none of the wind-down's three, is still a loop's. **A member that is
+/// no string keeps the reading it had**: a `close` that is a number says
+/// nothing, so the turn is unsettled, and a `reason` that is one is no
+/// wind-down's, so the turn is a loop's.
+///
+/// Perturbations: match the members as raw JSON text, as the reading did
+/// until 2026-12-24, and the first five fail, each escaped `close`
+/// unsettled and each escaped reason beside a plain `stopped` a loop's;
+/// read a `reason` that is no string as none and the last is unsettled.
+/// Each watched.
+#[test]
+fn a_close_is_read_as_the_string_it_is() {
+    let scratch = Scratch::new("escaped");
+    let whose = |close| {
+        let record = text(&run(
+            &[looped("t-1", REPLIED), wind_down("t-2", close)],
+            &[UNLOAD],
+        ));
+        match scratch.counts(&record).map(Option::unwrap) {
+            [2, 1, 1, 0] => "wind_down",
+            [2, 2, 0, 0] => "loop",
+            [2, 1, 0, 1] => "unsettled",
+            other => panic!("{close}: {other:?}"),
+        }
+    };
+    assert_eq!(
+        [
+            r#"{"close":"cl\u0065an","reply":null}"#,
+            r#"{"close":"st\u006fpped","reason":"\u0075nload"}"#,
+            r#"{"close":"stopped","reason":"f\u0061ult"}"#,
+            r#"{"close":"stopped","reason":"refuse\u0064"}"#,
+            r#"{"close":"\u0063lean","reply":{"decode":1}}"#,
+            r#"{"close":"stopped","reason":"\u0073top"}"#,
+            r#"{"close":5,"reply":null}"#,
+            r#"{"close":"stopped","reason":5}"#,
+        ]
+        .map(whose),
+        [
+            "wind_down",
+            "wind_down",
+            "wind_down",
+            "wind_down",
+            "loop",
+            "loop",
+            "unsettled",
+            "loop",
+        ]
+    );
+}
+
 /// The lines given, those of `kinds` written with no `turn`.
 fn unturned(lines: Vec<Line>, kinds: &[&str]) -> Vec<Line> {
     lines

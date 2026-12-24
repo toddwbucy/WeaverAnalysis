@@ -346,6 +346,17 @@ and a `tool.return_rejected`. A member an act begins to read, or decides not to,
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
 known with all beneath it.
 
+**A key that holds a `.` is not known, as of 2026-12-24.** A known path steps by `.` from
+one object's key to the next, as every key path this crate reads does (`value_at` in
+`src/record.rs`): `stop.max_tokens` is the `max_tokens` of `stop`. So a member spelled
+`stop.max_tokens`, one key holding the `.`, is read by nothing, and it is named with what
+is beneath it, as are members spelled `adapter.scale` and as the two `timings`. Until
+that date the walk asked the list of the keys joined, and passed such a member over
+without a word. The list is not asked of such a key at all, which is the rule a preload's
+carried paths already kept (below). A name is its keys joined, so such a member is
+written as the nested one would be, and telling the two apart in the line is this
+repository's issue #53.
+
 **How each is named.** A path runs from the event's own members, so a payload's begins
 `payload.`, and what is beneath a member that is not known is named too, four levels in
 all, with `[]` for an element that is an object or an array. An event of a kind that is
@@ -437,11 +448,37 @@ three reasons:
 - nothing is moved when a bound is met, so a line costs the same on either side of it.
 
 **One input gives one line.** Its lines are read in one order, so the same names are kept
-each time it is read. Over several inputs each is counted by itself, to its own bounds,
-and the counts are joined in the order the inputs were given, a later input's names in
-the order it first held them and kind by kind. So the names kept are the first seen over
-the inputs in their order, and a key past a later input's own bound counts under `*`
-though an earlier input named it.
+each time it is read. Within a line the envelope's members are read before the payload's,
+and an object's in the order the record spelled them. Over several inputs each is counted
+by itself, to its own bounds, and the counts are joined in the order the inputs were
+given. A key past a later input's own bound counts under `*` though an earlier input
+named it.
+
+**A later input's names join in the one order it first read them, as of 2026-12-24**,
+whatever kind or member each stands under. Each name holds the number of names its
+input had given before it, and the join takes an input's names by that number. So the
+names kept are exactly the first read over the inputs in their order, under one member
+and in all. Until that date the join went kind by kind in byte order, and under a kind
+member by member, each with all beneath it and a member the crate knows ahead of the
+names beside it. A name read later could then take the last of the 256 from one read
+before it: beside one free name, a measurement's `novel` read before its `adapter.new`
+lost the place to it. The exact order is chosen over stating that one, with its
+reasons:
+- it is what "first seen" says, so the rule of one input and the rule of several are one
+  rule, and no reader has to learn a second order;
+- it costs a number on each name and one sort at a join, and what is held stays bounded
+  as before;
+- the bound under one member is not moved by it: a member's keys were joined in the
+  order first read before, and still are.
+
+A mark, `*` or `(shape)`, and a member the crate knows are no names and hold no number.
+Each joins where the nearest name above it does, or first where none stands above it,
+and takes no place. What an input counted under a member's `*` joins under that
+member's `*`, and a name the join's bounds refuse counts under `*` with all beneath it.
+A name beneath a `*` joins by its number as any name does. Until that date what stood
+under a `*` joined after every name beside it. **The same join serves one input**, where
+an event's members are gathered apart before they are counted in: a preload's event of a
+kind not known that crossed (below).
 
 **A preload names a member only if it did not cross.** A member that crossed went as the
 record spelled it, known here or not (below), so it was not dropped, and a member that
@@ -466,11 +503,21 @@ follows from the projection of sections 3 and 4, and from nothing restated here,
   carried nothing;
 - the envelope crosses as its five members, so another member of it is always named;
 - an event of a kind not known that crossed is not `(line)`, which says an event was
-  passed over. Its envelope went, so what of it did not is named member by member.
+  passed over. Its envelope went, so what of it did not is named member by member. Its
+  members are gathered apart, so that an event that names nothing takes no name for its
+  kind, and joined in the order they were read.
 
 Each line of a preload's inputs is counted once, beside the projection, and not as it
 is read and then again, so the count costs a preload what it cost before. The stream is
 the bytes it was.
+
+**A preload counts each input by itself too, as of 2026-12-24**, to its own bounds, and
+joins the counts in the order given, by the rule above for every verb. Until that date
+one count took every input's lines, so a key past a later input's own bound kept the name
+an earlier input gave it, and `preload` named of two inputs what `runs` did not. **The
+events are still numbered over the inputs as one record**, which is how the projection
+read them (section 1), so each line is counted beside its own event's account whichever
+input it stands in.
 
 **A refusal names none**, its typed line standing alone, and a divergence, which is a
 reading, names them. The line comes after any other a verb writes on standard error, by
@@ -1890,6 +1937,18 @@ The rule, each choice with its reason:
   `file` beside it is a file with no sum, and two empty ones are never matched as one
   loop. An empty `file` is a path as spelled: it decides nothing, so beside a sum the
   pair is matched by the sum, and beside none it refuses as any file with no sum does.
+- **A `file` is a path only where it is a string, as of 2026-12-24**, on the executor's
+  ruling of that date, in both verbs, which read the member by one reading (`File` in
+  `src/capture.rs`), as they read the sum. An absent `file` and a `null` name no path.
+  A `file` of any other shape, a number, a boolean, a list or an object, refuses the
+  pair, named as its record spelled it, on either side, with a sum beside it or none:
+  `weaver-trace-Spec` section 3 writes the path as a string, so nothing this crate knows
+  wrote it, and the composer rule compares what it can read. It is not read as no path
+  named, which would match such a composer by its sum as though it had said nothing.
+  Until that date `compare-runs` took any `file` but a `null` for a path and `compare`
+  took one that is no string for none, so a composer naming `7` and no sum refused under
+  one verb and compared under the other, and beside a path under one sum
+  `compare-runs` wrote the `7` into `loop_file` as a path and `compare` wrote none.
 - **A `sha256` of any other shape is no sum, and the pair refuses naming it** as the
   record spelled it, as of 2026-12-24: a string of another length, one holding a
   character past `0-9a-f`, and a value that is no string, with a `file` beside it or
@@ -1923,6 +1982,11 @@ The rule, each choice with its reason:
 **A refusal says what parted, and says two loops only where the bytes do.** Each keeps
 its `incomparable` line on the standard error and its status 1:
 - a `sha256` that is no sum names the side and the member as spelled;
+- a `file` that is no string names the side and the member as spelled, in one sentence
+  for both verbs after the words that name the side: "composer names the file {file},
+  which is not a string, so it is not a path and the composer is not one this crate
+  reads". It is said after a `sha256` that is no sum, of the same side, and before a
+  `file` with no sum;
 - a `file` with no sum names the side and the file;
 - sums that differ are two loops', with both sums whole and each side's path, or that it
   names none;
@@ -1936,12 +2000,12 @@ bare until that date, so an empty path, or one holding a space, did not read as 
 
 **A verdict over one loop file kept at two paths says so.** The verdict line of either
 verb, identical or diverged, carries `loop_file`: the `sha256` both sides name, and
-`left` and `right`, each side's `file` as its record spelled it, a side that names no
-path having no member. It rides the verdict line and not the header, whose `facts` are
-each run's own and stand on every reading's first line. **It is absent where the two
-sides name one path, or neither names a path, or no loop file**, and from
-an emitter older than this date, so the standard output of every pair that compared
-before and still does is the bytes it was (`weaver-analysis-web-contract` section 7).
+`left` and `right`, each side's `file` as its record spelled it, a string, a side that
+names no path having no member. It rides the verdict line and not the header, whose
+`facts` are each run's own and stand on every reading's first line. **It is absent where
+the two sides name one path, or neither names a path, or no loop file**, and from an
+emitter older than this date, so the standard output of every pair that compared before
+and still does is the bytes it was (`weaver-analysis-web-contract` section 7).
 
 ```graph
 node: analysis-loop-file-matches-by-its-sha256
@@ -2006,6 +2070,15 @@ hold:
 - its close is `clean` with a null `reply` and it holds a `model.output`, or it is
   `stopped` for `unload`, `refused` or `fault`, the closes of a wind-down that was cut or
   failed, in a run that holds a `loop.ask` in some turn.
+
+**The close is read as the strings it holds, as of 2026-12-24.** `close` and `reason`
+are decoded as JSON strings before they are matched, so a spelling with an escape, which
+JSON allows of any character, reads as the word it spells: `"\u0075nload"` is `unload`.
+Until that date the raw text was matched, and such a close gave its turn to the loop or
+left it unsettled. No writer known escapes one, and the reading is of the string all the
+same. A member that is no string keeps the reading it had: such a `close` says nothing,
+as an absent one does, and such a `reason` beside `stopped` is none of the wind-down's
+three. A `reply` is asked only whether it is `null`, which has one spelling.
 
 **A null `reply` alone does not tell it**, because a loop that ended its pass with no
 reply writes the same close. That loop's turn holds its `loop.ask`, or holds no message
@@ -2393,6 +2466,14 @@ crate depending on this one, read from cargo's declared dependencies of every me
     all are folded, when a name kept counts under `*` once the bound is met, and when a
     later input's names join in byte order; the names in all are bounded the same way,
     watched to fail when a name past the total is taken;
+  - a join keeps the first names read, beside a member the crate knows, over two kinds,
+    over two members and under a mark, watched to fail when the join goes member by
+    member, each with all beneath it and a known member first, as it went until that
+    date, when it goes kind by kind, and when a mark joins ahead of every name; a
+    preload's event of a kind not known joins so too, watched to fail under the first of
+    those changes;
+  - a key holding a `.` is not known (`src/dropped.rs`), watched to fail when the known
+    paths are asked of a key of any spelling;
   - a member the crate knows stands under no bound, so a mark beneath it keeps its name
     beside 32 keys not known and it takes no name's place, watched to fail when a known
     member is bounded as a key is;
@@ -2402,6 +2483,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
     is walked as an object, when the payload of a kind known whole is passed over, when
     a preload names it only where its event did not cross, and (`src/dropped.rs`) when
     what is beneath it is walked and when a `null` is marked;
+  - a preload counts each input by itself, its events numbered over the inputs as one
+    record, watched to fail when one count takes every input's lines and when the
+    events are numbered from 0 at each input;
   - a preload names a member only if it did not cross: a path of a later entry
     of the kind, a `turn.path` and a `match`, a payload that crossed whole beside one of
     its kind that did not, a member under an elected path, an event that did not cross
@@ -2528,6 +2612,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
     named, in both verbs, watched to fail when any string is a sum, when the case is
     folded and when it is read as none named; the provenance holds each shape as spelled
     (`src/capture.rs`), watched to fail under the same changes;
+  - a `file` that is no string refuses, named, in both verbs in one sentence, with a sum
+    and with none, and a `null` names no path, watched to fail when one that is no
+    string is read as none named, in either verb, and when a `null` is refused; the
+    provenance holds each shape as spelled (`src/capture.rs`), watched to fail under the
+    first of those changes;
   - the rest of the composer still agrees, watched to fail when the sums alone decide;
     two compiled loops and two composers that are not objects are matched whole, watched
     to fail when a composer that is not an object is passed over.
@@ -2557,6 +2646,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
     only where it names a turn, when such a line outside a bracket is given to the last
     turn, when one is given to a bracket that is not whole, and when a bracket stays
     open past a close that names no turn;
+  - a close is read as the strings it holds, an escaped spelling as the word, watched
+    to fail when the members are matched as raw text and when a `reason` that is no
+    string is read as none;
   - a start naming a source is a loop's and a replay sorts none, each watched to fail
     under its own change.
 - One run's transcript reads in landing order and joins the series

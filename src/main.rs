@@ -396,11 +396,14 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // 1 as of 2026-12-21: a bare record whose last line has no newline ends
     // that line at its input's end, and the next input opens a line of its own.
     let mut text = String::new();
+    // How many of the record's lines each input gave, in order.
+    let mut held: Vec<usize> = Vec::new();
     for whole in &wholes {
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }
         text.push_str(&whole.text);
+        held.push(whole.text.lines().count());
     }
     let feeds: Vec<weaver_analysis::input::FeedsEntry> = wholes
         .iter()
@@ -461,15 +464,31 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             // `weaver-analysis-Spec` section 2 as of 2026-12-24: a line that
             // is no event of the record's parse, and an event the plan or the
             // projection left out, carried nothing.
+            //
+            // **Each input is counted by itself, to its own bounds, and the
+            // counts are joined in the order given**, by the same section,
+            // as the inputs of every other verb are (`input.rs`): until
+            // 2026-12-24 one count took every input's lines, so a key past a
+            // later input's own bound kept the name an earlier input gave it,
+            // and `preload` named of two inputs what `runs` did not. **The
+            // events are numbered over the inputs as one record**, which is
+            // how the projection read them, so `event` runs on from one
+            // input to the next.
             let mut dropped = weaver_analysis::dropped::Dropped::default();
+            let mut lines = text.lines().zip(marks);
             let mut event = 0;
-            for (line, marked) in text.lines().zip(marks) {
-                let crossed = marked.then(|| {
-                    event += 1;
-                    projection.carried(event - 1)
-                });
-                dropped.line_past(line, crossed.flatten());
+            for held in held {
+                let mut own = weaver_analysis::dropped::Dropped::default();
+                for (line, marked) in lines.by_ref().take(held) {
+                    let crossed = marked.then(|| {
+                        event += 1;
+                        projection.carried(event - 1)
+                    });
+                    own.line_past(line, crossed.flatten());
+                }
+                dropped.take(own);
             }
+            debug_assert!(lines.next().is_none(), "every line is some input's");
             say_dropped(&dropped.names());
             std::process::ExitCode::SUCCESS
         }

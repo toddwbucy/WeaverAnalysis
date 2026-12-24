@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
-use crate::capture::Sum;
+use crate::capture::{File, Sum};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -241,9 +241,19 @@ fn sum_of(composer: &Composer) -> Option<&str> {
     }
 }
 
-/// The path a composer names for its loop file, as the record spelled it.
-fn file_of(composer: &Composer) -> Option<&serde_json::Value> {
-    composer.get("file").filter(|file| !file.is_null())
+/// The path a composer names for its loop file, as the record spelled it:
+/// its `file`, where that is a string, as [`File::of`] reads one. Anything
+/// else names no path.
+fn file_of(composer: &Composer) -> Option<&str> {
+    match File::of(composer.get("file")) {
+        File::Named(path) => Some(path),
+        File::None | File::Other(_) => None,
+    }
+}
+
+/// A path as a refusal spells it: as JSON, quoted.
+fn quoted(path: &str) -> String {
+    serde_json::json!(path).to_string()
 }
 
 /// Whether one loop composed both runs, per `weaver-analysis-Spec` section
@@ -259,9 +269,11 @@ fn file_of(composer: &Composer) -> Option<&serde_json::Value> {
 /// either side, though the other names the same path. **A `sha256` that is
 /// no sum refuses too, named as spelled**, with a `file` beside it or none:
 /// it is not 64 lower-case hexadecimal characters, so nothing this crate
-/// knows wrote it, and two of one spelling are not matched on it. A pair
-/// that does not name a sum on both sides, two compiled loops or a composer
-/// that is not an object, compares whole as it did before that date.
+/// knows wrote it, and two of one spelling are not matched on it. **A `file`
+/// that is no string refuses the same way**, named as spelled, with a sum
+/// beside it or none ([`File::of`]). A pair that does not name a sum on
+/// both sides, two compiled loops or a composer that is not an object,
+/// compares whole as it did before that date.
 fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     fn raw(held: &Held) -> &str {
         held.composer.as_ref().map_or("", |raw| raw.get())
@@ -289,12 +301,16 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
                 held.run
             ));
         }
+        if let File::Other(spelled) = File::of(composer.get("file")) {
+            return Err(format!("run {}'s {}", held.run, File::refusal(&spelled)));
+        }
         if let Some(file) = file_of(composer)
             && sum_of(composer).is_none()
         {
             return Err(format!(
-                "run {}'s composer names the file {file} and no sha256, so the bytes of its loop are not named and a path does not stand for them",
-                held.run
+                "run {}'s composer names the file {} and no sha256, so the bytes of its loop are not named and a path does not stand for them",
+                held.run,
+                quoted(file)
             ));
         }
     }
@@ -303,8 +319,10 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     };
     if left_sum != right_sum {
         let at = |composer: &Composer| {
-            file_of(composer)
-                .map_or_else(|| "with no path named".to_string(), |f| format!("at {f}"))
+            file_of(composer).map_or_else(
+                || "with no path named".to_string(),
+                |file| format!("at {}", quoted(file)),
+            )
         };
         return Err(format!(
             "the loops differ: sha256 {left_sum} names the left run's loop file {} and sha256 {right_sum} the right's {}, so the prompts are two loops'",
@@ -344,7 +362,7 @@ pub fn loop_file(left: &Held, right: &Held) -> Option<serde_json::Value> {
     member.insert("sha256".into(), sum.into());
     for (side, composer) in [("left", l), ("right", r)] {
         if let Some(file) = file_of(composer) {
-            member.insert(side.into(), file.clone());
+            member.insert(side.into(), file.into());
         }
     }
     Some(member.into())

@@ -611,6 +611,57 @@ fn a_sum_with_no_file_is_matched_by_the_sum() {
     );
 }
 
+/// **A `file` is a path only where it is a string**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24: a number, a boolean, a
+/// list and an object each refuse, named as spelled, on either side, with a
+/// sum beside it and with none, in the words `compare` says it in. Until
+/// that date this verb took any `file` but a `null` for a path, so two such
+/// composers under one sum compared, and one beside a path was written into
+/// `loop_file` as a path. **A `null` names none**, as an absent `file` does:
+/// beside a sum the pair is matched by the sum.
+///
+/// Perturbations: drop the refusal, so a `file` that is no string is read
+/// as none named, as `compare` read it, and this fails at the first pair,
+/// which compares; refuse a `null` as another shape and the last pair
+/// refuses. Each watched.
+#[test]
+fn a_file_that_is_no_string_refuses() {
+    for other in [
+        "7",
+        "true",
+        r#"["/srv/one/loop/main.py"]"#,
+        r#"{"path":"p"}"#,
+    ] {
+        let escaped = other.replace('"', r#"\""#);
+        let named = |run: &str| {
+            format!(
+                "run {run}'s composer names the file {escaped}, which is not a string, so it is not a path and the composer is not one this crate reads"
+            )
+        };
+        let alone = format!(r#"{{"binary":"worker","file":{other}}}"#);
+        let summed = format!(r#"{{"binary":"worker","file":{other},"sha256":"{SUM_ONE}"}}"#);
+        for composer in [&alone, &summed] {
+            let stderr = refusal(&composed_pair(composer, composer));
+            assert!(stderr.contains("incomparable"), "{stderr}");
+            assert!(stderr.contains(&named("a")), "{composer}: {stderr}");
+        }
+        let stderr = refusal(&composed_pair(&file_loop(PATH_ONE, SUM_ONE), &summed));
+        assert!(stderr.contains(&named("b")), "{summed}: {stderr}");
+    }
+    let null = format!(r#"{{"binary":"worker","file":null,"sha256":"{SUM_ONE}"}}"#);
+    let out = composed_pair(&null, &file_loop(PATH_ONE, SUM_ONE));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        verdict(&out)["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "right": PATH_ONE})
+    );
+}
+
 /// **A `sha256` that is not 64 lower-case hexadecimal characters is no sum,
 /// and the pair refuses naming it**, per `weaver-analysis-Spec` section 5 as
 /// of 2026-12-24: a short one, one a character long or short of 64, an

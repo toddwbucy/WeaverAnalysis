@@ -49,8 +49,9 @@ pub enum TurnKind {
     Loop,
     /// The unload's own turn.
     WindDown,
-    /// The run's last turn, where the record does not say which of the two
-    /// it is.
+    /// A turn the record does not settle: the run's last, where nothing
+    /// says which of the two it is, and an earlier one in the wind-down's
+    /// shape, which no harness writes.
     Unsettled,
 }
 
@@ -79,15 +80,26 @@ enum Close {
 }
 
 impl Close {
+    /// **`close` and `reason` are read as the strings they hold, and not as
+    /// their spelling**, as of 2026-12-24: JSON lets a writer escape any
+    /// character, so `"\u0075nload"` is `unload`, and a match on the raw
+    /// text would give that turn to the loop. No writer known escapes one;
+    /// the reading is of the string all the same. **A member that is no
+    /// string keeps the reading it had**: such a `close` says nothing, and
+    /// such a `reason`, standing beside `stopped`, is none of the
+    /// wind-down's three. A `reply` is asked only whether it is `null`,
+    /// which has one spelling.
     fn read(payload: Option<&RawValue>) -> Self {
-        let text = |member: &str| payload.and_then(|p| value_at(p, member)).map(RawValue::get);
-        match (text("close"), text("reply"), text("reason")) {
-            (Some(r#""clean""#), Some("null"), _) => Self::NoReply,
-            (Some(r#""clean""#), Some(_), _) => Self::Loops,
-            (Some(r#""stopped""#), _, Some(r#""unload""# | r#""refused""# | r#""fault""#)) => {
-                Self::Stopped
-            }
-            (Some(r#""stopped""#), _, Some(_)) => Self::Loops,
+        let raw = |member: &str| payload.and_then(|p| value_at(p, member));
+        let said = |value: &RawValue| serde_json::from_str::<String>(value.get()).ok();
+        let close = raw("close").and_then(said);
+        match (close.as_deref(), raw("reply"), raw("reason")) {
+            (Some("clean"), Some(reply), _) if reply.get() == "null" => Self::NoReply,
+            (Some("clean"), Some(_), _) => Self::Loops,
+            (Some("stopped"), _, Some(reason)) => match said(reason).as_deref() {
+                Some("unload" | "refused" | "fault") => Self::Stopped,
+                _ => Self::Loops,
+            },
             _ => Self::Silent,
         }
     }

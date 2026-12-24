@@ -42,7 +42,9 @@
 //! read, under one member and in all alike: a count that began under a name
 //! stays under it, so a reading of more of one record takes back no name a
 //! shorter reading gave, and nothing is moved when a bound is met. The lines
-//! of one input are read in one order, so its line is one line.
+//! of one input are read in one order, so its line is one line. Where
+//! counts are joined, several inputs' and an event's gathered apart, the
+//! names join in the one order they were first read ([`Node::take`]).
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -261,7 +263,10 @@ fn place(known: &[&str], path: &str) -> Place {
 struct Node {
     count: u64,
     beneath: BTreeMap<String, Node>,
-    /// Its place among its member's names, in the order each was first seen.
+    /// How many names its count had given when this one was first read, so
+    /// the names of one count stand in one order, whatever member each is
+    /// under. A mark and a member the crate knows are no names and hold 0:
+    /// each joins where its member does ([`Node::flat`]).
     seen: usize,
     /// A member the crate knows, held only for what is beneath it
     /// ([`Node::known`]). It is no name, so no bound counts it.
@@ -286,14 +291,14 @@ impl Node {
             if named >= CHILDREN || key.len() > KEY || *names >= NAMES {
                 return self.beneath.entry(REST.into()).or_default();
             }
-            *names += 1;
             self.beneath.insert(
                 key.to_owned(),
                 Node {
-                    seen: named,
+                    seen: *names,
                     ..Node::default()
                 },
             );
+            *names += 1;
         }
         self.beneath.entry(key.to_owned()).or_default()
     }
@@ -316,21 +321,49 @@ impl Node {
         })
     }
 
+    /// Every node beneath this one with its count, by its steps from here,
+    /// each a key and whether the crate knows it, and by when it was first
+    /// read: its own `seen`, or for a mark or a known member, which hold
+    /// none, that of the nearest name above it.
+    fn flat<'n>(&'n self, steps: &mut Steps<'n>, above: usize, all: &mut Vec<Read<'n>>) {
+        for (key, child) in &self.beneath {
+            let seen = child.seen.max(above);
+            steps.push((key, child.known));
+            all.push((seen, steps.clone(), child.count));
+            child.flat(steps, seen, all);
+            steps.pop();
+        }
+    }
+
     /// Another's counts added to this one's, within the same bounds. **Its
-    /// names join in the order it first saw them**, and what it counted
-    /// under `*` last, so the names kept over several inputs are the first
-    /// seen over the inputs in their order.
-    fn take(&mut self, other: Node, names: &mut usize) {
+    /// names join in the one order it first read them**, as of 2026-12-24,
+    /// whatever kind or member each stands under, so the names kept over
+    /// several inputs are exactly the first read over the inputs in their
+    /// order. Until that date they joined member by member, each with all
+    /// beneath it and a known member first, so a name read later could take
+    /// the last place from one read before it.
+    ///
+    /// Each node is walked to by its steps from the top. A step this count
+    /// already holds is found again, and one a bound refused is refused
+    /// again, a bound never being unmet, so a node lands beneath wherever
+    /// its member landed: under its own name, or under `*`. The sort is
+    /// stable and a member is listed before what is beneath it, so a mark or
+    /// a known member, which sorts with the name above it, follows that name.
+    fn take(&mut self, other: &Node, names: &mut usize) {
         self.count += other.count;
-        let mut beneath: Vec<(String, Node)> = other.beneath.into_iter().collect();
-        beneath.sort_by_key(|(key, child)| (key == REST, child.seen));
-        for (key, child) in beneath {
-            let held = if child.known {
-                self.known(&key)
-            } else {
-                self.child(&key, names)
-            };
-            held.take(child, names);
+        let mut all = Vec::new();
+        other.flat(&mut Vec::new(), 0, &mut all);
+        all.sort_by_key(|(seen, ..)| *seen);
+        for (_, steps, count) in all {
+            let mut node = &mut *self;
+            for (key, known) in steps {
+                node = if known {
+                    node.known(key)
+                } else {
+                    node.child(key, names)
+                };
+            }
+            node.count += count;
         }
     }
 
@@ -353,6 +386,14 @@ impl Node {
         }
     }
 }
+
+/// A node's steps from the top of its count: each a key, and whether it is
+/// a member the crate knows.
+type Steps<'n> = Vec<(&'n str, bool)>;
+
+/// One node of a count on its way into another: when it was first read, its
+/// steps, and its count.
+type Read<'n> = (usize, Steps<'n>, u64);
 
 /// One member not known, as the line on standard error names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -385,9 +426,10 @@ pub const SHAPE: &str = "(shape)";
 /// What the drained lines held and the crate does not know.
 #[derive(Debug, Clone, Default)]
 pub struct Dropped {
-    /// The members of the known kinds, by kind.
-    members: BTreeMap<&'static str, Node>,
-    /// The kinds that are not known, as one node's children.
+    /// The kinds, as one node's children, so that one order runs over them
+    /// all: a kind the crate knows is held as a known member is
+    /// ([`Node::known`]), for the members beneath it, and a kind not known
+    /// is a name, bounded as a key is.
     kinds: Node,
     /// The names held in all.
     names: usize,
@@ -441,37 +483,39 @@ impl Dropped {
             }
             if !root.beneath.is_empty() {
                 let held = self.kinds.child(&event.kind, &mut self.names);
-                held.take(root, &mut self.names);
+                held.take(&root, &mut self.names);
             }
             return;
         };
-        for key in &event.others {
-            let node = self.members.entry(kind).or_default();
-            node.child(key, &mut self.names).count += 1;
+        if event.others.is_empty() && payload.is_none() {
+            return;
         }
-        let Some(payload) = payload else { return };
-        let root = self.members.entry(kind).or_default();
-        payload_walk(known, payload, root, &mut self.names, carried);
+        let root = self.kinds.known(kind);
+        for key in &event.others {
+            root.child(key, &mut self.names).count += 1;
+        }
+        if let Some(payload) = payload {
+            payload_walk(known, payload, root, &mut self.names, carried);
+        }
     }
 
-    /// Another input's counts added.
+    /// Another input's counts added, its names in the order it first read
+    /// them ([`Node::take`]).
     pub fn take(&mut self, other: Dropped) {
-        for (kind, node) in other.members {
-            let held = self.members.entry(kind).or_default();
-            held.take(node, &mut self.names);
-        }
-        self.kinds.take(other.kinds, &mut self.names);
+        self.kinds.take(&other.kinds, &mut self.names);
     }
 
     /// Each name with its count, by kind and then by path.
     pub fn names(&self) -> Vec<Name> {
         let mut names = Vec::new();
-        for (kind, node) in &self.members {
-            node.list(kind, "", &mut names);
-        }
-        // A kind not known: its events passed over whole are `(line)`, and
-        // the members of those a preload sent on stand under their own paths.
         for (kind, node) in &self.kinds.beneath {
+            if node.known {
+                node.list(kind, "", &mut names);
+                continue;
+            }
+            // A kind not known: its events passed over whole are `(line)`,
+            // and the members of those a preload sent on stand under their
+            // own paths.
             if node.count > 0 {
                 names.push(Name {
                     kind: kind.clone(),
@@ -666,7 +710,17 @@ fn known_walk(
         }
         path.push_str(&key);
         let carried = beneath(carried, &key);
-        match place(known, path) {
+        // **A key that holds a `.` is not known**, and `KNOWN` is not asked
+        // of it, as of 2026-12-24: a known path steps by `.` from one
+        // object's key to the next, as a carried one does ([`beneath`]), so
+        // `stop.max_tokens` knows the `max_tokens` of `stop` and never a
+        // member spelled `stop.max_tokens`, which no reader reads.
+        let placed = if key.contains('.') {
+            Place::Unknown
+        } else {
+            place(known, path)
+        };
+        match placed {
             Place::Known => {}
             _ if carried.iter().any(|crossed| crossed == path) => {}
             // **A member known only beneath it is known as an object**: of
@@ -781,6 +835,60 @@ mod tests {
             "where nothing crossed, the two members of one spelling"
         );
         assert!(named(Some(&Carried::Whole)).is_empty());
+    }
+
+    /// **A key that holds a `.` is not known, whatever it spells**: the
+    /// crate reads `stop.max_tokens` as the `max_tokens` of `stop`
+    /// (`record::value_at`), so a member spelled `stop.max_tokens` is read
+    /// by nothing and is named, with what is beneath it, and so are members
+    /// spelled `adapter.scale` and as the two `timings`. The nested members
+    /// are known as before and name nothing. A key that holds a `.` beside a
+    /// member known in part, `stop.x`, was named before and still is.
+    ///
+    /// Perturbation: ask the known paths of a key of any spelling, as the
+    /// walk did until 2026-12-24, and this fails, nothing named of the
+    /// member spelled `stop.max_tokens`. Watched.
+    #[test]
+    fn a_key_holding_a_dot_is_not_known() {
+        let named = |kind: &str, payload: &str| -> Vec<String> {
+            let mut dropped = Dropped::default();
+            dropped.line(&format!(
+                r#"{{"run":"r","sequence":"1","kind":"{kind}","payload":{payload}}}"#
+            ));
+            let names = dropped.names().into_iter();
+            names.map(|n| format!("{} {}", n.path, n.count)).collect()
+        };
+        assert_eq!(
+            named("model.request", r#"{"stop.max_tokens":8}"#),
+            ["payload.stop.max_tokens 1"]
+        );
+        assert_eq!(
+            named(
+                "model.measurement",
+                r#"{"adapter.scale":1,"timings.decode_ns":2,"timings.prefill_ns":3}"#
+            ),
+            [
+                "payload.adapter.scale 1",
+                "payload.timings.decode_ns 1",
+                "payload.timings.prefill_ns 1"
+            ]
+        );
+        assert_eq!(
+            named("model.request", r#"{"stop.max_tokens":{"a":{"b":1}}}"#),
+            [
+                "payload.stop.max_tokens 1",
+                "payload.stop.max_tokens.a 1",
+                "payload.stop.max_tokens.a.b 1"
+            ]
+        );
+        assert_eq!(
+            named("model.request", r#"{"stop.x":1,"stop":{"max.tokens":2}}"#),
+            ["payload.stop.max.tokens 1", "payload.stop.x 1"]
+        );
+        let nested = r#"{"stop":{"max_tokens":8},"rendered":"p"}"#;
+        assert!(named("model.request", nested).is_empty());
+        let nested = r#"{"adapter":{"scale":1},"timings":{"decode_ns":2,"prefill_ns":3}}"#;
+        assert!(named("model.measurement", nested).is_empty());
     }
 
     /// **A value in a shape not known is named once, by its own path, and

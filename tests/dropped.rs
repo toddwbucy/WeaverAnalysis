@@ -389,6 +389,128 @@ fn names_past_the_total_count_under_a_star() {
     assert_eq!(names(&lines[0]), sorted(expected));
 }
 
+/// A `flush` payload that holds exactly `names` names the crate does not
+/// know: members of 30 keys, 31 names each, and plain keys for the rest.
+fn filled(names: usize) -> String {
+    let keys: Vec<String> = (0..30).map(|key| format!(r#""k{key:02}":1"#)).collect();
+    let mut members: Vec<String> = (0..names / 31)
+        .map(|member| format!(r#""m{member}":{{{}}}"#, keys.join(",")))
+        .collect();
+    members.extend((0..names % 31).map(|plain| format!(r#""x{plain}":1"#)));
+    assert!(members.len() <= 32, "the payload's own bound is not met");
+    format!(
+        r#"{{{},"resident_before":3,"resident_after":0}}"#,
+        members.join(",")
+    )
+}
+
+/// The names of a `dropped` line that are none of [`filled`]'s.
+fn past_the_filled(line: &str) -> Vec<String> {
+    let names = names(line).into_iter();
+    names
+        .filter(|name| !name.starts_with("flush payload.m") && !name.starts_with("flush payload.x"))
+        .collect()
+}
+
+/// **Where several inputs' counts are joined, the names kept are the first
+/// read**, per `weaver-analysis-Spec` section 2 as of 2026-12-24: a later
+/// input's names join in the one order it first read them, across its kinds
+/// and its members, and not kind by kind or member by member. The first input
+/// here leaves one name of the 256 free, or two, and the second holds more
+/// names than are free.
+/// 1. A member the crate knows, `adapter`, takes no place ahead of a name
+///    read before it: `novel` is kept and the key beneath `adapter` counts
+///    under `*`.
+/// 2. A kind read first is joined first: the measurement's `novel` is kept,
+///    though `flush` stands before it in byte order.
+/// 3. A key read on a later line, beneath a member read before, joins after
+///    the member read between them: `b` and `a` are kept and `b.y` is not.
+/// 4. A mark joins where the name above it does and not ahead of it: `zed`,
+///    read first, is kept, and `keyed`, whose 33rd key counts under a `*`,
+///    is not. This one held before that date, and watches the join's own
+///    rule.
+///
+/// Perturbations, each watched:
+/// - join each member with all beneath it before the next, a member's keys
+///   in the order first read and a known member first, as the join did
+///   until that date, and the first three fail: `payload.adapter.new`, the
+///   `flush` key and `payload.b.y` kept;
+/// - join kind by kind in byte order, each kind's names in the order read,
+///   and the second fails alone;
+/// - join a mark by no name's place, ahead of every name, and the fourth
+///   fails alone, `keyed` kept and `zed` under `*`.
+#[test]
+fn a_join_keeps_the_first_names_read() {
+    let scratch = Scratch::new("join-order");
+    let measured = |more: &str| format!(r#""surprisals":[0.5]{more}"#);
+    let run =
+        |name: &str, text: String| text.replace(r#""run":"r""#, &format!(r#""run":"{name}""#));
+    let joined = |free: usize, second: String| -> Vec<String> {
+        let first = scratch.write(
+            "first.ndjson",
+            &run("r-1", record(LOAD, "", &[&filled(256 - free)])),
+        );
+        let second = scratch.write("second.ndjson", &run("r-2", second));
+        let out = verb(&["runs", &first, &second]);
+        let lines = said(&out);
+        assert!(out.status.success(), "{lines:?}");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(
+            names(&lines[0]).len() - past_the_filled(&lines[0]).len(),
+            256 - free,
+            "every name of the first input is kept"
+        );
+        past_the_filled(&lines[0])
+    };
+    let flush = |members: &str| format!(r#"{{{members},"resident_before":3,"resident_after":0}}"#);
+
+    let known_between = record(LOAD, "", &[CUT]).replace(
+        &measured(""),
+        &measured(r#","novel":1,"adapter":{"new":1}"#),
+    );
+    let two_kinds = record(LOAD, "", &[&flush(r#""late":1"#)])
+        .replace(&measured(""), &measured(r#","novel":1"#));
+    let two_branches = record(
+        LOAD,
+        "",
+        &[&flush(r#""b":1,"a":1"#), &flush(r#""b":{"y":1}"#)],
+    );
+    let keys: Vec<String> = (0..33).map(|key| format!(r#""k{key:02}":1"#)).collect();
+    let a_mark = record(
+        LOAD,
+        "",
+        &[
+            &flush(r#""zed":1"#),
+            &flush(&format!(r#""keyed":{{{}}}"#, keys.join(","))),
+        ],
+    );
+    assert_eq!(
+        [
+            joined(1, known_between),
+            joined(1, two_kinds),
+            joined(2, two_branches),
+            joined(1, a_mark),
+        ],
+        [
+            vec![
+                "model.measurement payload.adapter.* 1",
+                "model.measurement payload.novel 1",
+            ],
+            vec!["flush payload.* 1", "model.measurement payload.novel 1"],
+            vec![
+                "flush payload.a 1",
+                "flush payload.b 2",
+                "flush payload.b.* 1",
+            ],
+            vec![
+                "flush payload.* 1",
+                "flush payload.*.* 33",
+                "flush payload.zed 1",
+            ],
+        ]
+    );
+}
+
 /// **A member the crate knows by a path beneath it, and that is no object, is
 /// named `(shape)`**: a `model.request` whose `stop` is a number, and a
 /// `model.measurement` whose `timings` is a number and whose `adapter` is a
@@ -892,6 +1014,94 @@ fn a_preload_names_the_members_of_an_event_that_did_not_cross() {
     assert_eq!(stream.matches(r#""kind":"flush""#).count(), 1, "{stream}");
     assert!(!stream.contains(r#""run":"q""#), "{stream}");
     assert_eq!(named, ["flush payload.carried 1"]);
+}
+
+/// **A preload's event of a kind not known joins in the order it was
+/// read**, per `weaver-analysis-Spec` section 2 as of 2026-12-24: its members
+/// are gathered apart and joined, the envelope's first and the payload's
+/// after, as every event is read. Here one name is free once the kind is
+/// named, so the envelope's member is kept and the payload's counts under
+/// `*`, though `payload` stands first in byte order.
+///
+/// Perturbation: join a member the crate knows, `payload`, ahead of its
+/// siblings and this fails, `payload.a` kept and `zed` under `*`. Watched.
+#[test]
+fn a_preload_joins_an_event_of_a_kind_not_known_in_the_order_read() {
+    let scratch = Scratch::new("join-crossed");
+    let text = event(0, "", "load", "", &load_electing(true, &[]))
+        + &event(1, "", "flush", "", &filled(254))
+        + &event(2, "", "kind.of_tomorrow", r#","zed":1"#, r#"{"a":1}"#)
+        + &event(3, "", "unload", "", "{}");
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert!(stream.contains(r#""kind":"kind.of_tomorrow""#), "{stream}");
+    let named: Vec<&String> = named
+        .iter()
+        .filter(|name| name.starts_with("kind.of_tomorrow"))
+        .collect();
+    assert_eq!(
+        named,
+        ["kind.of_tomorrow payload.* 1", "kind.of_tomorrow zed 1"]
+    );
+}
+
+/// **A preload counts each input by itself and joins the counts in the
+/// order given**, per `weaver-analysis-Spec` section 2 as of 2026-12-24, as
+/// every verb of several inputs does. The second input holds 33 keys of one
+/// map, the last of them the one key the first input holds: it is past the
+/// second input's own bound, so it counts under `*` though the first input
+/// named it, and `runs` over the two says the same of the map. **What
+/// crossed is still told event by event over the inputs as one record**:
+/// the first input's run is off the rebuild's chain, so its elected member
+/// did not cross and is named, and the second input's crossed and is not.
+///
+/// Perturbations: count every input's lines into one count, as `preload`
+/// did until this date, and this fails, `k00` counted twice and one key
+/// under `*`; count the events from 0 again at each input and it fails, a
+/// line of the second input counted beside another event's account, so its
+/// elected member is named where it crossed. Each watched.
+#[test]
+fn a_preload_counts_each_input_by_itself() {
+    let scratch = Scratch::new("preload-inputs");
+    let load = LOAD.replace(
+        r#""keys":["#,
+        r#""keys":[{"kind":"flush","paths":["carried"]},"#,
+    );
+    let run = |name: &str, keys: &mut dyn Iterator<Item = usize>| {
+        let flushes: Vec<String> = keys
+            .map(|key| {
+                format!(
+                    r#"{{"map":{{"k{key:02}":1}},"carried":1,"resident_before":3,"resident_after":0}}"#
+                )
+            })
+            .collect();
+        let flushes: Vec<&str> = flushes.iter().map(String::as_str).collect();
+        record(&load, "", &flushes).replace(r#""run":"r""#, &format!(r#""run":"{name}""#))
+    };
+    let first = scratch.write("first.ndjson", &run("r-1", &mut (0..1)));
+    let second = scratch.write("second.ndjson", &run("r-2", &mut (1..33).chain(0..1)));
+    let map = |carried: u64| {
+        let flush = |path: &str, count| ("flush".to_owned(), path.to_owned(), count);
+        let mut expected = vec![
+            flush("payload.carried", carried),
+            flush("payload.map", 34),
+            flush("payload.map.*", 2),
+        ];
+        expected.extend((0..32).map(|key| flush(&format!("payload.map.k{key:02}"), 1)));
+        sorted(expected)
+    };
+    let out = verb(&["preload", &first, &second, "-"]);
+    let lines = said(&out);
+    assert!(out.status.success(), "{lines:?}");
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let stream = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        stream.matches(r#""pairs":{"carried":1}"#).count(),
+        33,
+        "{stream}"
+    );
+    assert_eq!(names(&lines[1]), map(1));
+    let lines = said(&verb(&["runs", &first, &second]));
+    assert_eq!(names(&lines[0]), map(34), "`runs` joins the map alike");
 }
 
 /// **The diagnostic preload is counted by its own projection too**: it
