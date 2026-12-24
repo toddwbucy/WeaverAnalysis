@@ -1871,7 +1871,9 @@ asked for it. Three readings say which turn it is:
 - `transcript` writes `turn_kind`, `wind_down` or `unsettled`, on every line of such a
   turn, and `signals` writes it on the entry of such a turn's generation. **It is absent
   on a loop's turn**, and in a replay, whose turns are another run's: a replay carries
-  none of the three counts either. The points and the spikes are as before.
+  none of the three counts either. **The mark is of the turn a line names**, so a line
+  that names no turn carries none, though it counted for its bracket (below). The points
+  and the spikes are as before.
 
 No other reader counts turns. `compare-runs` pairs generations, and the wind-down's is
 compared as any other is: two loads of one seat run it alike.
@@ -1903,7 +1905,11 @@ and no `model.output` leaves a null reply unsettled. A line passed over for want
 member would decide a turn against what the record holds, and a loop's last turn would
 read as the wind-down. Outside any bracket such a line names no turn. The run's
 `loop.ask`, the witness a stopped close asks for, is noted wherever one lands, in a turn
-or out of one. A start or a close that names no turn opens and closes no bracket.
+or out of one. **A bracket takes such a line only while it is open and whole.** Past a
+missing line the turn's own close may be what was lost, so the line is given to no turn.
+A start or a close that names no turn opens no bracket and ends the reach of the one
+that stood: which turn it marks is not said, and the turn it ended keeps no close of its
+own.
 
 **What the record does not settle is counted under its own name and never guessed.** The
 last turn is `unsettled` where nothing in it says it is a loop's and the rule above does
@@ -2408,8 +2414,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
     following turn is not looked for, and when an unsettled turn is read as a loop's;
   - a line that names no turn counts for the open bracket, watched to fail when it is
     passed over, when only a `loop.ask` is counted, when the run's `loop.ask` is noted
-    only where it names a turn, and when such a line outside a bracket is given to the
-    last turn;
+    only where it names a turn, when such a line outside a bracket is given to the last
+    turn, when one is given to a bracket that is not whole, and when a bracket stays
+    open past a close that names no turn;
   - a start naming a source is a loop's and a replay sorts none, each watched to fail
     under its own change.
 - One run's transcript reads in landing order and joins the series

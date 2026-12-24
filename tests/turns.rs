@@ -305,12 +305,22 @@ fn unturned(lines: Vec<Line>, kinds: &[&str]) -> Vec<Line> {
 /// **Outside any bracket such a line names no turn**: a `loop.ask` after the
 /// wind-down's close does not make it a loop's.
 ///
+/// **A bracket takes such a line only while the record says it is open and
+/// whole**:
+/// - past a missing line the turn's own close may be what was lost, so a
+///   `loop.ask` with no turn after the hole does not make the turn a loop's,
+///   and it stays unsettled;
+/// - a close that names no turn ends the open bracket's reach, so a
+///   `loop.ask` with no turn after it is not the turn's either.
+///
 /// Perturbations: pass over a line that names no turn and this fails on the
 /// first; count only a `loop.ask` for the open bracket and it fails on the
 /// second; note the run's `loop.ask` only where one names a turn and it
 /// fails on the third and the fourth; count a line with no turn for the
-/// run's last turn, its bracket closed, and it fails on the last. Each
-/// watched.
+/// run's last turn, its bracket closed, and it fails on the fifth; give such
+/// a line to a bracket that is not whole and it fails on the sixth; leave
+/// the bracket open past a close that names no turn and it fails on the
+/// last. Each watched.
 #[test]
 fn a_line_that_names_no_turn_counts_for_the_open_bracket() {
     let scratch = Scratch::new("no-turn");
@@ -319,6 +329,38 @@ fn a_line_that_names_no_turn_counts_for_the_open_bracket() {
     let closed_then_asked = run(
         &[looped("t-1", REPLIED), wind_down("t-2", NO_REPLY)],
         &[stray, UNLOAD],
+    );
+    // The last turn's close lost, and a `loop.ask` with no turn after the
+    // hole: the turn holds a message and no close.
+    let whole = text(&run(
+        &[looped("t-1", REPLIED), wind_down("t-2", NO_REPLY)],
+        &[stray, UNLOAD],
+    ));
+    let mut lines: Vec<&str> = whole.lines().collect();
+    let close = lines
+        .iter()
+        .rposition(|line| line.contains(r#""kind":"turn.closed""#))
+        .expect("a close stands");
+    lines.remove(close);
+    let holed = lines.join("\n") + "\n";
+    assert_eq!(
+        scratch.counts(&holed),
+        [Some(2), Some(1), Some(0), Some(1)],
+        "{holed}"
+    );
+    // The last turn's close names no turn, and a `loop.ask` with no turn
+    // follows it.
+    let unnamed_close = text(&run(
+        &[
+            looped("t-1", REPLIED),
+            unturned(wind_down("t-2", NO_REPLY), &["turn.closed"]),
+        ],
+        &[stray, UNLOAD],
+    ));
+    assert_eq!(
+        scratch.counts(&unnamed_close),
+        [Some(2), Some(1), Some(0), Some(1)],
+        "{unnamed_close}"
     );
     for (lines, want) in [
         (

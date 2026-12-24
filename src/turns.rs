@@ -182,12 +182,25 @@ impl Turns {
             },
             // **A line that names no turn and lands in an open bracket is the
             // open turn's**, for the three kinds whose absence the rule
-            // reads. A start or a close that names no turn opens and closes
-            // none, a bracket being a named turn's two marks.
-            (None, Some(open)) if matches!(kind, "loop.ask" | "message.user" | "model.output") => {
+            // reads, **while the bracket is whole**: past a missing line the
+            // turn's own close may be what was lost, and a later line would
+            // be given to a turn it is no part of.
+            (None, Some(open))
+                if matches!(kind, "loop.ask" | "message.user" | "model.output")
+                    && self.turns[open].whole =>
+            {
                 (open, false)
             }
-            (None, _) => return,
+            // **A start or a close that names no turn opens no bracket and
+            // ends the open one's reach**: which turn it marks is not said,
+            // so no later line is given to the bracket that stood. The turn
+            // it ended keeps no close of its own.
+            (None, _) => {
+                if matches!(kind, "turn.started" | "turn.closed") {
+                    self.open = None;
+                }
+                return;
+            }
         };
         let held = &mut self.turns[at];
         match kind {
