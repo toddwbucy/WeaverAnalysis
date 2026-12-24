@@ -3068,7 +3068,9 @@ fn chain(first: &str, later: &[(&str, &str)]) -> String {
 /// **A second failure does not hide a wrong call.** The answer caught a
 /// call its library does not hold, and then: its own word about it, a
 /// `raise` wherever it stands on the line or a `SystemExit` from whatever
-/// frame, leaves the wrong call the failure; a fault of another class in
+/// frame, leaves the wrong call the failure, and a `raise` of `IOError` or
+/// `EnvironmentError` is a `raise` of the `OSError` Python prints for it;
+/// a fault of another class in
 /// the handler or the `finally` is a second failure the text does not
 /// weigh against the first, `two-failures`, in no class, under the later
 /// block's type; a second wrong call is read as the wrong call it is. A
@@ -3082,8 +3084,9 @@ fn chain(first: &str, later: &[(&str, &str)]) -> String {
 /// take `SystemExit` only from the answer's own frame; read the block
 /// before the answer's word by itself, not the chain to it; read the
 /// later block wherever the chain before it is `two-failures`; take a
-/// chain that is `unsorted` by any row as `two-failures`. Each fails here.
-/// Watched under each.
+/// chain that is `unsorted` by any row as `two-failures`; drop each of the
+/// two older names of `OSError`, in turn; take an older name of `OSError`
+/// for any type. Each fails here. Watched under each.
 #[test]
 fn a_second_failure_does_not_hide_a_wrong_call() {
     const LACKS: &str = "AttributeError: module 'tablekit' has no attribute 'fetch_row'";
@@ -3124,6 +3127,27 @@ fn a_second_failure_does_not_hide_a_wrong_call() {
                 &[after(in_answer(
                     "log(error); raise RuntimeError(\"no rows\")",
                     "RuntimeError: no rows",
+                ))],
+            ),
+            failed(
+                "word-by-an-older-name",
+                &[after(in_answer(
+                    "raise IOError(f\"no rows: {error}\")",
+                    "OSError: no rows: module 'tablekit' has no attribute 'fetch_row'",
+                ))],
+            ),
+            failed(
+                "word-by-the-other-older-name",
+                &[after(in_answer(
+                    "raise EnvironmentError(\"no rows\")",
+                    "OSError: no rows",
+                ))],
+            ),
+            failed(
+                "older-name-of-another-type",
+                &[after(in_answer(
+                    "raise IOError(widen(rows))",
+                    "ValueError: the table takes 2 columns and 3 were handed to it",
                 ))],
             ),
             failed("unbound-in-finally", &[after(unbound.clone())]),
@@ -3253,6 +3277,8 @@ fn a_second_failure_does_not_hide_a_wrong_call() {
         "exit-through-a-library",
         "raise-later-on-the-line",
         "word-upon-word",
+        "word-by-an-older-name",
+        "word-by-the-other-older-name",
     ] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-library-call", "attribute-of-module");
@@ -3265,6 +3291,7 @@ fn a_second_failure_does_not_hide_a_wrong_call() {
         ("handler-asserts", "AssertionError", "answer"),
         ("handler-fails-in-a-library", "ValueError", "library"),
         ("handler-finds-no-file", "FileNotFoundError", "answer"),
+        ("older-name-of-another-type", "ValueError", "answer"),
         ("word-then-second", "UnboundLocalError", "answer"),
         ("second-then-word", "UnboundLocalError", "answer"),
         ("second-then-a-plain-fault", "IndexError", "answer"),

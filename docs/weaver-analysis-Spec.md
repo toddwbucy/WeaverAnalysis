@@ -3036,8 +3036,9 @@ trace dependency, rather than through a new link from this crate.
     backslash or at the other quote, when the line is cut at a `#` inside a string,
     when the `raise` that stands alone, the one before a `;` or `raise(` is dropped,
     when any name after `raise` is the exception's, when the name or the type is
-    held whole and not by its last part, when the name that is not called is
-    dropped, and when a called name or a dotted name is taken for one;
+    held whole and not by its last part, when either older name of `OSError` is
+    dropped or is taken for any type, when the name that is not called is dropped,
+    and when a called name or a dotted name is taken for one;
   - a frame of the one file is the test's by its name or by standing below a test,
     watched to fail when every function that is no test by name is the answer's, when
     the least test line is taken from the one traceback, when a comprehension is the
@@ -4202,7 +4203,10 @@ stands in it as code, wherever on the line, after a colon or a `;` as at its sta
 and what follows the word is one of:
 - nothing, or a `;`: a `raise` alone, which raises again what is being handled;
 - a dotted name whose last part is the last part of the exception's type, after any
-  opening parenthesis: `raise ValueError(...)`, `raise errors.NoRows(...)`;
+  opening parenthesis: `raise ValueError(...)`, `raise errors.NoRows(...)`. Where the
+  type is `OSError`, `IOError` and `EnvironmentError` are that name too: Python keeps
+  both for it and prints `OSError`. A name a module keeps for a type (`socket.error`)
+  is not known;
 - a name with no dot that is not called: a variable that holds an exception.
 
 Code is the line with each string emptied and what follows a `#` outside a string

@@ -297,6 +297,10 @@ const BARE_FORMS: [(&str, &str); 3] = [
     ("<", " "),
 ];
 
+/// The names Python keeps for `OSError` beside its own. A `raise` of one
+/// is a `raise` of `OSError`, and the traceback prints it so.
+const OS_ERROR_ALIASES: [&str; 2] = ["IOError", "EnvironmentError"];
+
 /// The path part of the standard library's test package, whose frames are
 /// the test's wherever they stand: a double the answer calls is the test's.
 const TEST_PACKAGE: &str = "/unittest/";
@@ -640,9 +644,9 @@ fn last_part(name: &str) -> &str {
 /// **The line raises this exception by its own `raise`.** The word `raise`
 /// outside a string and a comment is the statement, wherever it stands on
 /// the line. It raises this exception where the name after it ends in the
-/// exception's type, where nothing follows it, which raises again what is
-/// being handled, or where a plain name follows with no call, a variable
-/// that holds an exception. A name that is called and is not the type, or
+/// exception's type, or in a name Python keeps for that type, where
+/// nothing follows it, which raises again what is being handled, or where
+/// a plain name follows with no call, a variable that holds an exception. A name that is called and is not the type, or
 /// a dotted name that is not, did not raise this exception: the failure
 /// came while the line was building what it meant to raise, and the rows
 /// read it as any other line's.
@@ -667,7 +671,10 @@ fn raises(source: &str, kind: &str) -> bool {
         if name.is_empty() {
             return false;
         }
-        last_part(name) == last_part(kind) || (!name.contains('.') && !after.starts_with('('))
+        let named = last_part(name);
+        named == last_part(kind)
+            || (kind == "OSError" && OS_ERROR_ALIASES.contains(&named))
+            || (!name.contains('.') && !after.starts_with('('))
     })
 }
 
