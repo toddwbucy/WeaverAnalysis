@@ -28,7 +28,10 @@
 //! verb takes its whole and its digest away through [`Inputs::unvouched`].
 //!
 //! **What an input held and this crate does not know is counted here**, on
-//! every road alike, so no verb counts for itself (`dropped.rs`).
+//! every road alike, so no verb counts for itself (`dropped.rs`). `preload`
+//! alone reads its inputs uncounted, through [`read_all_uncounted`]: what it
+//! dropped of a line depends on what its projection carried of that line, so
+//! its lines are counted once, beside the projection, and not twice.
 
 use std::io::BufRead;
 
@@ -561,13 +564,25 @@ pub struct Whole {
 /// Read every input whole, in order, or refuse naming the first that does
 /// not open or does not read.
 pub fn read_all(paths: &[&str]) -> Result<Vec<Whole>, String> {
+    read_each(paths, true)
+}
+
+/// [`read_all`] with no line counted, each entry's `dropped` left empty, for
+/// the one verb that counts its lines beside what each carried across
+/// (`Dropped::line_past`). The lines are those of each [`Whole::text`], which
+/// is what [`read_all`] counts.
+pub fn read_all_uncounted(paths: &[&str]) -> Result<Vec<Whole>, String> {
+    read_each(paths, false)
+}
+
+fn read_each(paths: &[&str], counted: bool) -> Result<Vec<Whole>, String> {
     let mut wholes = Vec::new();
     for (path, mut source) in paths.iter().zip(open_all(paths)?) {
         let mut bytes = Vec::new();
         source
             .read_to_end(&mut bytes)
             .map_err(|error| format!("the input {} does not read: {error}", shown(path)))?;
-        wholes.push(unwrap(path, bytes)?);
+        wholes.push(unwrapped(path, bytes, counted)?);
     }
     Ok(wholes)
 }
@@ -575,6 +590,10 @@ pub fn read_all(paths: &[&str]) -> Result<Vec<Whole>, String> {
 /// One input's bytes unwrapped by form: a bare record's text as it stands,
 /// a run's file's `event` bodies, each with its newline.
 pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
+    unwrapped(path, bytes, true)
+}
+
+fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String> {
     let form = feed::form_of(&bytes).ok_or_else(|| {
         format!(
             "the input {} holds no line of either form, a feed line or a record's event",
@@ -595,8 +614,10 @@ pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
             }
             let text = String::from_utf8(bytes)
                 .map_err(|_| format!("the input {} does not read: it is not UTF-8", shown(path)))?;
-            for line in text.lines() {
-                entry.dropped.line(line);
+            if counted {
+                for line in text.lines() {
+                    entry.dropped.line(line);
+                }
             }
             text
         }
@@ -611,7 +632,9 @@ pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
                 {
                     entry.runs.push(run);
                 }
-                entry.dropped.line(body);
+                if counted {
+                    entry.dropped.line(body);
+                }
                 text.push_str(body);
                 text.push('\n');
             }

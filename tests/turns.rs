@@ -287,6 +287,88 @@ fn a_turn_the_record_does_not_settle_is_said_unsettled() {
     }
 }
 
+/// The lines given, those of `kinds` written with no `turn`.
+fn unturned(lines: Vec<Line>, kinds: &[&str]) -> Vec<Line> {
+    lines
+        .into_iter()
+        .map(|(turn, kind, payload)| (turn.filter(|_| !kinds.contains(&kind)), kind, payload))
+        .collect()
+}
+
+/// **A line that names no turn and lands in an open bracket is the open
+/// turn's**, for each kind whose absence the rule reads:
+/// - a loop's last turn whose `loop.ask` names no turn is still the loop's;
+/// - a wind-down whose message and output name no turn is still apart;
+/// - a `loop.ask` with no turn is still the run's witness for a stopped
+///   close, in a bracket or outside one.
+///
+/// **Outside any bracket such a line names no turn**: a `loop.ask` after the
+/// wind-down's close does not make it a loop's.
+///
+/// Perturbations: pass over a line that names no turn and this fails on the
+/// first; count only a `loop.ask` for the open bracket and it fails on the
+/// second; note the run's `loop.ask` only where one names a turn and it
+/// fails on the third and the fourth; count a line with no turn for the
+/// run's last turn, its bracket closed, and it fails on the last. Each
+/// watched.
+#[test]
+fn a_line_that_names_no_turn_counts_for_the_open_bracket() {
+    let scratch = Scratch::new("no-turn");
+    let asks = ["loop.ask"];
+    let stray: Line = (None, "loop.ask", ASK);
+    let closed_then_asked = run(
+        &[looped("t-1", REPLIED), wind_down("t-2", NO_REPLY)],
+        &[stray, UNLOAD],
+    );
+    for (lines, want) in [
+        (
+            run(
+                &[
+                    looped("t-1", REPLIED),
+                    unturned(looped("t-2", NO_REPLY), &asks),
+                ],
+                &[UNLOAD],
+            ),
+            [Some(2), Some(2), Some(0), Some(0)],
+        ),
+        (
+            run(
+                &[
+                    looped("t-1", REPLIED),
+                    unturned(
+                        wind_down("t-2", NO_REPLY),
+                        &["message.user", "model.output"],
+                    ),
+                ],
+                &[UNLOAD],
+            ),
+            [Some(2), Some(1), Some(1), Some(0)],
+        ),
+        (
+            run(
+                &[
+                    unturned(looped("t-1", REPLIED), &asks),
+                    wind_down("t-2", CUT),
+                ],
+                &[UNLOAD],
+            ),
+            [Some(2), Some(1), Some(1), Some(0)],
+        ),
+        (
+            {
+                let mut lines = run(&[wind_down("t-1", CUT)], &[UNLOAD]);
+                lines.insert(1, stray);
+                lines
+            },
+            [Some(1), Some(0), Some(1), Some(0)],
+        ),
+        (closed_then_asked, [Some(2), Some(1), Some(1), Some(0)]),
+    ] {
+        let record = text(&lines);
+        assert_eq!(scratch.counts(&record), want, "{record}");
+    }
+}
+
 /// **A start that names a source or a loop is a loop's**, whatever its turn
 /// lacks, since the harness's own turn names neither (`weaver-trace-Spec`
 /// section 3). **A replay's turns are another run's**, so none is sorted and

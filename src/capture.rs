@@ -65,6 +65,16 @@ impl Provenance {
     /// shape is not the one `weaver-trace-Spec` section 3 spells: a binary
     /// that names nothing, or a file without its digest or a digest without
     /// its file, is a loop that cannot be known and reads as no loop named.
+    ///
+    /// **An empty `sha256` is no sum**, per `weaver-analysis-Spec` section 5
+    /// as of 2026-12-24, as it is none in `compare-runs` (`runs::sum_of`): it
+    /// names no bytes, so a `file` beside it is a file without its digest.
+    /// Kept as a sum it would match another empty one, and the path, which
+    /// parted such a pair until that date, no longer decides. **An empty
+    /// `file` stays as spelled**: the path decides nothing, so beside a sum
+    /// the bytes are named and the pair is matched by them, and beside none
+    /// it refuses as any file without its digest does. Both verbs read the
+    /// two members alike in this.
     pub fn of(composer: &serde_json::Value, state_member: bool) -> Option<Provenance> {
         let binary = composer.get("binary").and_then(|b| b.as_str())?;
         if binary.is_empty() {
@@ -77,6 +87,7 @@ impl Provenance {
         let sha256 = composer
             .get("sha256")
             .and_then(|d| d.as_str())
+            .filter(|sum| !sum.is_empty())
             .map(str::to_string);
         if file.is_some() != sha256.is_some() {
             return None;
@@ -611,8 +622,14 @@ mod tests {
     /// empty binary or an unpaired file or digest is a loop that cannot be
     /// known, read as no loop named so the comparison refuses it.
     ///
-    /// Perturbation: accept a file without its digest and the fourth case
-    /// carries a provenance. Watched under exactly that change.
+    /// **An empty `sha256` is no sum**: beside a `file` it is a file without
+    /// its digest, an empty `file` among them, and beside none it is a
+    /// compiled loop's composer, as a `sha256` that is no string is.
+    ///
+    /// Perturbations: accept a file without its digest and the second loose
+    /// case carries a provenance; take the empty string for a sum and the
+    /// third and the fourth carry one. Each watched under exactly that
+    /// change.
     #[test]
     fn the_provenance_takes_the_specs_shape_and_nothing_looser() {
         let compiled = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "false")));
@@ -637,6 +654,8 @@ mod tests {
         for loose in [
             r#"{"binary":""}"#,
             r#"{"binary":"pyworker","file":"/l/a.py"}"#,
+            r#"{"binary":"pyworker","file":"/l/a.py","sha256":""}"#,
+            r#"{"binary":"pyworker","file":"","sha256":""}"#,
             r#"{"binary":"pyworker","sha256":"ab"}"#,
             r#"{}"#,
         ] {
@@ -646,6 +665,15 @@ mod tests {
                 "{loose} names no loop that can be known"
             );
         }
+        let empty = Capture::of(&parse_record(&load(
+            r#"{"binary":"worker","sha256":""}"#,
+            "false",
+        )));
+        assert_eq!(
+            empty.provenance.map(|p| (p.file, p.sha256)),
+            Some((None, None)),
+            "an empty sum beside no file is no sum, and the loop a compiled one"
+        );
         let unnamed = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "null")));
         assert!(
             unnamed.provenance.is_none(),

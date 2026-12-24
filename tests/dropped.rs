@@ -282,6 +282,353 @@ fn a_preload_does_not_name_what_its_election_carried() {
     );
 }
 
+/// A record of the lines given, each `(turn, kind, payload)`, numbered in
+/// order from 0.
+fn lines(lines: &[(&str, &str, &str)]) -> String {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, (turn, kind, payload))| event(at, turn, kind, "", payload))
+        .collect()
+}
+
+/// A `load` whose tee elects `keys`, each `(kind, paths)`, in that order.
+fn load_electing(all_kinds: bool, keys: &[(&str, &[&str])]) -> String {
+    let keys: Vec<String> = keys
+        .iter()
+        .map(|(kind, paths)| serde_json::json!({"kind": kind, "paths": paths}).to_string())
+        .collect();
+    format!(
+        r#"{{"composer":{{"binary":"w"}},"state_member":true,"tee":{{"all_kinds":{all_kinds},"keys":[{}]}}}}"#,
+        keys.join(",")
+    )
+}
+
+/// The stream of a `preload` of `text` after its opener, which spells the
+/// election, and the names it said, with `more` its added arguments.
+fn preloaded(scratch: &Scratch, text: &str, more: &[&str]) -> (String, Vec<String>) {
+    let path = scratch.write("record.ndjson", text);
+    let mut arguments = vec!["preload", path.as_str(), "-"];
+    arguments.extend(more);
+    let out = verb(&arguments);
+    let said = said(&out);
+    assert!(out.status.success(), "{said:?}");
+    assert!(
+        said[0].starts_with(r#"{"destination_session":"#),
+        "{said:?}"
+    );
+    assert!(said.len() <= 2, "{said:?}");
+    let named = said.get(1).map_or(Vec::new(), |line| names(line));
+    let stream = String::from_utf8(out.stdout).unwrap();
+    let (opener, frames) = stream.split_once('\n').expect("an opener");
+    assert!(opener.starts_with(r#"{"election":"#), "{opener}");
+    (frames.to_owned(), named)
+}
+
+/// **A line with no `session` is counted**: `runs`, `signals` and
+/// `transcript` read a record written before the envelope carried one, so
+/// each names what such a record holds and the crate does not know. **A line
+/// that is no event is still not counted**: one with no `kind`, one whose
+/// `sequence` is no string, one that gives its `run` twice, and one that is
+/// no object, none of which any reader reads.
+///
+/// Perturbations: ask a `session` of a counted line again and this fails,
+/// nothing said; ask no `sequence` of it, or take a member given twice, and
+/// it fails on the lines that are no event. Each watched.
+#[test]
+fn a_line_with_no_session_is_counted_and_a_line_that_is_no_event_is_not() {
+    let scratch = Scratch::new("no-session");
+    let load = LOAD.replacen('{', r#"{"new":{"a":1},"#, 1);
+    let mut text = record(&load, r#","added":1"#, &[CUT]).replace(r#""session":"s","#, "");
+    assert!(!text.contains("session"));
+    for line in [
+        r#"{"run":"r","sequence":"90","payload":{"no_kind":1}}"#,
+        r#"{"run":"r","sequence":91,"kind":"flush","payload":{"numbered":1}}"#,
+        r#"{"run":"r","run":"r","sequence":"92","kind":"flush","payload":{"twice":1}}"#,
+        r#"["93","r","flush",{"listed":1}]"#,
+    ] {
+        text.push_str(line);
+        text.push('\n');
+    }
+    let path = scratch.write("record.ndjson", &text);
+    for arguments in [
+        vec!["runs", path.as_str()],
+        vec!["signals", path.as_str()],
+        vec!["transcript", path.as_str()],
+    ] {
+        let out = verb(&arguments);
+        let lines = said(&out);
+        assert!(out.status.success(), "{arguments:?}: {lines:?}");
+        assert!(!out.stdout.is_empty(), "{arguments:?} wrote its reading");
+        let more = usize::from(arguments[0] == "signals");
+        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        assert_eq!(
+            names(&lines[more]),
+            ["load added 1", "load payload.new 1", "load payload.new.a 1",],
+            "{arguments:?}"
+        );
+    }
+}
+
+/// **A preload names a member under a path only its kind's first entry
+/// would not carry**: the projection reads the first entry of a kind and no
+/// later one, so a path a second entry names did not cross and is named.
+///
+/// Perturbation: take a path from any entry of the kind in `distill` and the
+/// stream changes with the line; say what crossed from a second reading of
+/// the election, any entry of the kind, and this fails with the stream as it
+/// was. Watched under the second.
+#[test]
+fn a_preload_names_what_a_later_entry_of_the_kind_did_not_carry() {
+    let scratch = Scratch::new("first-entry");
+    let load = load_electing(
+        false,
+        &[
+            ("flush", &["resident_before"]),
+            ("flush", &["carried", "resident_after"]),
+        ],
+    );
+    let flush = r#"{"carried":{"a":1},"resident_before":3,"resident_after":0}"#;
+    let text = lines(&[
+        ("", "load", &load),
+        ("", "flush", flush),
+        ("", "unload", "{}"),
+    ]);
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert!(
+        stream.contains(r#""pairs":{"resident_before":3}"#),
+        "{stream}"
+    );
+    assert!(
+        !stream.contains("carried\":{"),
+        "the stream holds none of it"
+    );
+    assert_eq!(
+        named,
+        ["flush payload.carried 1", "flush payload.carried.a 1"]
+    );
+}
+
+/// **A preload names the members of a `turn.path` and a `match` whatever
+/// paths were elected**: each crosses as its envelope only, so a member not
+/// known under an elected path of either did not cross.
+///
+/// Perturbation: say that an elected path of the two kinds crossed and this
+/// fails, nothing named. Watched.
+#[test]
+fn a_preload_names_the_members_of_the_kinds_that_cross_as_envelopes() {
+    let scratch = Scratch::new("envelopes");
+    let load = load_electing(false, &[("turn.path", &["novel"]), ("match", &["novel"])]);
+    let text = lines(&[
+        ("", "load", &load),
+        (
+            "t-1",
+            "turn.path",
+            r#"{"state":"released","novel":{"a":1}}"#,
+        ),
+        ("t-1", "match", r#"{"state":"fired","novel":2}"#),
+        ("", "unload", "{}"),
+    ]);
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert_eq!(stream.matches(r#""pairs":{}"#).count(), 2, "{stream}");
+    assert!(!stream.contains("novel"), "{stream}");
+    assert_eq!(
+        named,
+        [
+            "match payload.novel 1",
+            "turn.path payload.novel 1",
+            "turn.path payload.novel.a 1",
+        ]
+    );
+}
+
+/// **A preload does not name what crossed whole**: a `message.system` with
+/// no turn crosses with every member of its payload, whatever was elected,
+/// so a member of it that is not known is not named, and the same member of
+/// a turned one, which crosses by the election, is, counted once. A member
+/// of the envelope never crosses and is named of both.
+///
+/// Perturbation: name the members of the whole-crossing event too and the
+/// count is 2; sort the two by their kind's count and not event by event,
+/// and no count is right for both. Watched under the first.
+#[test]
+fn a_preload_does_not_name_what_crossed_whole() {
+    let scratch = Scratch::new("whole");
+    let load = load_electing(false, &[("message.system", &["role"])]);
+    let system = r#"{"role":"system","content":[],"extra":{"a":1}}"#;
+    let text = lines(&[("", "load", &load), ("", "unload", "{}")]).replace(
+        r#"{"session":"s","run":"r","sequence":"1","#,
+        &(event(1, "", "message.system", r#","added":1"#, system)
+            + &event(2, "t-1", "message.system", r#","added":1"#, system)
+            + r#"{"session":"s","run":"r","sequence":"3","#),
+    );
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert!(
+        stream.contains(r#""pairs":{"content":[],"extra":{"a":1},"role":"system"}"#),
+        "the turn-less one whole: {stream}"
+    );
+    assert!(
+        stream.contains(r#""pairs":{"role":"system"}"#),
+        "the turned one by the election: {stream}"
+    );
+    assert_eq!(
+        named,
+        [
+            "message.system added 2",
+            "message.system payload.extra 1",
+            "message.system payload.extra.a 1",
+        ]
+    );
+}
+
+/// **A member under an elected path of an ordinary kind is still not
+/// named**, at the path, beneath it, and where the path runs into a member
+/// that is not known: what stands at the path crossed, and the member above
+/// it and its other members did not.
+///
+/// Perturbation: name every member in `preload` too and this fails, the
+/// members under each path named. Watched.
+#[test]
+fn a_preload_does_not_name_a_member_under_an_elected_path() {
+    let scratch = Scratch::new("under");
+    let load = load_electing(
+        false,
+        &[
+            ("flush", &["carried", "new.kept"]),
+            ("model.request", &["stop"]),
+        ],
+    );
+    let flush = r#"{"carried":{"a":{"b":1}},"new":{"kept":{"c":1},"left":2},"resident_before":3,"resident_after":0}"#;
+    let request = r#"{"rendered":"p","stop":{"other":[],"max_tokens":8}}"#;
+    let text = lines(&[
+        ("", "load", &load),
+        ("t-1", "model.request", request),
+        ("", "flush", flush),
+        ("", "unload", "{}"),
+    ]);
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert!(stream.contains(r#""carried":{"a":{"b":1}}"#), "{stream}");
+    assert!(stream.contains(r#""new.kept":{"c":1}"#), "{stream}");
+    assert!(
+        stream.contains(r#""stop":{"other":[],"max_tokens":8}"#),
+        "{stream}"
+    );
+    assert_eq!(named, ["flush payload.new 1", "flush payload.new.left 1"]);
+}
+
+/// **An event that does not cross carried nothing, though its kind and its
+/// path were elected**: an `admin.act`, which no election carries, a line
+/// after a cut, a run off the rebuild's chain, and an event of a kind not
+/// known that was not elected, which is `(line)`. **One of a kind not known
+/// that crossed is named by what of it did not**, its envelope having gone.
+///
+/// Perturbations: say that an elected path crossed wherever its kind stands,
+/// and this fails on the act, on the line after the cut and on the run off
+/// the chain; say `(line)` of an event that crossed, or nothing of it, and
+/// it fails on the kind not known. Each watched.
+#[test]
+fn a_preload_names_the_members_of_an_event_that_did_not_cross() {
+    let scratch = Scratch::new("uncrossed");
+    let act = r#"{"act":"a","verb":"load","started_wall_ms":1,"ended_wall_ms":2,"started_monotonic_ns":"1","ended_monotonic_ns":"2","novel":1}"#;
+    let flush = r#"{"carried":1,"resident_before":3,"resident_after":0}"#;
+    let load = load_electing(
+        false,
+        &[
+            ("admin.act", &["novel"]),
+            ("flush", &["carried"]),
+            ("kind.elected", &["a"]),
+        ],
+    );
+    let text = lines(&[
+        ("", "load", &load),
+        ("", "admin.act", act),
+        ("t-1", "turn.started", r#"{"request":"q"}"#),
+        ("t-1", "flush", flush),
+        ("t-1", "kind.elected", r#"{"a":1,"b":{"c":2}}"#),
+        ("t-1", "kind.of_tomorrow", r#"{"a":1}"#),
+        ("t-1", "turn.closed", r#"{"close":"clean","reply":null}"#),
+        ("", "flush", flush),
+        ("", "unload", "{}"),
+    ]);
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert!(!stream.contains("admin.act"), "{stream}");
+    assert!(stream.contains(r#""kind":"kind.elected","sequence":"4"},"pairs":{"a":1}"#));
+    assert_eq!(
+        named,
+        [
+            "admin.act payload.novel 1",
+            "kind.elected payload.b 1",
+            "kind.elected payload.b.c 1",
+            "kind.of_tomorrow (line) 1",
+        ]
+    );
+
+    let (stream, named) = preloaded(&scratch, &text, &["--through", "r:1", "--as", "d"]);
+    assert_eq!(stream.matches(r#""kind":"flush""#).count(), 1, "{stream}");
+    assert_eq!(
+        named,
+        [
+            "admin.act payload.novel 1",
+            "flush payload.carried 1",
+            "kind.elected payload.b 1",
+            "kind.elected payload.b.c 1",
+            "kind.of_tomorrow (line) 1",
+        ]
+    );
+
+    // Two runs, the second standing from no save point: the first is on no
+    // chain, and its lines are in the input all the same.
+    let load = load_electing(false, &[("flush", &["carried"])]);
+    let run = lines(&[
+        ("", "load", &load),
+        ("", "flush", flush),
+        ("", "unload", "{}"),
+    ]);
+    let text = run.replace(r#""run":"r""#, r#""run":"q""#) + &run;
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert_eq!(stream.matches(r#""kind":"flush""#).count(), 1, "{stream}");
+    assert!(!stream.contains(r#""run":"q""#), "{stream}");
+    assert_eq!(named, ["flush payload.carried 1"]);
+}
+
+/// **The diagnostic preload is counted by its own projection too**: it
+/// carries this crate's election and not the record's, so a path the record
+/// elected and the crate did not is named, and a keyed `turn.started`, which
+/// only an ordinary preload carries, crosses nothing of its own there.
+///
+/// Perturbation: take every payload that crossed as crossed whole and this
+/// fails in both modes, neither member named. Watched.
+#[test]
+fn a_diagnostic_preload_is_counted_by_what_it_carried() {
+    let scratch = Scratch::new("diagnostic");
+    let load = load_electing(true, &[("flush", &["carried"])]);
+    let flush = r#"{"carried":1,"resident_before":3,"resident_after":0}"#;
+    let text = lines(&[
+        ("", "load", &load),
+        (
+            "t-1",
+            "turn.started",
+            r#"{"request":"q","source":{"dialer":7},"novel":1}"#,
+        ),
+        ("", "flush", flush),
+        ("", "unload", "{}"),
+    ]);
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert!(
+        stream.contains(r#""pairs":{"source":{"dialer":7}}"#),
+        "{stream}"
+    );
+    assert_eq!(named, ["turn.started payload.novel 1"]);
+
+    let (stream, named) = preloaded(&scratch, &text, &["--diagnostic", "--as", "d"]);
+    assert!(!stream.contains("turn.started"), "{stream}");
+    assert!(stream.contains(r#""pairs":{"resident_after":0,"resident_before":3}"#));
+    assert_eq!(
+        named,
+        ["flush payload.carried 1", "turn.started payload.novel 1"]
+    );
+}
+
 /// **A refusal stands alone**: a verb that wrote no reading says its one
 /// typed line and names no member. **A divergence is a reading** and names
 /// them, over both inputs.

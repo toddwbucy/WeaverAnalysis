@@ -253,6 +253,64 @@ fn a_capture_whose_loop_file_has_no_sum_refuses() {
     );
 }
 
+/// **An empty `sha256` is no sum**, per `weaver-analysis-Spec` section 5 as
+/// of 2026-12-24: two captures whose loads name two paths, each beside an
+/// empty `sha256`, refuse as a loop file with no sum does, and so do two
+/// naming one path. Neither is matched on the empty string, and no verdict
+/// carries a `loop_file` whose sum is empty. An empty `file` beside a sum is
+/// a path as spelled, which decides nothing: the pair is matched by the sum.
+///
+/// Perturbation: take the empty string for a sum in `Provenance::of` again
+/// and the first pair is identical with `loop_file` naming an empty sum.
+/// Watched under exactly that change.
+#[test]
+fn an_empty_sum_is_no_sum_for_a_capture() {
+    let stderr = incomparable(&compare_under(
+        "empty-sum-two-paths",
+        &file_loop(PATH_ONE, ""),
+        &file_loop("/srv/two/loop/other.py", ""),
+    ));
+    assert!(
+        stderr.contains("the left record's load names no loop"),
+        "{stderr}"
+    );
+    let stderr = incomparable(&compare_under(
+        "empty-sum-one-path",
+        &file_loop(PATH_ONE, ""),
+        &file_loop(PATH_ONE, ""),
+    ));
+    assert!(
+        stderr.contains("the left record's load names no loop"),
+        "{stderr}"
+    );
+    let stderr = incomparable(&compare_under(
+        "empty-sum-right",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_ONE, ""),
+    ));
+    assert!(
+        stderr.contains("the right record's load names no loop"),
+        "{stderr}"
+    );
+
+    let out = compare_under(
+        "empty-path",
+        &file_loop("", SUM_ONE),
+        &file_loop(PATH_TWO, SUM_ONE),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a verdict");
+    assert_eq!(
+        v["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "left": "", "right": PATH_TWO})
+    );
+}
+
 /// **The binary still has to agree**: two captures under one loop file's
 /// sum and two binaries refuse, named as two composers and never as two
 /// loops, since the bytes are one file's.

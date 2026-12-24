@@ -182,6 +182,7 @@ pub fn render_opener_for(session: &str, election: &Election) -> String {
 #[derive(Debug, Clone)]
 pub struct Distillate {
     frame: String,
+    carried: Carried,
 }
 
 impl Distillate {
@@ -189,6 +190,26 @@ impl Distillate {
     pub fn frame(&self) -> &str {
         &self.frame
     }
+
+    /// What of its event's payload the frame's pairs hold.
+    pub fn carried(&self) -> &Carried {
+        &self.carried
+    }
+}
+
+/// What of an event's payload its distillate carried, per
+/// `weaver-analysis-Spec` section 2 as of 2026-12-24. **It is taken from the
+/// pairs as [`distill`] renders them and from nothing else**, so the account
+/// of what a preload dropped (`dropped.rs`) cannot say other than what the
+/// stream held: a rule added to the projection moves both or neither.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Carried {
+    /// The payload's every member, by the whole-distill rule.
+    Whole,
+    /// The values at these key paths, each with all beneath it, and nothing
+    /// else of the payload. They are the pairs' own keys: an elected path the
+    /// payload holds, and a keyed `turn.started`'s members.
+    Paths(Vec<String>),
 }
 
 /// The projection: every elected event of the record, in the record's
@@ -216,114 +237,194 @@ pub fn project_with<'a>(
     election: &Election,
     mode: Mode,
 ) -> Vec<Distillate> {
-    let mut out = Vec::new();
-    for event in events {
-        // **A save point never crosses**, whatever the election, as the tee's
-        // `distill` refuses it before the election is consulted, per
-        // `weaver-trace-Spec` section 11: it is provenance about holdings,
-        // authored after them, and a rebuild that landed it would hold what no
-        // restore holds. **Nor does an admin act**, by the same refusal and
-        // the same section as of WeaverAgent #771 (2026-12-12): it is admin's
-        // record of the agent, which the agent's loop must never read back
-        // through a holding.
-        if event.envelope.kind == "save_point" || event.envelope.kind == "admin.act" {
-            continue;
-        }
-        let mut selected = std::collections::BTreeMap::new();
-        // The tee's whole-distill rule, mirrored for a preload: the seated
-        // identity and a branch's restored conversation cross whole under
-        // every election, per `weaver-trace-Spec` section 11 (#697). **So does
-        // a `state.write` in an ordinary reconstruction**, by the same section
-        // as of the loop contract's version 3: a value a loop or a seed put
-        // into state is the holding a rebuild exists to land. A diagnostic
-        // preload keeps its own election, the replay reading no holding of it.
-        // **A `state.clear` and a `state.append` cross whole too**, by the
-        // same section as of WeaverAgent #810 (2026-12-16) and Spec section
-        // 8.3 and 8.5: each is a change of state, and the store's event rows
-        // hold it whatever the operator elected, as they hold a write. **So
-        // does a `conversation.set`**, by the same section as of WeaverAgent
-        // #819 (2026-12-16) and Spec section 8.8: a channel's current
-        // conversation is on the record, and a rebuild needs no restore to
-        // find it.
-        if (event.envelope.kind == "message.system" && event.envelope.turn.is_none())
-            || event.envelope.kind == "message.restored"
-            || (mode == Mode::Recorded
-                && matches!(
-                    event.envelope.kind.as_str(),
-                    "state.write" | "state.clear" | "state.append" | "conversation.set"
-                ))
-        {
-            if let Some(payload) = &event.payload {
-                let Ok(members) = serde_json::from_str::<
-                    std::collections::BTreeMap<String, &serde_json::value::RawValue>,
-                >(payload.get()) else {
-                    continue;
-                };
-                selected = members;
-            }
-        } else {
-            let entry = election.keys.iter().find(|e| e.kind == event.envelope.kind);
-            // **A `turn.started` holding any of `source`, `loop` and
-            // `conversation` crosses with them under every election**, per
-            // `weaver-trace-Spec` section 11 as of WeaverAgent #819, B3's tee
-            // (#826) and Spec section 8.8: the tee adds the three as pairs
-            // before the election, wherever they stand, and keys the start on
-            // any of them, a `null` included. A start holding none of them
-            // crosses by the election alone, as it does in the tee. The member
-            // lands the store's `turn` row from the pairs, and `conversation`
-            // is the marker for that row (`weaver-state-Spec` section 3), not
-            // for this floor.
-            let keyed = mode == Mode::Recorded
-                && event.envelope.kind == "turn.started"
-                && event.payload.as_deref().is_some_and(|p| {
-                    ["source", "loop", "conversation"]
-                        .iter()
-                        .any(|member| value_at(p, member).is_some())
-                });
-            if !election.all_kinds && entry.is_none() && !keyed {
-                continue;
-            }
-            if keyed && let Some(payload) = &event.payload {
-                for member in ["source", "loop", "conversation"] {
-                    if let Some(value) = value_at(payload, member) {
-                        selected.insert(member.to_string(), value);
-                    }
-                }
-            }
-            // **A `turn.path` and a `match` cross by the election as their
-            // envelopes only**, per `weaver-trace-Spec` sections 3 and 11 as of
-            // WeaverAgent #810 and Spec sections 8.1 and 8.2: the election
-            // decides whether the envelope crosses, and no election carries a
-            // member of their payloads, paths named for the kind included. A
-            // `held` record carries the person's English, and state takes the
-            // world's text only through an action's save or append.
-            let envelope_only = matches!(event.envelope.kind.as_str(), "turn.path" | "match");
-            if let (Some(entry), Some(payload), false) = (entry, &event.payload, envelope_only) {
-                for path in &entry.paths {
-                    if let Some(value) = value_at(payload, path) {
-                        selected.insert(path.clone(), value);
-                    }
-                }
-            }
-        }
-        let pairs = serde_json::to_string(&selected).expect("raw pairs render");
-        let mut envelope = format!(
-            "{{\"session\":{},\"run\":{},",
-            serde_json::json!(session.unwrap_or(event.envelope.session.as_str())),
-            serde_json::json!(event.envelope.run),
-        );
-        if let Some(turn) = &event.envelope.turn {
-            envelope.push_str(&format!("\"turn\":{},", serde_json::json!(turn)));
-        }
-        envelope.push_str(&format!(
-            "\"kind\":{},\"sequence\":{}",
-            serde_json::json!(event.envelope.kind),
-            serde_json::json!(event.envelope.sequence),
-        ));
-        let frame = format!("{{\"envelope\":{envelope}}},\"pairs\":{pairs}}}\n");
-        out.push(Distillate { frame });
+    events
+        .into_iter()
+        .filter_map(|event| distill(event, session, election, mode))
+        .collect()
+}
+
+/// A preload's stream, and beside it what each event of the record carried
+/// into it.
+#[derive(Debug, Clone, Default)]
+pub struct Projection {
+    /// The stream's distillates, in the order they cross.
+    pub distillates: Vec<Distillate>,
+    /// For each event of the record, its distillate's place.
+    of: Vec<Option<usize>>,
+}
+
+impl Projection {
+    /// What the record's `event`th event carried across, or `None` where it
+    /// did not cross.
+    pub fn carried(&self, event: usize) -> Option<&Carried> {
+        let at = (*self.of.get(event)?)?;
+        Some(&self.distillates[at].carried)
     }
-    out
+}
+
+/// **A preload's stream beside what each event of the record carried into
+/// it**: [`project_with`] over `planned`, the events the preflight selected,
+/// with each distillate placed at its event among `events`, the record
+/// whole. An event the plan left out did not cross: one after a cut, and one
+/// off the rebuild's chain.
+///
+/// **An event is found by where it stands and not by what it says**, since
+/// two events of a record may say the same. `planned` borrows from `events`
+/// in landing order, as the cut and the chain both keep it, so one walk
+/// finds each. An event standing out of that order is looked for from the
+/// start, so the order is a cost here and never an answer.
+pub fn project_beside<'p>(
+    events: &[Event],
+    planned: impl IntoIterator<Item = &'p Event>,
+    session: Option<&str>,
+    election: &Election,
+    mode: Mode,
+) -> Projection {
+    let mut projection = Projection {
+        distillates: Vec::new(),
+        of: vec![None; events.len()],
+    };
+    let mut next = 0;
+    for event in planned {
+        let Some(distillate) = distill(event, session, election, mode) else {
+            continue;
+        };
+        let stands = |held: &Event| std::ptr::eq(held, event);
+        let at = events[next..]
+            .iter()
+            .position(stands)
+            .map(|at| next + at)
+            .or_else(|| events.iter().position(stands));
+        if let Some(at) = at {
+            projection.of[at] = Some(projection.distillates.len());
+            next = at + 1;
+        }
+        projection.distillates.push(distillate);
+    }
+    projection
+}
+
+/// One event distilled, or `None` where it does not cross.
+pub fn distill(
+    event: &Event,
+    session: Option<&str>,
+    election: &Election,
+    mode: Mode,
+) -> Option<Distillate> {
+    // **A save point never crosses**, whatever the election, as the tee's
+    // `distill` refuses it before the election is consulted, per
+    // `weaver-trace-Spec` section 11: it is provenance about holdings,
+    // authored after them, and a rebuild that landed it would hold what no
+    // restore holds. **Nor does an admin act**, by the same refusal and
+    // the same section as of WeaverAgent #771 (2026-12-12): it is admin's
+    // record of the agent, which the agent's loop must never read back
+    // through a holding.
+    if event.envelope.kind == "save_point" || event.envelope.kind == "admin.act" {
+        return None;
+    }
+    let mut selected = std::collections::BTreeMap::new();
+    let mut whole = false;
+    // The tee's whole-distill rule, mirrored for a preload: the seated
+    // identity and a branch's restored conversation cross whole under
+    // every election, per `weaver-trace-Spec` section 11 (#697). **So does
+    // a `state.write` in an ordinary reconstruction**, by the same section
+    // as of the loop contract's version 3: a value a loop or a seed put
+    // into state is the holding a rebuild exists to land. A diagnostic
+    // preload keeps its own election, the replay reading no holding of it.
+    // **A `state.clear` and a `state.append` cross whole too**, by the
+    // same section as of WeaverAgent #810 (2026-12-16) and Spec section
+    // 8.3 and 8.5: each is a change of state, and the store's event rows
+    // hold it whatever the operator elected, as they hold a write. **So
+    // does a `conversation.set`**, by the same section as of WeaverAgent
+    // #819 (2026-12-16) and Spec section 8.8: a channel's current
+    // conversation is on the record, and a rebuild needs no restore to
+    // find it.
+    if (event.envelope.kind == "message.system" && event.envelope.turn.is_none())
+        || event.envelope.kind == "message.restored"
+        || (mode == Mode::Recorded
+            && matches!(
+                event.envelope.kind.as_str(),
+                "state.write" | "state.clear" | "state.append" | "conversation.set"
+            ))
+    {
+        if let Some(payload) = &event.payload {
+            let Ok(members) = serde_json::from_str::<
+                std::collections::BTreeMap<String, &serde_json::value::RawValue>,
+            >(payload.get()) else {
+                return None;
+            };
+            selected = members;
+        }
+        whole = true;
+    } else {
+        let entry = election.keys.iter().find(|e| e.kind == event.envelope.kind);
+        // **A `turn.started` holding any of `source`, `loop` and
+        // `conversation` crosses with them under every election**, per
+        // `weaver-trace-Spec` section 11 as of WeaverAgent #819, B3's tee
+        // (#826) and Spec section 8.8: the tee adds the three as pairs
+        // before the election, wherever they stand, and keys the start on
+        // any of them, a `null` included. A start holding none of them
+        // crosses by the election alone, as it does in the tee. The member
+        // lands the store's `turn` row from the pairs, and `conversation`
+        // is the marker for that row (`weaver-state-Spec` section 3), not
+        // for this floor.
+        let keyed = mode == Mode::Recorded
+            && event.envelope.kind == "turn.started"
+            && event.payload.as_deref().is_some_and(|p| {
+                ["source", "loop", "conversation"]
+                    .iter()
+                    .any(|member| value_at(p, member).is_some())
+            });
+        if !election.all_kinds && entry.is_none() && !keyed {
+            return None;
+        }
+        if keyed && let Some(payload) = &event.payload {
+            for member in ["source", "loop", "conversation"] {
+                if let Some(value) = value_at(payload, member) {
+                    selected.insert(member.to_string(), value);
+                }
+            }
+        }
+        // **A `turn.path` and a `match` cross by the election as their
+        // envelopes only**, per `weaver-trace-Spec` sections 3 and 11 as of
+        // WeaverAgent #810 and Spec sections 8.1 and 8.2: the election
+        // decides whether the envelope crosses, and no election carries a
+        // member of their payloads, paths named for the kind included. A
+        // `held` record carries the person's English, and state takes the
+        // world's text only through an action's save or append.
+        let envelope_only = matches!(event.envelope.kind.as_str(), "turn.path" | "match");
+        if let (Some(entry), Some(payload), false) = (entry, &event.payload, envelope_only) {
+            for path in &entry.paths {
+                if let Some(value) = value_at(payload, path) {
+                    selected.insert(path.clone(), value);
+                }
+            }
+        }
+    }
+    let pairs = serde_json::to_string(&selected).expect("raw pairs render");
+    let mut envelope = format!(
+        "{{\"session\":{},\"run\":{},",
+        serde_json::json!(session.unwrap_or(event.envelope.session.as_str())),
+        serde_json::json!(event.envelope.run),
+    );
+    if let Some(turn) = &event.envelope.turn {
+        envelope.push_str(&format!("\"turn\":{},", serde_json::json!(turn)));
+    }
+    envelope.push_str(&format!(
+        "\"kind\":{},\"sequence\":{}",
+        serde_json::json!(event.envelope.kind),
+        serde_json::json!(event.envelope.sequence),
+    ));
+    let frame = format!("{{\"envelope\":{envelope}}},\"pairs\":{pairs}}}\n");
+    // **What crossed is read off the pairs just rendered**: a payload taken
+    // whole above, else the keys `selected` holds, which are the paths whose
+    // values were spliced. Nothing here consults the election again.
+    let carried = if whole {
+        Carried::Whole
+    } else {
+        Carried::Paths(selected.into_keys().collect())
+    };
+    Some(Distillate { frame, carried })
 }
 
 #[cfg(test)]
@@ -376,6 +477,67 @@ mod tests {
             "whole, role and content: {}",
             frames[0].frame
         );
+    }
+
+    /// **The stream beside its account is the projection's own stream, and
+    /// each event keeps its own account**: the distillates are those of
+    /// [`project_with`], an event the plan left out carried nothing though
+    /// its twin, saying the same, crossed, and an event that crossed whole
+    /// says so. A plan handed out of landing order still places each.
+    ///
+    /// Perturbations: find an event by its kind and sequence and the twin
+    /// left out is said to have crossed; drop the search from the start and
+    /// the plan out of order loses a place; say `Paths` of a payload taken
+    /// whole and the last assertion fails. Each watched.
+    #[test]
+    fn each_event_carried_what_its_own_distillate_holds() {
+        let flush = r#"{"session":"s-1","run":"r-a","sequence":"2","kind":"flush","payload":{"resident_before":3,"resident_after":0,"new":1}}"#;
+        let text = [
+            r#"{"session":"s-1","run":"r-a","sequence":"0","kind":"load","payload":{"tee":{}}}"#,
+            r#"{"session":"s-1","run":"r-a","sequence":"1","kind":"message.system","payload":{"role":"system","new":1}}"#,
+            flush,
+            flush,
+            r#"{"session":"s-1","run":"r-a","sequence":"3","kind":"save_point","payload":{}}"#,
+        ]
+        .join("\n");
+        let events = parse_record(&text);
+        let election = Election::diagnostic();
+        let beside = |planned: Vec<&Event>| {
+            project_beside(&events, planned, None, &election, Mode::Diagnostic)
+        };
+        let frames = |distillates: &[Distillate]| -> Vec<String> {
+            distillates.iter().map(|d| d.frame.clone()).collect()
+        };
+        let paths = |paths: &[&str]| Carried::Paths(paths.iter().map(|p| p.to_string()).collect());
+
+        // The plan leaves out the first of the two flushes.
+        let planned = vec![&events[0], &events[1], &events[3], &events[4]];
+        let projection = beside(planned.clone());
+        assert_eq!(
+            frames(&projection.distillates),
+            frames(&project_with(planned, None, &election, Mode::Diagnostic)),
+        );
+        assert_eq!(projection.carried(0), Some(&paths(&["tee"])));
+        assert_eq!(projection.carried(1), Some(&Carried::Whole));
+        assert_eq!(projection.carried(2), None, "left out of the plan");
+        assert_eq!(
+            projection.carried(3),
+            Some(&paths(&["resident_after", "resident_before"]))
+        );
+        assert_eq!(projection.carried(4), None, "a save point never crosses");
+        assert_eq!(projection.carried(5), None, "no such event");
+
+        let projection = beside(vec![&events[3], &events[1], &events[0]]);
+        assert_eq!(projection.distillates.len(), 3);
+        assert!(
+            projection.distillates[0]
+                .frame
+                .contains(r#""kind":"flush""#)
+        );
+        assert_eq!(projection.carried(0), Some(&paths(&["tee"])));
+        assert_eq!(projection.carried(1), Some(&Carried::Whole));
+        assert_eq!(projection.carried(2), None);
+        assert!(projection.carried(3).is_some());
     }
 
     /// **The cut is the named turn's last event in landing order**, per

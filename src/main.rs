@@ -378,7 +378,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             "preload takes <trace>... - [--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
         );
     };
-    let wholes = match weaver_analysis::input::read_all(traces) {
+    // **The lines are counted below, beside the projection**, and so not as
+    // they are read: what a preload dropped of a line is what its distillate
+    // did not carry.
+    let wholes = match weaver_analysis::input::read_all_uncounted(traces) {
         Ok(wholes) => wholes,
         Err(why) => return refused(why),
     };
@@ -403,7 +406,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         .iter()
         .map(|whole| whole.entry.feeds_entry())
         .collect();
-    let events = parse_record(&text);
+    let (events, marks) = weaver_analysis::record::parse_record_marked(&text);
     let plan = match weaver_analysis::selection::preflight(
         &events,
         diagnostic,
@@ -413,19 +416,21 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         Ok(plan) => plan,
         Err(why) => return refused(why),
     };
-    let distillates = weaver_analysis::project::project_with(
+    let projection = weaver_analysis::project::project_beside(
+        &events,
         plan.events.iter().copied(),
         Some(plan.destination),
         &plan.election,
         plan.mode,
     );
+    let distillates = &projection.distillates;
     let outcome = (|| {
         let mut sender = weaver_analysis::preload::open_with(
             std::io::stdout().lock(),
             plan.destination,
             &plan.election,
         )?;
-        for distillate in &distillates {
+        for distillate in distillates {
             sender.send(distillate)?;
         }
         sender.seal()
@@ -452,8 +457,20 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "feeds": feeds,
                 })
             );
-            // A path the election carried crossed as spelled, known or not.
-            say_dropped(&wholes_read(&wholes).dropped().names_past(&plan.election));
+            // **Each line is counted beside what its own event carried**, per
+            // `weaver-analysis-Spec` section 2 as of 2026-12-24: a line that
+            // is no event of the record's parse, and an event the plan or the
+            // projection left out, carried nothing.
+            let mut dropped = weaver_analysis::dropped::Dropped::default();
+            let mut event = 0;
+            for (line, marked) in text.lines().zip(marks) {
+                let crossed = marked.then(|| {
+                    event += 1;
+                    projection.carried(event - 1)
+                });
+                dropped.line_past(line, crossed.flatten());
+            }
+            say_dropped(&dropped.names());
             std::process::ExitCode::SUCCESS
         }
         // A reader that closed early ends this verb as it ends every verb.

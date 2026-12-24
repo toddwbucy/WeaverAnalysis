@@ -341,21 +341,59 @@ known with all beneath it.
 `payload.`, and what is beneath a member that is not known is named too, four levels in
 all, with `[]` for an element that is an object or an array. An event of a kind that is
 not known is `(line)`, and its members are not named. The count is of occurrences over
-the lines the reading drained, whichever run they are of. A line that is no event is not
-counted. **The members of a run's file's own envelope are not covered**: `feeds.unknown`
-counts its bodies of a kind not known, and a member added to a known body is not said.
+the lines the reading drained, whichever run they are of. **The members of a run's
+file's own envelope are not covered**: `feeds.unknown` counts its bodies of a kind not
+known, and a member added to a known body is not said.
+
+**A line is counted where it is a record's event**: one object whose `sequence`, `run`
+and `kind` are strings, each given once. That is the form a bare line is read by
+(`src/feed.rs`) and the part every reader's envelope shares, so a line some reading
+reads is a line that is counted. A `session` is not asked for: `runs`, `signals` and
+`transcript` read a record written before the envelope carried one, and each says what
+such a record holds. One envelope is kept for every verb and not one for each road,
+because readers of two envelopes share one drain, as `runs` does with the header's
+reader, and because the line says what the inputs held, which the reader a verb chose
+does not change. So a verb whose reader asks a `session` names the members of a line it
+passed over for want of one. A line that is no event is not counted: every reader
+passes it over whole.
 
 **It is bounded however long the record is**: one line, at most 32 names under one member
 and about 256 in all, and a key past either, or longer than 64 bytes, is counted under
 `*`. So a map whose keys are data is one name. The names and their counts are all that is
 held.
 
-**A preload does not name what its election carried.** An elected path crosses as the
-record spelled it, known here or not (below), so it was not dropped. **A refusal names
-none**, its typed line standing alone, and a divergence, which is a reading, names them.
-`preload`'s report and `signals`' spikes stay the first line of standard error, so a
-caller that reads either reads that line and not the whole stream. `bar` reads no record
-and says none.
+**A preload names a member if and only if it did not cross.** A member that crossed
+went as the record spelled it, known here or not (below), so it was not dropped. **What
+crossed is the projection's own account, event by event**: each distillate says what of
+its event's payload its pairs hold (`Carried` in `src/project.rs`), and `preload` counts
+each line beside its own event's. No second reading of the election stands in
+`src/dropped.rs`, so a rule added to the projection cannot leave the line behind. It
+follows from the projection of sections 3 and 4, and from nothing restated here, that:
+- an event that did not cross carried nothing, whatever was elected: a `save_point` and
+  an `admin.act`, an event of a kind the election does not name, one after a cut, and one
+  off the rebuild's chain. Its members are named as every verb names them;
+- a payload that crossed whole names nothing: a `message.system` with no turn, a
+  `message.restored`, and in an ordinary preload a `state.write`, a `state.clear`, a
+  `state.append` and a `conversation.set`. A turned `message.system` crosses by the
+  election, so the two are told event by event and not by their kind's count;
+- a payload that crossed by key paths names what stands at none of them and beneath
+  none: the paths of the kind's first entry that the payload holds, and a keyed
+  `turn.started`'s three members. A member above a path is named, since the pairs hold
+  that part of it and not the member. A key that holds a `.` stands on no path;
+- a `turn.path` and a `match` cross as their envelopes, so a path elected for either
+  carried nothing;
+- the envelope crosses as its five members, so another member of it is always named;
+- an event of a kind not known that crossed is not `(line)`, which says an event was
+  passed over. Its envelope went, so what of it did not is named member by member.
+
+Each line of a preload's inputs is counted once, beside the projection, and not as it
+is read and then again, so the count costs a preload what it cost before. The stream is
+the bytes it was.
+
+**A refusal names none**, its typed line standing alone, and a divergence, which is a
+reading, names them. `preload`'s report and `signals`' spikes stay the first line of
+standard error, so a caller that reads either reads that line and not the whole stream.
+`bar` reads no record and says none.
 
 ```graph
 node: analysis-dropped-members-are-named
@@ -1756,7 +1794,11 @@ The rule, each choice with its reason:
   none is set aside on a guess. `compare` reads the composer in that Spec's shape,
   `binary`, `file` and `sha256`, and no other member, as before.
 - **The sums compare as the records spelled them.** A sum is a `sha256` that is a string
-  and not empty. This crate holds no loop file and computes no sum.
+  and not empty, in both verbs. An empty one names no bytes, so a `file` beside it is a
+  file with no sum, and two empty ones are never matched as one loop. An empty `file`
+  is a path as spelled: it decides nothing, so beside a sum the pair is matched by the
+  sum, and beside none it refuses as any file with no sum does. This crate holds no loop
+  file and computes no sum.
 - **A `file` with no sum beside it refuses, on either side**, though both sides name one
   path: the bytes are not named, and a path does not stand for them. `compare-runs`
   names the run, the file and the missing sum. `compare` has refused that shape since
@@ -1851,6 +1893,17 @@ hold:
 reply writes the same close. That loop's turn holds its `loop.ask`, or holds no message
 at all. A run a forced unload ended holds no wind-down, and neither does one whose worker
 died before its leave.
+
+**A turn holds what its bracket holds.** The harness writes each line of a turn with its
+`turn`, and the rule does not rest on that: a `loop.ask`, a `message.user` or a
+`model.output` that names no turn and lands between a `turn.started` and its
+`turn.closed` counts for that turn. It holds for all three, because the rule reads the
+absence of each: no `loop.ask` is the wind-down's mark, no `message.user` is a loop's,
+and no `model.output` leaves a null reply unsettled. A line passed over for want of the
+member would decide a turn against what the record holds, and a loop's last turn would
+read as the wind-down. Outside any bracket such a line names no turn. The run's
+`loop.ask`, the witness a stopped close asks for, is noted wherever one lands, in a turn
+or out of one. A start or a close that names no turn opens and closes no bracket.
 
 **What the record does not settle is counted under its own name and never guessed.** The
 last turn is `unsettled` where nothing in it says it is a loop's and the rule above does
@@ -2206,12 +2259,26 @@ crate depending on this one, read from cargo's declared dependencies of every me
     when either road leaves a line uncounted, when a verb says nothing, and when a member
     not known is taken as known. `lens` says it by the same call, and no test watches
     that one, since its reading needs a lens and weights;
+  - a line with no `session` is counted and a line that is no event is not, watched to
+    fail when a `session` is asked of it, when no `sequence` is, and when a member given
+    twice is taken;
   - a member known and not read is not named, watched to fail when one leaves the list,
     and nothing is said where nothing is dropped;
   - a map whose keys are data is one name, watched to fail when its keys are not folded
     and when a long key is named;
-  - a preload does not name what its election carried, a refusal stands alone and a
-    divergence names them, each watched to fail under its own change;
+  - a preload names a member if and only if it did not cross: a path of a later entry
+    of the kind, a `turn.path` and a `match`, a payload that crossed whole beside one of
+    its kind that did not, a member under an elected path, an event that did not cross
+    with one after a cut, one off the rebuild's chain and one of a kind not known, and
+    the diagnostic mode. Watched to fail when what crossed is read from the election by
+    kind, when every member is named, when every crossing payload is taken as whole, and
+    when a crossed event of a kind not known is `(line)` or is not named;
+  - each event's account is its own distillate's (`src/project.rs`), watched to fail
+    when an event is found by what it says, when a plan out of order loses a place, and
+    when a payload taken whole says paths; a key holding a `.` stands on no carried path
+    (`src/dropped.rs`), watched to fail when it is matched;
+  - a refusal stands alone and a divergence names them, each watched to fail under its
+    own change;
   - every elected path and every member the transcript shows from a table is on the list
     (`src/dropped.rs`), watched to fail when one is taken off;
   - a run's file names what its bare record does (`tests/store.rs`), and the recordings'
@@ -2312,8 +2379,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
     the sha256 is set aside as the path is, when one sum is left out of the sentence,
     and when each is cut to its first characters;
   - a `file` with no sum refuses, a `null` and an empty sum among them, watched to fail
-    when such a pair is matched whole, when either is taken for a sum, and, in
-    `compare`, when a file is accepted without its digest;
+    when such a pair is matched whole, when either is taken for a sum, in `compare` the
+    empty one too (`tests/lens.rs` and `src/capture.rs`), and, in `compare`, when a file
+    is accepted without its digest;
   - the rest of the composer still agrees, watched to fail when the sums alone decide;
     two compiled loops and two composers that are not objects are matched whole, watched
     to fail when a composer that is not an object is passed over.
@@ -2338,6 +2406,10 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - a turn the record does not settle is said so, watched to fail when a missing line is
     not looked for, when a stopped close asks for no `loop.ask` in the run, when a
     following turn is not looked for, and when an unsettled turn is read as a loop's;
+  - a line that names no turn counts for the open bracket, watched to fail when it is
+    passed over, when only a `loop.ask` is counted, when the run's `loop.ask` is noted
+    only where it names a turn, and when such a line outside a bracket is given to the
+    last turn;
   - a start naming a source is a loop's and a replay sorts none, each watched to fail
     under its own change.
 - One run's transcript reads in landing order and joins the series
@@ -2693,7 +2765,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `tests/driver.rs` |
-| `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/input.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
+| `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |

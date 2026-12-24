@@ -14,6 +14,22 @@
 //! inputs hand it on (`input.rs`), before any reader sees it, so what is
 //! known is the crate's and not one verb's. [`KNOWN`] is that list.
 //!
+//! **A line is counted where it is a record's event**: one object whose
+//! `sequence`, `run` and `kind` are strings, which is the form `feed.rs`
+//! reads a bare line by and the part every reader's envelope shares. What a
+//! reader asks beyond it is that reader's own, and is not asked here:
+//! `record.rs` asks a `session`, `inventory.rs` and `signals.rs` take one
+//! where it stands, and `transcript.rs` asks none. So every line some
+//! reading reads is counted. One envelope is kept, and not one per road,
+//! because readers of two envelopes share one drain (`runs` drains beside
+//! the header's reader, which asks a `session`), and because the line says
+//! what the inputs held, which no verb's choice of reader changes.
+//!
+//! **A preload counts beside its projection.** What crossed is not dropped,
+//! and only the projection knows what crossed, event by event, so
+//! [`Dropped::line_past`] takes that from the distillate itself
+//! (`project.rs`) and holds no rule of the election here.
+//!
 //! **What it holds is bounded and does not grow with the record**: a count
 //! per name, at most [`CHILDREN`] names under one member and [`NAMES`] in
 //! all, a name of at most [`KEY`] bytes, and [`DEPTH`] levels under a member
@@ -27,7 +43,7 @@ use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-use crate::selection::Election;
+use crate::project::Carried;
 
 /// The names one member's children take before all of them count as `*`.
 const CHILDREN: usize = 32;
@@ -332,23 +348,71 @@ impl Dropped {
     /// Count one line. A line that is no event is not counted, since every
     /// reader passes it over whole.
     pub fn line(&mut self, line: &str) {
+        self.line_past(line, None);
+    }
+
+    /// Count one line of a preload's input beside what its event carried
+    /// across: `None` where the event did not cross, else the distillate's
+    /// own account. **A member is named if and only if it did not cross**:
+    /// - an event that did not cross is counted as any verb counts it;
+    /// - the envelope crosses as its five walked members and no other, so a
+    ///   member of it that is not known is named whatever crossed;
+    /// - a payload that crossed whole names nothing;
+    /// - a payload that crossed by key paths names what stands at none of
+    ///   them and beneath none. A member above a path is named, since the
+    ///   pairs hold that part of it and not the member.
+    ///
+    /// **An event of a kind not known that crossed is not `(line)`**, which
+    /// would say the event was passed over: its envelope went, so what did
+    /// not is named member by member, as a known kind's is.
+    pub fn line_past(&mut self, line: &str, crossed: Option<&Carried>) {
         let Some(event) = Line::parse(line) else {
             return;
         };
+        let carried: &[String] = match crossed {
+            Some(Carried::Paths(paths)) => paths,
+            Some(Carried::Whole) | None => &[],
+        };
+        let payload = event
+            .payload
+            .filter(|_| !matches!(crossed, Some(Carried::Whole)));
         let Some((kind, known)) = KNOWN.iter().find(|(kind, _)| *kind == event.kind) else {
-            self.kinds.child(&event.kind, &mut self.names).count += 1;
+            if crossed.is_none() {
+                self.kinds.child(&event.kind, &mut self.names).count += 1;
+                return;
+            }
+            // Gathered apart, so a line that names nothing takes no name.
+            let (mut root, mut names) = (Node::default(), 0);
+            for key in &event.others {
+                root.child(key, &mut names).count += 1;
+            }
+            if let Some(payload) = payload {
+                known_walk(
+                    &[],
+                    payload,
+                    &mut String::new(),
+                    &mut root,
+                    &mut names,
+                    carried,
+                );
+            }
+            if !root.beneath.is_empty() {
+                let held = self.kinds.child(&event.kind, &mut self.names);
+                held.take(root, &mut self.names);
+            }
             return;
         };
         for key in &event.others {
             let node = self.members.entry(kind).or_default();
             node.child(key, &mut self.names).count += 1;
         }
-        let Some(payload) = event.payload else { return };
+        let Some(payload) = payload else { return };
         if known.contains(&"*") {
             return;
         }
         let root = self.members.entry(kind).or_default();
-        known_walk(known, payload, &mut String::new(), root, &mut self.names);
+        let names = &mut self.names;
+        known_walk(known, payload, &mut String::new(), root, names, carried);
     }
 
     /// Another input's counts added.
@@ -366,29 +430,21 @@ impl Dropped {
         for (kind, node) in &self.members {
             node.list(kind, "", &mut names);
         }
+        // A kind not known: its events passed over whole are `(line)`, and
+        // the members of those a preload sent on stand under their own paths.
         for (kind, node) in &self.kinds.beneath {
-            node.list(kind, LINE, &mut names);
+            if node.count > 0 {
+                names.push(Name {
+                    kind: kind.clone(),
+                    path: LINE.to_owned(),
+                    count: node.count,
+                });
+            }
+            for (key, member) in &node.beneath {
+                member.list(kind, key, &mut names);
+            }
         }
         names.sort_by(|a, b| (&a.kind, &a.path).cmp(&(&b.kind, &b.path)));
-        names
-    }
-
-    /// The names without those `election` carried: a preload sends an elected
-    /// path as the record spelled it, known here or not, so it dropped none.
-    pub fn names_past(&self, election: &Election) -> Vec<Name> {
-        let mut names = self.names();
-        names.retain(|name| {
-            !election.keys.iter().any(|elected| {
-                elected.kind == name.kind
-                    && (name.path == LINE
-                        || elected.paths.iter().any(|path| {
-                            name.path
-                                .strip_prefix("payload.")
-                                .and_then(|held| held.strip_prefix(path.as_str()))
-                                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
-                        }))
-            })
-        });
         names
     }
 }
@@ -404,7 +460,11 @@ pub fn said(names: &[Name]) -> Option<String> {
 }
 
 /// An event line: its kind, its payload raw, and the envelope's members that
-/// are not known. It asks for the members every reader's envelope asks for.
+/// are not known. **It asks for what every reader's envelope asks, and no
+/// more**: a `sequence`, a `run` and a `kind`, each a string and each once,
+/// since every reader's envelope refuses a member given twice. A `session`
+/// is not asked for: `runs`, `signals` and `transcript` read a line without
+/// one, and a line a reading reads is a line that is counted.
 struct Line<'a> {
     kind: Cow<'a, str>,
     payload: Option<&'a RawValue>,
@@ -415,15 +475,27 @@ impl<'a> Line<'a> {
     fn parse(line: &'a str) -> Option<Self> {
         let line: &RawValue = serde_json::from_str(line).ok()?;
         let (mut kind, mut payload, mut others) = (None, None, Vec::new());
-        let mut asked = 0;
+        // The asked members seen, a bit each, and whether each so far is a
+        // string and stands once.
+        let (mut seen, mut once) = (0u8, true);
         let whole = members(line, |key, value| match key.as_ref() {
-            "kind" => kind = serde_json::from_str::<Text>(value.get()).ok(),
-            "session" | "run" | "sequence" => asked += usize::from(value.get().starts_with('"')),
+            asked @ ("kind" | "run" | "sequence") => {
+                let bit = match asked {
+                    "kind" => 1,
+                    "run" => 2,
+                    _ => 4,
+                };
+                once &= seen & bit == 0 && value.get().starts_with('"');
+                seen |= bit;
+                if bit == 1 {
+                    kind = serde_json::from_str::<Text>(value.get()).ok();
+                }
+            }
             "payload" => payload = Some(value),
             known if ENVELOPE.contains(&known) => {}
             _ => others.push(key),
         });
-        (whole && asked == 3).then_some(Line {
+        (whole && once && seen == 7).then_some(Line {
             kind: kind?.0,
             payload,
             others,
@@ -488,14 +560,25 @@ fn at<'t>(root: &'t mut Node, path: &str, names: &mut usize) -> &'t mut Node {
         })
 }
 
+/// The key paths that can still name a member at or beneath `key`: none
+/// where the key holds a `.`, since a path steps by `.` from one object's
+/// key to the next (`record::value_at`), so no path names such a key or
+/// anything under it.
+fn beneath<'c>(carried: &'c [String], key: &str) -> &'c [String] {
+    if key.contains('.') { &[] } else { carried }
+}
+
 /// The walk of an object at `path` some of whose members are known. What is
-/// known is passed over, and nothing of it is held.
+/// known is passed over, and nothing of it is held. So is what stands at one
+/// of `carried`, the key paths a preload's distillate took from this payload:
+/// it crossed with all beneath it, known or not.
 fn known_walk(
     known: &[&str],
     object: &RawValue,
     path: &mut String,
     root: &mut Node,
     names: &mut usize,
+    carried: &[String],
 ) {
     members(object, |key, value| {
         let held = path.len();
@@ -503,12 +586,14 @@ fn known_walk(
             path.push('.');
         }
         path.push_str(&key);
+        let carried = beneath(carried, &key);
         match place(known, path) {
             Place::Known => {}
-            Place::Within => known_walk(known, value, path, root, names),
+            _ if carried.iter().any(|crossed| crossed == path) => {}
+            Place::Within => known_walk(known, value, path, root, names, carried),
             Place::Unknown => {
                 let node = at(root, &path[..held], names).child(&key, names);
-                unknown_walk(value, node, names, 1);
+                unknown_walk(value, node, names, 1, path, carried);
             }
         }
         path.truncate(held);
@@ -517,25 +602,100 @@ fn known_walk(
 
 /// A member that is not known counted, and what is beneath it named too, to
 /// [`DEPTH`] levels. An element is named `[]` where it is an object or an
-/// array, since a list of numbers holds no member.
-fn unknown_walk(value: &RawValue, node: &mut Node, names: &mut usize, depth: usize) {
+/// array, since a list of numbers holds no member. `path` is the member's
+/// own, and is walked on only where `carried` holds a path, so the walk of
+/// every verb but `preload` is as it was.
+fn unknown_walk(
+    value: &RawValue,
+    node: &mut Node,
+    names: &mut usize,
+    depth: usize,
+    path: &mut String,
+    carried: &[String],
+) {
     node.count += 1;
     if depth == DEPTH {
         return;
     }
     members(value, |key, value| {
-        unknown_walk(value, node.child(&key, names), names, depth + 1);
+        if carried.is_empty() {
+            unknown_walk(
+                value,
+                node.child(&key, names),
+                names,
+                depth + 1,
+                path,
+                carried,
+            );
+            return;
+        }
+        let held = path.len();
+        path.push('.');
+        path.push_str(&key);
+        let carried = beneath(carried, &key);
+        if !carried.iter().any(|crossed| crossed == path) {
+            unknown_walk(
+                value,
+                node.child(&key, names),
+                names,
+                depth + 1,
+                path,
+                carried,
+            );
+        }
+        path.truncate(held);
     });
     elements(value, |value| {
         if value.get().starts_with(['{', '[']) {
-            unknown_walk(value, node.child("[]", names), names, depth + 1);
+            // A key path steps through objects alone, so nothing beneath an
+            // element crossed by one.
+            unknown_walk(value, node.child("[]", names), names, depth + 1, path, &[]);
         }
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{KNOWN, Place, place};
+    use super::{Dropped, KNOWN, Place, place};
+    use crate::project::Carried;
+
+    /// **A key that holds a `.` stands on no carried path**: a path steps
+    /// from key to key by `.`, so `a.b` carried is the `b` of `a` and never a
+    /// member spelled `a.b`, which did not cross and is named. Both are
+    /// written `payload.a.b`, a name being its keys joined.
+    ///
+    /// Perturbation: match a carried path against a key of any spelling and
+    /// the member spelled `a.b` is not named. Watched.
+    #[test]
+    fn a_key_holding_a_dot_stands_on_no_carried_path() {
+        let line = concat!(
+            r#"{"run":"r","sequence":"1","kind":"flush","payload":"#,
+            r#"{"a.b":1,"a":{"b":{"c":2},"d":3},"resident_before":1,"resident_after":0}}"#,
+        );
+        let named = |carried: Option<&Carried>| -> Vec<String> {
+            let mut dropped = Dropped::default();
+            dropped.line_past(line, carried);
+            let names = dropped.names().into_iter();
+            names.map(|n| format!("{} {}", n.path, n.count)).collect()
+        };
+        assert_eq!(
+            named(Some(&Carried::Paths(vec!["a.b".into()]))),
+            ["payload.a 1", "payload.a.b 1", "payload.a.d 1"],
+            "the member spelled `a.b`, and not the `b` of `a`"
+        );
+        assert_eq!(
+            named(None),
+            [
+                "payload.a 1",
+                "payload.a.b 1",
+                "payload.a.b 1",
+                "payload.a.b.c 1",
+                "payload.a.d 1"
+            ],
+            "where nothing crossed, the two members of one spelling"
+        );
+        assert!(named(Some(&Carried::Whole)).is_empty());
+    }
 
     /// **What this crate elects or shows, it knows**: every path of the
     /// diagnostic election and every member the transcript writes from a

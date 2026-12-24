@@ -22,6 +22,17 @@
 //! numbers a run's lines one after another, so a line a `gap` took, or one
 //! that did not parse, shows as a hole. A turn the record does not settle is
 //! [`TurnKind::Unsettled`], and never guessed.
+//!
+//! **A line the bracket holds is the turn's, whether it names the turn or
+//! not.** The harness writes each of a turn's lines with its `turn`, and the
+//! rule does not rest on that: a `loop.ask`, a `message.user` or a
+//! `model.output` with no `turn` that lands while a bracket is open counts
+//! for the open turn. It holds for all three because the rule reads the
+//! absence of each: no `loop.ask` is the wind-down's mark, no `message.user`
+//! is a loop's, and no `model.output` leaves a null reply unsettled. A line
+//! passed over for want of the member would decide a turn against what the
+//! record holds. Outside any bracket such a line names no turn, and the
+//! run's `loop.ask` is noted wherever one lands.
 
 use std::collections::BTreeMap;
 
@@ -156,14 +167,27 @@ impl Turns {
         if !follows && let Some(open) = self.open {
             self.turns[open].whole = false;
         }
-        let Some(turn) = turn else { return };
-        let (at, new) = match self.at.get(turn) {
-            Some(at) => (*at, false),
-            None => {
-                self.at.insert(turn.to_string(), self.turns.len());
-                self.turns.push(Turn::default());
-                (self.turns.len() - 1, true)
+        // The run holds a `loop.ask` wherever it stands, in a turn or not:
+        // the witness a stopped close asks for is that the record writes the
+        // kind at all.
+        self.asks |= kind == "loop.ask";
+        let (at, new) = match (turn, self.open) {
+            (Some(turn), _) => match self.at.get(turn) {
+                Some(at) => (*at, false),
+                None => {
+                    self.at.insert(turn.to_string(), self.turns.len());
+                    self.turns.push(Turn::default());
+                    (self.turns.len() - 1, true)
+                }
+            },
+            // **A line that names no turn and lands in an open bracket is the
+            // open turn's**, for the three kinds whose absence the rule
+            // reads. A start or a close that names no turn opens and closes
+            // none, a bracket being a named turn's two marks.
+            (None, Some(open)) if matches!(kind, "loop.ask" | "message.user" | "model.output") => {
+                (open, false)
             }
+            (None, _) => return,
         };
         let held = &mut self.turns[at];
         match kind {
@@ -180,10 +204,7 @@ impl Turns {
                 held.close = Some(Close::read(payload));
                 self.open = None;
             }
-            "loop.ask" => {
-                held.asked = true;
-                self.asks = true;
-            }
+            "loop.ask" => held.asked = true,
             "message.user" => held.message = true,
             "model.output" => held.generated = true,
             _ => {}
