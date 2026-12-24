@@ -1307,7 +1307,7 @@ fn signals_arguments(arguments: &[String]) -> std::process::ExitCode {
             if bar.is_some() {
                 return refuse("signals accepts one spike bar");
             }
-            match argument.parse::<f32>() {
+            match argument.parse::<f64>() {
                 Ok(value) if value.is_finite() => bar = Some(value),
                 _ => return refuse(&format!("the spike bar is not a finite number: {argument}")),
             }
@@ -1316,7 +1316,7 @@ fn signals_arguments(arguments: &[String]) -> std::process::ExitCode {
     run_signals(record, bar.unwrap_or(2.0), deposit)
 }
 
-fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::process::ExitCode {
+fn run_signals(record: &str, spike_bar: f64, deposit: Option<&str>) -> std::process::ExitCode {
     // The input is opened before the deposit is read, and once.
     let sources = match weaver_analysis::input::open_all(&[record]) {
         Ok(sources) => sources,

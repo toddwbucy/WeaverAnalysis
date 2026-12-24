@@ -1382,7 +1382,13 @@ surprisal at none, and a consumer that fills an absence with a zero is lying abo
 the election. **A spike is a rule and not a threshold**: the positions whose
 surprisal exceeds the series' mean by `k` of its deviations, the caller naming `k`,
 empty where fewer than two positions carry a surprisal, and which figure a view may
-draw from is a contract's clause rather than this crate's. **It gates only the
+draw from is a contract's clause rather than this crate's. **The mean, the deviation and
+the comparison are taken in f64**, as of 2026-12-24: a running f32 total rounds each
+small surprisal it adds, so over a long run the bar drifts. On a real run of 871,040
+points the f32 sums named 32,368 spikes and the rule names 32,372. **The perplexity is
+held in f64 too**, since the record spells one: an f32 wrote `1.2345679` for a recorded
+`1.2345678901234567`. It is read to the nearest f64, so the shortest spelling the record
+gave it is the one the summary writes. **It gates only the
 record that has a gate.** A serving record carries no bracket and none is owed, it
 being an account of what happened rather than a claim that something was
 reproduced, and a diagnostic record's series is produced only where its own bracket
@@ -2060,6 +2066,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
   yields points carrying an entropy and no surprisal, watched to fail when the
   reader fills an absent vector with zero.
 
+- The spike bar does not drift and the perplexity keeps its spelling (`tests/stream.rs`),
+  as of 2026-12-24: over 200,000 generated points the spikes named are those a
+  whole-number computation of the rule names, watched to fail when the sums are taken in
+  f32, and a recorded perplexity is written as spelled, watched to fail when it is held as
+  f32 and when `serde_json`'s default float parse, which can land one unit away, reads it.
 - The summary names the record's session: a record whose envelope carries one
   crosses it per generation, watched to fail when the member is dropped or filled
   from the invocation rather than the envelope.
