@@ -119,6 +119,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "declaration",
             "field",
             "lineage",
+            "loops",
             "reset",
             "runner",
             "schema",

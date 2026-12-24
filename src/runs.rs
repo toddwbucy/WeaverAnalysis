@@ -1,4 +1,5 @@
 //! conforms: analysis-loop-file-matches-by-its-sha256
+//! conforms: analysis-laid-loops-match-by-their-sha256
 //!
 //! Two serving runs compared, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: two loads in one record, or one run from each of two
@@ -24,6 +25,11 @@
 //! compares whole, as before. `capture::compare` holds the same rule, and
 //! both read the member by `capture::Sum`.
 //!
+//! **Every loop a load laid is compared too**, as of 2026-12-24 on the
+//! planning seat's ruling of that date, after the composer: matched by its
+//! name and compared by its sha256, by the one reading both verbs hold
+//! (`capture::Laid`) and in the words `capture::same_laid` says for both.
+//!
 //! **The entropies compare as the record spelled them.** Each value is
 //! held as its own JSON text, never parsed to a float, so two spellings are
 //! equal only where they are the same bytes. A parse would fold two
@@ -40,7 +46,7 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
-use crate::capture::{File, Sum};
+use crate::capture::{File, Laid, Sum, same_laid};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -52,6 +58,8 @@ pub struct Held {
     pub loaded: bool,
     /// The `load` event's `composer`, as the record spelled it.
     pub composer: Option<Box<RawValue>>,
+    /// The loops the `load` laid, as `capture::Laid` reads its `loops`.
+    pub laid: Laid,
     pub generations: Vec<Generation>,
 }
 
@@ -131,6 +139,7 @@ impl Reader for Collector {
                 held.composer = member("composer")
                     .filter(|v| v.get() != "null")
                     .map(RawValue::to_owned);
+                held.laid = Laid::of_raw(member("loops"));
             }
             "model.request" => {
                 let generation = Collector::open(held, &turn, true);
@@ -385,6 +394,22 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
         }
     }
     if let Err(why) = same_loop(left, right) {
+        return refuse(why);
+    }
+    // **Every loop the two loads laid is compared, after the composer**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-24 on the planning
+    // seat's ruling of that date, by the reading and in the words
+    // `capture::compare` holds: a `loops` this crate does not read refuses
+    // naming its run, the left first, and then the two lists have to agree.
+    let whose = |held: &Held| format!("run {}'s", held.run);
+    let laid = match (
+        left.laid.loops(&whose(left)),
+        right.laid.loops(&whose(right)),
+    ) {
+        (Ok(l), Ok(r)) => same_laid(l, r, "run"),
+        (Err(why), _) | (_, Err(why)) => Err(why),
+    };
+    if let Err(why) = laid {
         return refuse(why);
     }
     let (weights_left, weights_right) = match (weights_of(left), weights_of(right)) {

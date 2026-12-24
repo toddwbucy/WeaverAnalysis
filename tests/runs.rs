@@ -1,4 +1,5 @@
 //! conforms: analysis-loop-file-matches-by-its-sha256
+//! conforms: analysis-laid-loops-match-by-their-sha256
 //!
 //! The watches of `compare-runs`, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: an equal pair is identical, each input difference refuses
@@ -764,6 +765,511 @@ fn the_rest_of_the_composer_still_agrees() {
     let v = verdict(&composed_pair(r#""worker""#, r#""worker""#));
     assert_eq!(v["verdict"], "identical");
     assert!(v.get("loop_file").is_none(), "{v}");
+}
+
+/// A third invented sum, and the invented folders of two agents' laid loops.
+const SUM_THREE: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
+const LAID_ONE: &str = "/srv/one/loop";
+const LAID_TWO: &str = "/srv/two/loop";
+
+/// One entry of a load's `loops`, as the agent writes one: the loop `name`
+/// at `<folder>/<name>.py`.
+fn laid(name: &str, folder: &str, sum: &str, cap: u8) -> String {
+    format!(
+        r#"{{"name":"{name}","file":"{folder}/{name}.py","sha256":"{sum}","max_decodes":{cap}}}"#
+    )
+}
+
+/// A load's `loops` of the entries given.
+fn list(entries: &[&str]) -> String {
+    format!("[{}]", entries.join(","))
+}
+
+/// `compare-runs` over runs `a` and `b` as `two_turns` writes them, each
+/// under the composer given and its load carrying the `loops` given, both
+/// spliced as spelled, and no `loops` where none is given.
+fn laid_under(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> Output {
+    let scratch = Scratch::new();
+    let under = |run: &str, (composer, loops): (&str, Option<&str>)| {
+        let text = two_turns(run, SECOND);
+        let from = r#"{"composer":{"binary":"worker"}}"#;
+        assert_eq!(text.matches(from).count(), 1, "one load in run {run}");
+        let loops = loops.map_or(String::new(), |loops| format!(r#","loops":{loops}"#));
+        text.replace(from, &format!(r#"{{"composer":{composer}{loops}}}"#))
+    };
+    let path = scratch.write("pair.ndjson", &(under("a", left) + &under("b", right)));
+    compare_runs(&[&path])
+}
+
+/// The same pair under two compiled loops, so only the `loops` can part it.
+fn laid_pair(left: Option<&str>, right: Option<&str>) -> Output {
+    let compiled = r#"{"binary":"worker"}"#;
+    laid_under((compiled, left), (compiled, right))
+}
+
+/// The sentence of a refusal: status 1, nothing on standard output, and one
+/// `incomparable` line on standard error, whose text this is.
+fn detail(out: &Output) -> String {
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty(), "no verdict on a refusal");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let line: serde_json::Value =
+        serde_json::from_str(stderr.trim_end()).unwrap_or_else(|_| panic!("one line: {stderr}"));
+    line["incomparable"]
+        .as_str()
+        .unwrap_or_else(|| panic!("an incomparable line: {stderr}"))
+        .to_string()
+}
+
+/// The verdict line of a pair that was not refused.
+fn laid_verdict(out: &Output) -> serde_json::Value {
+    serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|_| panic!("a verdict: {}", String::from_utf8_lossy(&out.stderr)))
+}
+
+/// **Two runs whose loads laid one set of loops compare**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24 on the planning seat's
+/// ruling of that date: every laid loop agrees by its name, its sha256 and
+/// its cap, at one path, so the verdict is the one the pair had with no
+/// `loops` and carries no `laid_loop_files`. **The member is known**: no
+/// line on standard error names it as dropped. **Two loads that name no
+/// laid loop compare as before**, an absent `loops`, a `null` and an empty
+/// list each naming none.
+///
+/// Perturbations: refuse every pair that names a laid loop and the first
+/// case refuses; take `loops` from the known members of a `load` and the
+/// line names it; write `laid_loop_files` on every verdict and the first
+/// case carries one; refuse an empty list, or a `null`, as another shape and
+/// a case of the loop refuses. Each watched.
+#[test]
+fn runs_that_laid_one_set_of_loops_compare() {
+    let both = list(&[
+        &laid("default", LAID_ONE, SUM_ONE, 8),
+        &laid("triage", LAID_ONE, SUM_TWO, 3),
+    ]);
+    let out = laid_pair(Some(&both), Some(&both));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!stderr.contains("loops"), "the member is known: {stderr}");
+    let v = laid_verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert!(v.get("laid_loop_files").is_none(), "one path each: {v}");
+    assert!(v.get("loop_file").is_none(), "{v}");
+
+    for (left, right) in [
+        (None, None),
+        (Some("[]"), None),
+        (Some("null"), Some("[]")),
+        (Some("[]"), Some("[]")),
+    ] {
+        let out = laid_pair(left, right);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{left:?} {right:?}: {stderr}");
+        let v = laid_verdict(&out);
+        assert_eq!(v["verdict"], "identical", "{left:?} {right:?}");
+        assert!(v.get("laid_loop_files").is_none(), "{v}");
+    }
+}
+
+/// **A laid loop of other bytes refuses, naming the loop and both sums**,
+/// whole, though the composers agree: until 2026-12-24 such a pair was
+/// compared, since neither verb read `loops`. Each side's path is said, or
+/// that it names none, and **one path does not vouch for other bytes**.
+///
+/// Perturbations: compare the composer alone again and each pair here is
+/// identical; match the laid loops by their paths and the last is; leave a
+/// sum or the name out of the sentence and the assertion fails. Each
+/// watched.
+#[test]
+fn a_laid_loop_of_other_bytes_refuses_naming_it_and_both_sums() {
+    let default = laid("default", LAID_ONE, SUM_ONE, 8);
+    let left = list(&[&default, &laid("triage", LAID_ONE, SUM_TWO, 3)]);
+    let right = list(&[&default, &laid("triage", LAID_TWO, SUM_THREE, 3)]);
+    assert_eq!(
+        detail(&laid_pair(Some(&left), Some(&right))),
+        format!(
+            r#"the laid loops differ at "triage": sha256 {SUM_TWO} names the left run's loop file at "{LAID_ONE}/triage.py" and sha256 {SUM_THREE} the right's at "{LAID_TWO}/triage.py", so the turns it composes are two loops'"#
+        )
+    );
+    let unplaced = |sum: &str| format!(r#"[{{"name":"default","sha256":"{sum}"}}]"#);
+    assert_eq!(
+        detail(&laid_pair(
+            Some(&unplaced(SUM_ONE)),
+            Some(&unplaced(SUM_TWO))
+        )),
+        format!(
+            r#"the laid loops differ at "default": sha256 {SUM_ONE} names the left run's loop file with no path named and sha256 {SUM_TWO} the right's with no path named, so the turns it composes are two loops'"#
+        )
+    );
+    let one_path = list(&[&default, &laid("triage", LAID_ONE, SUM_THREE, 3)]);
+    assert!(
+        detail(&laid_pair(Some(&left), Some(&one_path)))
+            .starts_with(r#"the laid loops differ at "triage": sha256 "#)
+    );
+}
+
+/// **A loop laid on one side alone refuses, naming it and the side**: the
+/// loops are matched by name, so a load that lays a loop the other does not
+/// parts the two. **A name decides beside the sum**: one file's bytes laid
+/// under two names are two loops laid, since a route names a loop by its
+/// name.
+///
+/// Perturbations: compare only the loops both sides name and every pair
+/// here is identical; turn the sides in the sentence and each assertion
+/// fails. Each watched.
+#[test]
+fn a_loop_laid_on_one_side_alone_refuses() {
+    let only = |lays: &str, none: &str, name: &str| {
+        format!(
+            r#"the laid loops differ: the {lays} run's load lays the loop "{name}" and the {none} run's lays none of that name, so the two laid two sets of loops"#
+        )
+    };
+    let default = laid("default", LAID_ONE, SUM_ONE, 8);
+    let two = list(&[&default, &laid("triage", LAID_ONE, SUM_TWO, 3)]);
+    let one = list(&[&default]);
+    assert_eq!(
+        detail(&laid_pair(Some(&two), Some(&one))),
+        only("left", "right", "triage")
+    );
+    assert_eq!(
+        detail(&laid_pair(Some(&one), Some(&two))),
+        only("right", "left", "triage")
+    );
+    let alpha = list(&[&laid("alpha", LAID_ONE, SUM_ONE, 8)]);
+    let beta = list(&[&laid("beta", LAID_ONE, SUM_ONE, 8)]);
+    assert_eq!(
+        detail(&laid_pair(Some(&alpha), Some(&beta))),
+        only("left", "right", "alpha")
+    );
+}
+
+/// **A load that names laid loops beside one that names none refuses,
+/// naming the side that names none**: the agent writes the member wherever
+/// a loop is laid, so that side laid none or is a record older than the
+/// member, and neither is known to have laid the other's loops. An empty
+/// list and a `null` name none, as an absent member does.
+///
+/// Perturbations: compare the laid loops only where both sides name them
+/// and every pair here is identical; refuse an empty list, or a `null`, as
+/// another shape and its pair refuses in that shape's words. Each watched.
+#[test]
+fn a_load_that_names_laid_loops_beside_one_that_names_none_refuses() {
+    let none = |names: &str, none: &str| {
+        format!(
+            "the laid loops differ: the {names} run's load names the loops laid for it and the {none} run's names none, so the two are not known to have laid one set of loops"
+        )
+    };
+    let one = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    for (left, right, names, other) in [
+        (Some(one.as_str()), None, "left", "right"),
+        (None, Some(one.as_str()), "right", "left"),
+        (Some("[]"), Some(one.as_str()), "right", "left"),
+        (Some(one.as_str()), Some("null"), "left", "right"),
+    ] {
+        assert_eq!(
+            detail(&laid_pair(left, right)),
+            none(names, other),
+            "{left:?} {right:?}"
+        );
+    }
+}
+
+/// **A `loops` that is not the list the agent writes refuses, said as the
+/// record spelled it**, in the words `compare` says it in: one that is no
+/// list, an entry that is no object, a loop with no name or one that is no
+/// string, a name given twice, and a list out of name order. So does one
+/// this crate cannot read as a value, a number past any it holds within it,
+/// which is not passed over as no member. Two loads of one such spelling
+/// are not matched on it, and the left is named first. Beside a load whose
+/// list is read, the side that holds it is named.
+///
+/// Perturbations: read a `loops` that is no list as none named and its
+/// pairs compare, or refuse as one side naming none; pass over an entry that
+/// is no object, or one with no name, and its pairs compare; take a name
+/// that is no string as spelled and its pairs compare; drop the check of a
+/// name given twice, or of the order, and its pair of one spelling
+/// compares; read a member that does not parse as none and its pair of one
+/// spelling compares; read the right side first and the last assertion
+/// names it. Each watched.
+#[test]
+fn a_list_of_laid_loops_the_agent_does_not_write_refuses() {
+    let default = laid("default", LAID_ONE, SUM_ONE, 8);
+    let triage = laid("triage", LAID_ONE, SUM_TWO, 3);
+    let good = list(&[&default]);
+    let unread = "is not one this crate reads";
+    let no_list = |spelled: &str| {
+        format!("names its loops as {spelled}, which is not a list, so the list {unread}")
+    };
+    let no_object = |spelled: &str| {
+        format!("lays a loop spelled {spelled}, which is not an object, so the loop {unread}")
+    };
+    let no_name = format!("lays a loop with no name, so the loop {unread}");
+    for (loops, close) in [
+        (
+            r#"{"default":{}}"#.to_string(),
+            no_list(r#"{"default":{}}"#),
+        ),
+        (r#""default""#.to_string(), no_list(r#""default""#)),
+        ("7".to_string(), no_list("7")),
+        ("false".to_string(), no_list("false")),
+        (r#"["default"]"#.to_string(), no_object(r#""default""#)),
+        ("[7]".to_string(), no_object("7")),
+        ("[[]]".to_string(), no_object("[]")),
+        (list(&[&default, "null"]), no_object("null")),
+        (format!(r#"[{{"sha256":"{SUM_ONE}"}}]"#), no_name.clone()),
+        (
+            format!(r#"[{{"name":null,"sha256":"{SUM_ONE}"}}]"#),
+            no_name.clone(),
+        ),
+        (
+            format!(r#"[{{"name":7,"sha256":"{SUM_ONE}"}}]"#),
+            format!("lays a loop whose name is 7, which is not a string, so the loop {unread}"),
+        ),
+        (
+            format!(r#"[{{"name":"default","sha256":"{SUM_ONE}","max_decodes":1e999}}]"#),
+            format!(
+                "names its loops in a spelling this crate cannot read, a number past any it holds among them, so the list {unread}"
+            ),
+        ),
+        (
+            list(&[&default, &default]),
+            format!(r#"names the loop "default" twice, so the list {unread}"#),
+        ),
+        (
+            list(&[&triage, &default]),
+            format!(
+                r#"names the loop "triage" before the loop "default", which is not name order, so the list {unread}"#
+            ),
+        ),
+    ] {
+        assert_eq!(
+            detail(&laid_pair(Some(&loops), Some(&loops))),
+            format!("run a's load {close}"),
+            "{loops}"
+        );
+        assert_eq!(
+            detail(&laid_pair(Some(&good), Some(&loops))),
+            format!("run b's load {close}"),
+            "{loops}"
+        );
+    }
+    assert_eq!(
+        detail(&laid_pair(Some("7"), Some("true"))),
+        format!("run a's load {}", no_list("7")),
+        "the left is named first"
+    );
+}
+
+/// **A laid loop whose bytes are not named refuses, naming the loop**, read
+/// by the one reading of a sum and of a path the composer's are read by: a
+/// `sha256` that is not 64 lower-case hexadecimal characters, named as
+/// spelled; a `file` that is no string, named as spelled; and a loop with
+/// no sum, with a `file` beside it or none, since a laid loop is a wire file
+/// and a path does not stand for its bytes. They are said in that order of
+/// one entry. Two loads of one such spelling are not matched on it.
+///
+/// Perturbations: take any string for a sum, or fold its case, and its
+/// pairs compare; read a `sha256` of another shape as none named and they
+/// refuse in the words of no sum; read a `file` that is no string as none
+/// named and its pairs compare or refuse in the words of no sum; compare a
+/// loop with no sum by its path, or pass it over, and its pairs compare.
+/// Each watched.
+#[test]
+fn a_laid_loop_whose_bytes_are_not_named_refuses() {
+    let good = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let entry = |members: &str| format!(r#"[{{"name":"default"{members}}}]"#);
+    let path = format!("{LAID_ONE}/default.py");
+    let no_sum = |spelled: &str| {
+        format!(
+            r#"lays the loop "default" under the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named"#
+        )
+    };
+    let no_path = |spelled: &str| {
+        format!(
+            r#"lays the loop "default" at the file {spelled}, which is not a string, so it is not a path and the loop is not one this crate reads"#
+        )
+    };
+    let file_alone = format!(
+        r#"lays the loop "default" at the file "{path}" and names no sha256, so the bytes of that loop are not named and a path does not stand for them"#
+    );
+    let nothing =
+        r#"lays the loop "default" and names no sha256, so the bytes of that loop are not named"#
+            .to_string();
+    let upper = SUM_ONE.to_uppercase();
+    let mut cases: Vec<(String, String)> = Vec::new();
+    for spelled in [
+        r#""abc""#.to_string(),
+        format!(r#""{upper}""#),
+        format!(r#""{}""#, &SUM_ONE[1..]),
+        format!(r#""{SUM_ONE}0""#),
+        "7".to_string(),
+        format!(r#"["{SUM_ONE}"]"#),
+    ] {
+        cases.push((
+            entry(&format!(r#","file":"{path}","sha256":{spelled}"#)),
+            no_sum(&spelled),
+        ));
+    }
+    for spelled in [
+        "7",
+        "true",
+        r#"["/srv/one/loop/default.py"]"#,
+        r#"{"path":"p"}"#,
+    ] {
+        cases.push((
+            entry(&format!(r#","file":{spelled},"sha256":"{SUM_ONE}""#)),
+            no_path(spelled),
+        ));
+    }
+    cases.push((entry(r#","file":7"#), no_path("7")));
+    cases.push((entry(r#","file":7,"sha256":"abc""#), no_sum(r#""abc""#)));
+    for sum in ["", r#","sha256":null"#, r#","sha256":"""#] {
+        cases.push((
+            entry(&format!(r#","file":"{path}"{sum}"#)),
+            file_alone.clone(),
+        ));
+    }
+    cases.push((entry(""), nothing.clone()));
+    cases.push((entry(r#","file":null,"sha256":"""#), nothing.clone()));
+    for (loops, close) in cases {
+        assert_eq!(
+            detail(&laid_pair(Some(&loops), Some(&loops))),
+            format!("run a's load {close}"),
+            "{loops}"
+        );
+        assert_eq!(
+            detail(&laid_pair(Some(&good), Some(&loops))),
+            format!("run b's load {close}"),
+            "{loops}"
+        );
+    }
+}
+
+/// **A laid loop kept at two paths compares, and the verdict says so**: the
+/// path decides nothing, so two agents of one set of loops, each under its
+/// own folder, are compared, and the line carries `laid_loop_files`, one
+/// entry for each laid loop whose paths differ, with its name, the sum and
+/// each side's path. A loop at one path on both sides has no entry, and a
+/// side that names no path has no member. A divergence carries it too.
+///
+/// Perturbations: compare the `file` of a laid loop and the first pair
+/// refuses; list every laid loop and `triage` is listed; leave the member
+/// off a verdict, identical or diverged, and its assertion fails; write a
+/// side that names no path as `null` and the second fails. Each watched.
+#[test]
+fn a_laid_loop_kept_at_two_paths_compares_and_the_verdict_says_so() {
+    let triage = laid("triage", LAID_ONE, SUM_TWO, 3);
+    let left = list(&[&laid("default", LAID_ONE, SUM_ONE, 8), &triage]);
+    let right = list(&[&laid("default", LAID_TWO, SUM_ONE, 8), &triage]);
+    let said = serde_json::json!([{
+        "name": "default",
+        "sha256": SUM_ONE,
+        "left": format!("{LAID_ONE}/default.py"),
+        "right": format!("{LAID_TWO}/default.py"),
+    }]);
+    let out = laid_pair(Some(&left), Some(&right));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v = laid_verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert_eq!(v["laid_loop_files"], said);
+    assert!(
+        v.get("loop_file").is_none(),
+        "the composer names no file: {v}"
+    );
+
+    let unplaced =
+        format!(r#"[{{"name":"default","sha256":"{SUM_ONE}","max_decodes":8}},{triage}]"#);
+    let v = laid_verdict(&laid_pair(Some(&unplaced), Some(&right)));
+    assert_eq!(v["verdict"], "identical");
+    assert_eq!(
+        v["laid_loop_files"],
+        serde_json::json!([{
+            "name": "default",
+            "sha256": SUM_ONE,
+            "right": format!("{LAID_TWO}/default.py"),
+        }])
+    );
+
+    let scratch = Scratch::new();
+    let with = |run: &str, loops: &str| {
+        two_turns(run, SECOND).replace(
+            r#"{"composer":{"binary":"worker"}}"#,
+            &format!(r#"{{"composer":{{"binary":"worker"}},"loops":{loops}}}"#),
+        )
+    };
+    let parted = with("b", &right).replace(GEN0_ENTROPY.0, GEN0_ENTROPY.1);
+    let path = scratch.write("parted.ndjson", &(with("a", &left) + &parted));
+    let out = compare_runs(&[&path]);
+    assert_eq!(out.status.code(), Some(1));
+    let v = laid_verdict(&out);
+    assert_eq!(v["verdict"], "diverged");
+    assert_eq!(v["laid_loop_files"], said);
+}
+
+/// **The rest of a laid loop has to agree**, as the rest of a composer has:
+/// two caps over one file refuse, naming the loop, the member and both
+/// spellings, and so does a member this crate does not know, on one side or
+/// spelled two ways. Nothing but the path is set aside.
+///
+/// Perturbations: compare a laid loop by its name and its sum alone and
+/// every pair here is identical; compare `max_decodes` alone beside them
+/// and the last two are. Each watched.
+#[test]
+fn the_rest_of_a_laid_loop_has_to_agree() {
+    let rest = |key: &str, left: &str, right: &str| {
+        format!(
+            r#"the laid loops differ at "default" in {key}: {left} on the left run and {right} on the right, over one loop file by its sha256, so the loop was laid two ways"#
+        )
+    };
+    let eight = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let three = list(&[&laid("default", LAID_TWO, SUM_ONE, 3)]);
+    assert_eq!(
+        detail(&laid_pair(Some(&eight), Some(&three))),
+        rest("max_decodes", "8", "3")
+    );
+    let uncapped = eight.replace(r#","max_decodes":8"#, "");
+    assert_ne!(uncapped, eight);
+    assert_eq!(
+        detail(&laid_pair(Some(&eight), Some(&uncapped))),
+        rest("max_decodes", "8", "absent")
+    );
+    let novel = |value: &str| eight.replace('}', &format!(r#","novel":{value}}}"#));
+    assert_eq!(
+        detail(&laid_pair(Some(&eight), Some(&novel("true")))),
+        rest("novel", "absent", "true")
+    );
+    assert_eq!(
+        detail(&laid_pair(
+            Some(&novel(r#"["a"]"#)),
+            Some(&novel(r#"["b"]"#))
+        )),
+        rest("novel", r#"["a"]"#, r#"["b"]"#)
+    );
+}
+
+/// **The composer is read before the laid loops**, so a pair the composer
+/// rule refused before 2026-12-24 refuses in the sentence it had: two
+/// composers of two sums, over loads whose laid loops part too.
+///
+/// Perturbation: read the laid loops first and the refusal is theirs.
+/// Watched.
+#[test]
+fn the_composer_is_read_before_the_laid_loops() {
+    let left = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let right = list(&[&laid("default", LAID_TWO, SUM_TWO, 8)]);
+    let said = detail(&laid_under(
+        (&file_loop(PATH_ONE, SUM_ONE), Some(&left)),
+        (&file_loop(PATH_TWO, SUM_TWO), Some(&right)),
+    ));
+    assert!(
+        said.starts_with(&format!("the loops differ: sha256 {SUM_ONE} names")),
+        "{said}"
+    );
 }
 
 /// Run `compare-runs` over run `a` as `two_turns` writes it beside run `b`

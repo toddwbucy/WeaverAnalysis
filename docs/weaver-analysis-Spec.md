@@ -344,7 +344,10 @@ unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
 `schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
-known with all beneath it.
+known with all beneath it. **A load's `loops` joined the list on 2026-12-24, whole**, in
+the act that began to compare it (section 5, the laid-loop rule): every member of an
+entry is compared or said there, a member not known among them, so none beneath it is
+dropped. Until that date the line named it, `payload.loops` and each member beneath.
 
 **A key that holds a `.` is not known, as of 2026-12-24.** A known path steps by `.` from
 one object's key to the next, as every key path this crate reads does (`value_at` in
@@ -1479,7 +1482,8 @@ to: analysis-captures-compare-exactly
 of 2026-09-07 per the charter's section 3: the composer, by its binary and, where the
 loop is a file, by the file's sha256, and whether the state member stood, both as
 `weaver-trace-Spec` section 3 spells them on the payload. The file's path is read and,
-as of 2026-12-24, not compared (the loop-file rule below). Two records naming
+as of 2026-12-24, not compared (the loop-file rule below), and the loops the `load` laid
+are compared after the composer (the laid-loop rule below). Two records naming
 different composers, or one standing the member and one not, refuse as incomparable
 with the differing fact named, and a record whose `load` names neither refuses as
 one whose loop cannot be known: a `load` with no composer, or one with no `binary` or an
@@ -1866,6 +1870,8 @@ comparison's discipline: **what was put in is read before what came out.**
 - Each run's `load` names its `composer`, the loop that composed its prompts. A run
   with no `load`, or one naming no composer, refuses: its loop cannot be known. Two
   composers are one loop's by the loop-file rule below.
+- Each run's `load` names the loops laid for it, in `loops`, where any is. Two loads laid
+  one set of loops by the laid-loop rule below, as of 2026-12-24.
 - Each run's measurements name one weights hash.
 - Each generation's `model.request` carries the declared sampling (the block less
   its per-generation derived seed, per `weaver-spu-Spec` section 8.5) and the rendered
@@ -2015,6 +2021,150 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-loop-file-matches-by-its-sha256
+```
+
+**Every loop a load laid is compared, as of 2026-12-24**, on the planning seat's ruling of
+that date on this repository's issue #52, in `compare-runs` and in `compare`. A `load`
+names the loops laid for its run in `loops`, and until that date neither verb read the
+member: two loads of one `composer` and a laid loop whose `sha256` differed were compared,
+and answered `identical` where every value agreed. The composer names one of the laid
+loops, and a turn runs under the loop its route names. So one composer over two sets of
+laid loops is two runs whose turns two loops may have composed, and the pair refuses as
+two composers do. This is the laid-loop rule.
+
+**What the agent writes**, read from `toddwbucy/WeaverAgent` at commit
+`daa11927ede4506c7cd626cbcc6220df42b08b8c`, and what each choice below rests on:
+- `loops` stands on the `load` after `composer`: an array in name order, each loop an
+  object of `name`, `file`, `sha256` and `max_decodes` (`weaver-trace-Spec` section 3;
+  `LaidLoopIdentity` in `crates/weaver-trace/src/event.rs`). The harness copies each from
+  the enter, in the enter's order (`crates/weaver-harness/src/lifecycle.rs`).
+- The harness refuses an enter whose loops are more than 8, are out of name order, name
+  one twice, or hold a name or a cap out of its grammar, a `sha256` that is not 64
+  lower-case hexadecimal characters, or an empty `file` (`loops_admitted` in
+  `crates/weaver-types/src/laid_loop.rs`). The order is ascending by the names' bytes.
+- The member is not written where no loop is laid, as on every diagnostic run, so a
+  record written before the member reads the same (`weaver-trace-Spec` section 3). The
+  enter carries 1 to 8 loops, and none under a `Seeding` or a diagnostic binding
+  (`weaver-types-Spec` section 4). The agent writes no empty list.
+- `composer` names the loop the run composes with, `default` where it is laid and the
+  first by name otherwise. From the loop seam's version 6 a turn's loop is its route's,
+  which names it by name, and the harness counts a loop's `decode` and `translate` asks
+  against that loop's `max_decodes`. Before that version the harness writes every laid
+  loop and launches the composer's alone (`weaver-harness-Spec` section 2.5).
+- Two records of the agent's held here carry the member: each of the two socket
+  recordings (`tests/fixtures/recording-*.ndjson`) decodes to a run whose `load` lays
+  one loop, of those four members and no other. Until this date the line of section 2
+  named them of each, `payload.loops` and the five paths beneath it, and the pins of
+  `tests/recordings.rs` moved by exactly those names.
+
+The rule, each choice with its reason. The issue asked three questions, and the first,
+the fifth and the sixth choices answer them:
+- **The laid loops are matched by name, and a list that is out of name order or names
+  one name twice refuses.** The issue asked whether the entries agree in order or as a
+  set by name. For every list the agent writes the two are one reading: the list is in
+  name order and no name stands twice. The name is what a route names a loop by, so it is
+  the key, and a name given twice matches nothing. A list out of name order is one the
+  agent's harness refuses at the enter, so nothing this crate knows wrote it, and it
+  refuses, named, as a `sha256` of another shape does. Sorting it would be this crate's
+  reading of a list no writer it knows makes. Names order byte by byte, as the agent
+  orders them. **A name is not held to the agent's grammar**, nor a list to 8 loops: a
+  name compares as spelled, whatever it spells.
+- **A loop laid on one side alone refuses, and one file's bytes under two names are two
+  loops laid.** A route reaches a loop by its name, so the same bytes under another name
+  are reached by other turns.
+- **Each laid loop is compared by its sha256, and its path decides nothing**, which is
+  the loop-file rule above, entry by entry. Both verbs read an entry's `sha256` by `Sum`
+  and its `file` by `File`, the readings the composer's are read by, and read the member
+  whole by one reading (`Laid` in `src/capture.rs`). A `sha256` of another shape refuses,
+  named as spelled, then a `file` that is no string, in the composer's order. A sum with
+  no `file`, or a `null` one, is matched by the sum.
+- **A laid loop with no sum refuses, with a `file` beside it or none.** An absent
+  `sha256`, a `null` and an empty one name no sum. In a composer a sum and a `file` both
+  absent is a compiled loop, which compares. No laid loop is compiled: each is a wire
+  file admin read, so one with no sum is bytes not named, and a path does not stand for
+  them.
+- **Every other member of an entry has to agree, `max_decodes` among them.** The issue
+  asked whether the cap has to. It is the bound the harness counts that loop's `decode`
+  and `translate` asks against in a turn, so one file under two caps is two runs asked
+  under two bounds, as two declared samplings are. A member this crate does not know has
+  to agree too, as it has in a composer under `compare-runs`: what it means is not known,
+  so it is not set aside on a guess. `compare` holds that here as well, since both verbs
+  read the entry by one reading.
+- **A load that names laid loops beside one that names none refuses.** The issue asked
+  what a load with no `loops` means beside one that has them. The agent writes the member
+  wherever a loop is laid, so the load without it laid none, or is a record older than
+  the member. The record does not say which. A run that laid none did not lay the
+  other's loops, and what an older record laid beyond its composer's loop is not in it.
+  So neither is known to have laid the other's set, and the pair refuses, naming the side
+  that names none. Reading the older record as agreeing would match on what it does not
+  say.
+- **Two loads that name no laid loop compare as before.** Neither says more than its
+  composer, which the composer rule has matched. The standard output of every pair that
+  compared before this date and carries no `loops` is the bytes it was, the real two-load
+  record's among them (`tests/fixtures/two-loads.ndjson`), whose loads name a compiled
+  loop and no laid one.
+- **An absent `loops`, a `null` and an empty list name no laid loop**, as an absent
+  `sha256`, a `null` and an empty one name no sum. None names a loop. The agent writes
+  the first of the three.
+- **A `loops` of any other shape refuses, said as the record spelled it**: one that is
+  no list, an entry that is no object, and an entry whose `name` is absent, `null` or no
+  string. It is not read as no loop named, which would compare such a load as though it
+  had said nothing. **So does a `loops` this crate cannot read as a value**, one holding
+  a number past any it holds, such as `1e999`: it is JSON a record can spell, and it is
+  not passed over as no member.
+- **Two sets of laid loops that differ refuse, and are not a divergence.** The loops are
+  what was put in. Two runs that differ in what was put in were asked different
+  questions, which is what the comparison says of two composers.
+- **The composer is read first**, so a pair the composer rule refused before this date
+  refuses in the sentence it had. The laid loops are read next: in `compare-runs` before
+  the weights, and in `compare` before the member and the token path, for the composer's
+  reason. A `loops` that is not read refuses before the two lists are compared, the left
+  side's first.
+
+**A refusal says what parted.** Each keeps its `incomparable` line on the standard error
+and its status 1, and is one sentence for both verbs but for the words that name a side:
+`compare-runs` names the run, or the left or the right run, and `compare` the left or
+the right record:
+- a `loops` that is not read names the side and what it holds, as spelled: the value
+  that is no list, the entry that is no object, the name that is no string or that none
+  is given, the name given twice, or the two names out of order;
+- a `sha256` that is no sum, a `file` that is no string and a loop with no sum each name
+  the side, the loop and the member as spelled;
+- a load that names laid loops beside one that names none names both sides;
+- a loop laid on one side alone names the loop and the side that lays it;
+- sums that differ name the loop, both sums whole and each side's path, or that it names
+  none;
+- one sum under entries that differ elsewhere names the loop, the member and both
+  spellings, `absent` for a side that lacks it.
+
+**A verdict over a laid loop kept at two paths says so.** The verdict line of either
+verb, identical or diverged, carries `laid_loop_files`: a list, in name order, of one
+object for each laid loop whose two sides name two paths, or one of which names a path
+and the other none. The object holds the loop's `name`, the `sha256` both sides name,
+and `left` and `right`, each side's `file` as its record spelled it, a string, a side
+that names no path having no member. It stands beside `loop_file`, which says the same
+of the composer's loop and is as it was: the composer's loop is one of the laid loops,
+so two agents of one set of loops, each under its own folder, carry both. **It is absent
+where every laid loop stands at one path on both sides, or names no path, or no loop is
+laid**, and from an emitter older than this date (`weaver-analysis-web-contract`
+section 7).
+
+**What the rule does not do.** It does not ask that the composer's loop be among the
+laid loops, or that its sum be the sum of the laid loop of its name: that is the agent's
+to hold, and both are compared here, each by its own rule. It does not hold a cap to its
+range. `runs` does not splice `loops`. And it has no record of the agent's to stand on
+in `compare`: at the commit above a diagnostic run lays no loop and writes no `loops`,
+so the rule is held there by records built in the test, so that the two verbs do not
+part on it.
+
+```graph
+node: analysis-laid-loops-match-by-their-sha256
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-laid-loops-match-by-their-sha256
 ```
 
 **The runs a record holds are listed, as of 2026-12-02, in `src/inventory.rs` under the
@@ -2620,6 +2770,45 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - the rest of the composer still agrees, watched to fail when the sums alone decide;
     two compiled loops and two composers that are not objects are matched whole, watched
     to fail when a composer that is not an object is passed over.
+- Every loop a load laid is compared, as of 2026-12-24, under `compare-runs`
+  (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in the test with
+  invented names, sums and paths, each refusal held as its whole sentence:
+  - two loads that laid one set of loops compare, and no line names `loops` as dropped,
+    watched to fail when every pair naming a laid loop refuses and when the member is
+    taken from the known members of a `load`; two loads that name none compare, an absent
+    member, a `null` and an empty list among them, watched to fail when an empty list or
+    a `null` is another shape;
+  - a laid loop of other bytes refuses naming the loop and both sums, at two paths, at
+    one and at none, watched to fail when the composer alone is compared, when the laid
+    loops are matched by their paths, and when the name or a sum leaves the sentence;
+  - a loop laid on one side alone refuses naming it and the side, and one sum under two
+    names does, watched to fail when only the loops both sides name are compared and
+    when the sides are turned in the sentence;
+  - a load that names laid loops beside one that names none refuses, watched to fail
+    when the laid loops are compared only where both sides name them;
+  - a `loops` that is no list, an entry that is no object, a name that is absent or no
+    string, a name given twice, a list out of name order and a list that does not read
+    as a value each refuse, named, on both sides in one spelling and on one, the left
+    first, watched to fail when each is passed over, when a name that is no string is
+    taken as spelled, when a member that does not parse is read as none, and when the
+    right side is read first;
+  - a laid loop's `sha256` of another shape, its `file` that is no string and a loop with
+    no sum each refuse, named, in that order, watched to fail when any string is a sum,
+    when the case is folded, when either shape is read as none named, and when a loop
+    with no sum is compared by its path or passed over;
+  - a laid loop at two paths compares and the verdict carries `laid_loop_files`,
+    identical and diverged, watched to fail when the `file` is compared, when every laid
+    loop is listed, when the member leaves either verdict, and when a side that names no
+    path is written; the list itself is watched in `src/capture.rs`;
+  - the rest of an entry has to agree, `max_decodes` and a member not known, watched to
+    fail when the name and the sum alone decide and when the cap alone joins them;
+  - the composer is read before the laid loops, and in `compare` the laid loops before
+    the member and the token path, watched to fail when either order is turned;
+  - the reading holds each entry's name, sum, path and other members, and a capture holds
+    the loops of the `load` its provenance is read from (`src/capture.rs`), watched to
+    fail when the `file` is kept among the members compared, when the cap is left out of
+    them, when the member is not read or is read from a `load` that names no composer,
+    and when a copy of the capture leaves it behind.
 - The index lists what the record holds (`tests/inventory.rs`):
   - both runs of the real two-load record are whole, each with its own lines' digest,
     watched to fail when every line is hashed into each digest, when the `lineage`
