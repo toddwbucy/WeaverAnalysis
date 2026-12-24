@@ -342,13 +342,15 @@ fn the_names_kept_are_the_first_seen() {
 }
 
 /// **The names in all are bounded too, and the first seen are kept**: nine
-/// members of 30 keys each are 280 names with the `payload` they stand under,
-/// so the first 256 are named and each one past them counts under the `*` of
-/// the member it stands in. A name kept still counts under itself.
+/// members of 30 keys each are 279 names, the `payload` they stand under
+/// being a member the crate knows and no name, so the first 256 are named
+/// and each one past them counts under the `*` of the member it stands in. A
+/// name kept still counts under itself.
 ///
-/// Perturbation: take a name past the total and this fails, 280 named.
-/// Watched. The walk of before 2026-12-24 failed it too, two names short: it
-/// counted each `*` as a name where one input's counts were joined.
+/// Perturbation: take a name past the total and this fails, 279 named; count
+/// `payload` as a name and it fails, one name short. Each watched. The walk
+/// of before 2026-12-24 failed it too: it counted each `*` as a name where
+/// one input's counts were joined.
 #[test]
 fn names_past_the_total_count_under_a_star() {
     let scratch = Scratch::new("total");
@@ -367,23 +369,23 @@ fn names_past_the_total_count_under_a_star() {
     let lines = said(&verb(&["runs", &path]));
     assert_eq!(lines.len(), 1);
     let flush = |path: String, count| ("flush".to_owned(), path, count);
-    // `payload` is the first name, each member one, and each key one.
+    // Each member is a name and each key one; `payload` is none.
     let mut expected = vec![
         flush("payload.*".to_owned(), 1),
-        flush("payload.m8.*".to_owned(), 25),
+        flush("payload.m8.*".to_owned(), 24),
     ];
     for member in 0..9 {
         let again = u64::from(member == 0 || member == 8);
         expected.push(flush(format!("payload.m{member}"), 1 + again));
         for key in 0..30 {
-            if member == 8 && key >= 6 {
+            if member == 8 && key >= 7 {
                 continue;
             }
             let again = u64::from(member == 0 && key == 0);
             expected.push(flush(format!("payload.m{member}.k{key:02}"), 1 + again));
         }
     }
-    assert_eq!(expected.len(), 255 + 2, "256 names, `payload` unsaid");
+    assert_eq!(expected.len(), 256 + 2, "256 names and two `*`");
     assert_eq!(names(&lines[0]), sorted(expected));
 }
 
@@ -424,6 +426,68 @@ fn a_member_known_beneath_and_of_another_shape_is_named() {
             ],
             "{arguments:?}"
         );
+    }
+}
+
+/// **A member the crate knows is no name, so no bound counts it**: `payload`,
+/// and `adapter` and `timings`, which are known by a path beneath them.
+/// - Beside 32 keys not known, a `model.measurement` whose `adapter` is a
+///   string is still named `payload.adapter(shape)`, by the member and not
+///   under `*`.
+/// - Where the two known members land first, the 32 keys after them are all
+///   named: a known member takes no name's place.
+///
+/// Perturbation: bound a known member as a key is bounded and this fails,
+/// `payload.*(shape)` in the first and two keys under `*` in the second.
+/// Watched.
+#[test]
+fn a_known_member_stands_under_no_bound() {
+    let scratch = Scratch::new("known-unbounded");
+    let keys: String = (0..32).map(|i| format!(r#","k{i:02}":{i}"#)).collect();
+    let mut named: Vec<(String, String, u64)> = (0..32)
+        .map(|i| {
+            (
+                "model.measurement".to_owned(),
+                format!("payload.k{i:02}"),
+                1,
+            )
+        })
+        .collect();
+    named.push((
+        "model.measurement".to_owned(),
+        "payload.adapter(shape)".to_owned(),
+        1,
+    ));
+    let after = record(LOAD, "", &[CUT]).replace(
+        r#""surprisals":[0.5]"#,
+        &format!(r#""surprisals":[0.5]{keys},"adapter":"x""#),
+    );
+    let mut both = named.clone();
+    both.push((
+        "model.measurement".to_owned(),
+        "payload.timings(shape)".to_owned(),
+        1,
+    ));
+    let before = record(LOAD, "", &[CUT]).replace(
+        r#"{"model":"m","#,
+        r#"{"adapter":"x","timings":7,"model":"m","#,
+    );
+    let before = before.replace(
+        r#""surprisals":[0.5]"#,
+        &format!(r#""surprisals":[0.5]{keys}"#),
+    );
+    for (name, text, expected) in [("after", after, named), ("before", before, both)] {
+        assert!(
+            text.contains(r#""adapter":"x""#),
+            "{name}: the member is set"
+        );
+        assert!(text.contains(r#""k31":31"#), "{name}: the keys are set");
+        let path = scratch.write(&format!("{name}.ndjson"), &text);
+        let out = verb(&["runs", &path]);
+        let lines = said(&out);
+        assert!(out.status.success(), "{name}: {lines:?}");
+        assert_eq!(lines.len(), 1, "{name}: {lines:?}");
+        assert_eq!(names(&lines[0]), sorted(expected), "{name}");
     }
 }
 

@@ -418,7 +418,11 @@ and about 256 in all, and a key past either, or longer than 64 bytes, is counted
 `*` in the member it stands in. So a map whose keys are data is 32 names and one `*`. The
 names and their counts are all that is held. The two marks, `*` and `(shape)`, are no
 key's name and stand under neither bound, a member holding at most one of each, which is
-why the total is about 256.
+why the total is about 256. **A member the crate knows is no name either**: `payload`,
+and a member known by a path beneath it, as `stop` and `adapter` are, are named by the
+crate's own list and not by the record, so neither bound counts one. A mark beneath such
+a member keeps the member's name however many keys not known stand beside it, and a
+known member takes no name's place among the 32 or the 256.
 
 **The names kept are the first seen, and a name once given is kept**, as of 2026-12-24.
 Under one member the first 32 keys the lines hold, in the order the lines are read, stay
@@ -2389,6 +2393,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
     all are folded, when a name kept counts under `*` once the bound is met, and when a
     later input's names join in byte order; the names in all are bounded the same way,
     watched to fail when a name past the total is taken;
+  - a member the crate knows stands under no bound, so a mark beneath it keeps its name
+    beside 32 keys not known and it takes no name's place, watched to fail when a known
+    member is bounded as a key is;
   - a member in a shape not known is named `(shape)`: a member known only beneath it, a
     payload of a kind known by its members and of one known whole, and in a preload a
     payload of an event that crossed as its envelope. Watched to fail when such a value

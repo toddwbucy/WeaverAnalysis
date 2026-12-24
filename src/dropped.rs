@@ -263,6 +263,9 @@ struct Node {
     beneath: BTreeMap<String, Node>,
     /// Its place among its member's names, in the order each was first seen.
     seen: usize,
+    /// A member the crate knows, held only for what is beneath it
+    /// ([`Node::known`]). It is no name, so no bound counts it.
+    known: bool,
 }
 
 impl Node {
@@ -277,8 +280,8 @@ impl Node {
         if key != REST && key != SHAPE && !self.beneath.contains_key(key) {
             let named = self
                 .beneath
-                .keys()
-                .filter(|held| *held != REST && *held != SHAPE)
+                .iter()
+                .filter(|(held, node)| *held != REST && *held != SHAPE && !node.known)
                 .count();
             if named >= CHILDREN || key.len() > KEY || *names >= NAMES {
                 return self.beneath.entry(REST.into()).or_default();
@@ -295,6 +298,24 @@ impl Node {
         self.beneath.entry(key.to_owned()).or_default()
     }
 
+    /// The child that is a member the crate knows, on the way to what is
+    /// beneath it: `payload`, and a member known by a path beneath it, as
+    /// `stop` and `adapter` are.
+    ///
+    /// **A known member is no name and stands under no bound.** It is named
+    /// by the crate's own list and not by the record, so it is no data, and
+    /// there are no more of them than `KNOWN` holds. Were it bounded as a
+    /// key is, a mark beneath it would lose the member it is about once the
+    /// keys not known beside it met the bound, `payload.*(shape)` for
+    /// `payload.adapter(shape)`, and each known member seen first would take
+    /// the place of a name.
+    fn known(&mut self, key: &str) -> &mut Node {
+        self.beneath.entry(key.to_owned()).or_insert_with(|| Node {
+            known: true,
+            ..Node::default()
+        })
+    }
+
     /// Another's counts added to this one's, within the same bounds. **Its
     /// names join in the order it first saw them**, and what it counted
     /// under `*` last, so the names kept over several inputs are the first
@@ -304,7 +325,12 @@ impl Node {
         let mut beneath: Vec<(String, Node)> = other.beneath.into_iter().collect();
         beneath.sort_by_key(|(key, child)| (key == REST, child.seen));
         for (key, child) in beneath {
-            self.child(&key, names).take(child, names);
+            let held = if child.known {
+                self.known(&key)
+            } else {
+                self.child(&key, names)
+            };
+            held.take(child, names);
         }
     }
 
@@ -565,12 +591,13 @@ fn elements<'a>(array: &'a RawValue, each: impl FnMut(&'a RawValue)) {
 }
 
 /// The node beneath `payload` at a path that holds members known and not.
-fn at<'t>(root: &'t mut Node, path: &str, names: &mut usize) -> &'t mut Node {
+///
+/// Every step is a member the crate knows ([`Node::known`]): the walk comes
+/// here only by a path `place` answered `Within` for.
+fn at<'t>(root: &'t mut Node, path: &str) -> &'t mut Node {
     path.split('.')
         .filter(|step| !step.is_empty())
-        .fold(root.child("payload", names), |node, step| {
-            node.child(step, names)
-        })
+        .fold(root.known("payload"), |node, step| node.known(step))
 }
 
 /// The key paths that can still name a member at or beneath `key`: none
@@ -616,7 +643,7 @@ fn payload_walk(
         Shape::Object if known.contains(&"*") => {}
         Shape::Object => known_walk(known, payload, &mut String::new(), root, names, carried),
         Shape::Null => {}
-        Shape::Other => at(root, "", names).child(SHAPE, names).count += 1,
+        Shape::Other => at(root, "").child(SHAPE, names).count += 1,
     }
 }
 
@@ -648,10 +675,10 @@ fn known_walk(
             Place::Within => match Shape::of(value) {
                 Shape::Object => known_walk(known, value, path, root, names, carried),
                 Shape::Null => {}
-                Shape::Other => at(root, path, names).child(SHAPE, names).count += 1,
+                Shape::Other => at(root, path).child(SHAPE, names).count += 1,
             },
             Place::Unknown => {
-                let node = at(root, &path[..held], names).child(&key, names);
+                let node = at(root, &path[..held]).child(&key, names);
                 unknown_walk(value, node, names, 1, path, carried);
             }
         }
