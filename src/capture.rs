@@ -44,9 +44,45 @@ pub enum Sum<'a> {
     /// A sha256 as the agent's admin writes one, 64 characters of `0-9a-f`,
     /// as the record spelled it.
     Named(&'a str),
-    /// A `sha256` of any other shape, as the record spelled it: it is not a
-    /// sum, and it is not no sum either, so the pair refuses naming it.
+    /// A `sha256` of any other shape, as a refusal spells it (`spelled`):
+    /// it is not a sum, and it is not no sum either, so the pair refuses
+    /// naming it.
     Other(String),
+}
+
+/// The most characters of a composer's member that a refusal spells: the
+/// length of a sum.
+const SPELLED: usize = 64;
+
+/// A composer's member that is not what its name says, as a refusal spells
+/// it, per `weaver-analysis-Spec` section 5 as of 2026-12-24.
+///
+/// **No more than [`SPELLED`] characters of it are spelled, and the
+/// refusal says how long the whole is.** Nothing this crate knows wrote
+/// such a member, so nothing bounds its length, and until that date a
+/// `sha256` of 5,000 characters made a refusal of 5,000 and more. A sum is
+/// 64 characters, so a string no longer than a sum is spelled whole, as
+/// JSON, as before, and a longer one by its first 64. **A string is counted
+/// and cut by its own characters**, and then quoted, so the part spelled is
+/// a JSON string whole and the count is the one the sum's rule speaks of. A
+/// member that is no string is counted and cut by the characters of its
+/// JSON text. **The cut is between characters**, never inside the bytes of
+/// one.
+fn spelled(member: &serde_json::Value) -> String {
+    let text: std::borrow::Cow<'_, str> = match member {
+        serde_json::Value::String(text) => text.into(),
+        other => other.to_string().into(),
+    };
+    let whole = text.chars().count();
+    if whole <= SPELLED {
+        return member.to_string();
+    }
+    let part: String = text.chars().take(SPELLED).collect();
+    let part = match member {
+        serde_json::Value::String(_) => serde_json::json!(part).to_string(),
+        _ => part,
+    };
+    format!("{part} (the first {SPELLED} of its {whole} characters)")
 }
 
 impl<'a> Sum<'a> {
@@ -70,7 +106,7 @@ impl<'a> Sum<'a> {
             {
                 Sum::Named(text)
             }
-            Some(other) => Sum::Other(other.to_string()),
+            Some(other) => Sum::Other(spelled(other)),
         }
     }
 }
@@ -86,8 +122,8 @@ pub enum File<'a> {
     /// A path, as the record spelled it, the empty string among them: the
     /// path decides nothing, so no spelling of one is refused.
     Named(&'a str),
-    /// A `file` that is no string, as the record spelled it, as JSON: it is
-    /// no path, and it is not no path named either, so the pair refuses
+    /// A `file` that is no string, as a refusal spells it (`spelled`): it
+    /// is no path, and it is not no path named either, so the pair refuses
     /// naming it.
     Other(String),
 }
@@ -107,7 +143,7 @@ impl<'a> File<'a> {
         match member {
             None | Some(serde_json::Value::Null) => File::None,
             Some(serde_json::Value::String(path)) => File::Named(path),
-            Some(other) => File::Other(other.to_string()),
+            Some(other) => File::Other(spelled(other)),
         }
     }
 
@@ -127,16 +163,18 @@ impl<'a> File<'a> {
 /// captures of one run, per `weaver-analysis-PRD` section 3.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
+    /// The composer's `binary`, or the empty string where it names none:
+    /// the member is absent, is no string, or is empty.
     pub binary: String,
     /// The loop file's path, as the record spelled it.
     pub file: Option<String>,
     /// The loop file's sum, where the composer names one ([`Sum::Named`]).
     pub sha256: Option<String>,
-    /// A `sha256` the composer spells that is no sum ([`Sum::Other`]), as
-    /// JSON text, which [`compare`] refuses naming it.
+    /// A `sha256` the composer spells that is no sum ([`Sum::Other`]), as a
+    /// refusal spells it, which [`compare`] refuses naming it.
     pub not_a_sum: Option<String>,
     /// A `file` the composer spells that is no string ([`File::Other`]), as
-    /// JSON text, which [`compare`] refuses naming it.
+    /// a refusal spells it, which [`compare`] refuses naming it.
     pub not_a_path: Option<String>,
     pub state_member: bool,
 }
@@ -168,13 +206,22 @@ impl Provenance {
         }
     }
 
-    /// The provenance a `load` event's `composer` names, or none where it
-    /// names no composer: no `binary`, or an empty one. **What the composer
-    /// says of its loop file is kept as the record spelled it and judged in
-    /// [`compare`]**, as of 2026-12-24, so a refusal says what the record
-    /// holds: until that date a `file` with no sum, and a sum with no `file`,
-    /// read here as no loop named, and the refusal called a current record
-    /// one older than the fact, which was false of it.
+    /// The provenance a `load` event's `composer` names, or none where the
+    /// composer is no object and so holds no member to read. **What the
+    /// composer says of its loop file is kept as the record spelled it and
+    /// judged in [`compare`]**, as of 2026-12-24, so a refusal says what the
+    /// record holds: until that date a `file` with no sum, and a sum with no
+    /// `file`, read here as no loop named, and the refusal called a current
+    /// record one older than the fact, which was false of it.
+    ///
+    /// **The `file` and the `sha256` are read whether or not a `binary`
+    /// stands**, as of 2026-12-24 (this repository's issue #54). Until then a composer with no
+    /// `binary`, or an empty one, was no provenance at all, and this
+    /// returned before it read the other two. So [`compare`] called a
+    /// composer whose `sha256` is no sum, or whose `file` is no string, a
+    /// record older than the fact, where `compare-runs` named the member.
+    /// Such a composer is kept now with an empty `binary`, and [`compare`]
+    /// says what is wrong in it first.
     ///
     /// **An empty `sha256` is no sum**, per `weaver-analysis-Spec` section 5
     /// as of 2026-12-24, as it is none in `compare-runs`: it names no bytes,
@@ -183,10 +230,11 @@ impl Provenance {
     /// members alike in this, the `sha256` by [`Sum::of`] and the `file` by
     /// [`File::of`].
     pub fn of(composer: &serde_json::Value, state_member: bool) -> Option<Provenance> {
-        let binary = composer.get("binary").and_then(|b| b.as_str())?;
-        if binary.is_empty() {
-            return None;
-        }
+        let binary = composer
+            .as_object()?
+            .get("binary")
+            .and_then(|b| b.as_str())
+            .unwrap_or_default();
         let (file, not_a_path) = match File::of(composer.get("file")) {
             File::None => (None, None),
             File::Named(path) => (Some(path.to_string()), None),
@@ -379,6 +427,21 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
                 detail: format!(
                     "the {side} record's composer names the file {} and no sha256, so the bytes of its loop are not named and a path does not stand for them",
                     serde_json::json!(file)
+                ),
+            };
+        }
+    }
+    // **A composer that names no `binary`, or an empty one, names no
+    // composer, and refuses as a `load` that names none does**, after
+    // every member that is wrong on either side has been said (above), as
+    // of 2026-12-24 (this repository's issue #54). `compare-runs` asks no `binary` of a
+    // composer, so it says such a member of a composer with none, and this
+    // order has `compare` say it too, in the same words.
+    for (side, composer) in [("left", a), ("right", b)] {
+        if composer.binary.is_empty() {
+            return Comparison::Incomparable {
+                detail: format!(
+                    "the {side} record's load names no loop and no member: a record older than the fact cannot be compared"
                 ),
             };
         }
@@ -654,11 +717,21 @@ impl crate::stream::Reader for Streaming<'_> {
                 if self.run.as_deref() != Some(event.envelope.run.as_str()) {
                     return Step::Continue;
                 }
+                // **The outcome is the string the close holds, and not its
+                // spelling**, as of 2026-12-24 (this repository's issue #54): JSON lets a
+                // writer escape any character, so `"\u0063ertified"` is
+                // `certified`, as `signals` and the header read it. Until
+                // that date the raw text was kept, less its quotes, and such
+                // a close refused the reading. A kind that is no string is
+                // kept as spelled, as before, and certifies nothing.
                 self.outcome = event
                     .payload
                     .as_deref()
                     .and_then(|p| value_at(p, "outcome.kind"))
-                    .map(|raw| raw.get().trim_matches('"').to_string());
+                    .map(|raw| {
+                        serde_json::from_str::<String>(raw.get())
+                            .unwrap_or_else(|_| raw.get().to_string())
+                    });
                 // **The bracket's close ends the reading, not the
                 // stream's end.** A pipe's writer is the agent, which
                 // holds it open for the run's whole residency, so a
@@ -758,23 +831,33 @@ mod tests {
 
     /// **The provenance holds what the load's composer says, as spelled**,
     /// per `weaver-trace-Spec` section 3: a compiled loop is a binary alone
-    /// and a file loop a file with its sum. A composer with no binary, or an
-    /// empty one, names no composer, and so does a load that does not say
-    /// whether the member stood. **A `file` with no sum and a sum with no
-    /// `file` are each kept**, since `compare` says which it met.
+    /// and a file loop a file with its sum. A load that does not say
+    /// whether the member stood names no provenance, and neither does a
+    /// composer that is no object. **A composer with no binary, an empty
+    /// one, or one that is no string is kept with an empty `binary`, and its
+    /// `file` and `sha256` are read all the same**, as of 2026-12-24, since
+    /// `compare` says what is wrong in them before it says that no binary
+    /// stands. **A `file` with no sum and a sum with no `file` are each
+    /// kept**, since `compare` says which it met.
     ///
     /// **A sum is 64 lower-case hexadecimal characters.** An empty `sha256`
     /// and a `null` are no sum, and any other spelling is kept as what it
     /// is, no sum and not nothing: a short one, a long one, an upper-case
     /// one, and one that is no string. **A path is a string**, and a `file`
     /// of another shape is kept as what it is too, no path and not nothing.
+    /// Each is kept as a refusal spells it, whole where it is no longer than
+    /// a sum.
     ///
     /// Perturbations: read a file with no sum as no composer again and the
     /// second case carries no provenance; take the empty string, or any
     /// string, for a sum and the third or the short one carries one; fold
     /// the case and the upper-case one is a sum. Each watched. Read a `file`
     /// that is no string as none named, as until 2026-12-24, and the shapes
-    /// of the last loop are not kept. Watched.
+    /// of the last loop are not kept. Watched. Return where no `binary`
+    /// stands, before the `file` and the `sha256` are read, as until
+    /// 2026-12-24, and the composers with none carry no provenance; read a
+    /// composer that is no object and the four that hold no member carry
+    /// one. Each watched.
     #[test]
     fn the_provenance_holds_what_the_composer_says() {
         const SUM: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
@@ -808,9 +891,42 @@ mod tests {
             file.provenance.as_ref().unwrap().composer(),
             r#"pyworker reading "/l/a.py" (e5e5e5e5e5e5)"#
         );
-        for none in [r#"{"binary":""}"#, r#"{}"#, r#"{"file":"/l/a.py"}"#] {
-            assert_eq!(read(none), None, "{none} names no composer");
+        for none in ["7", r#""worker""#, r#"["worker"]"#, "null"] {
+            assert_eq!(read(none), None, "{none} holds no member to read");
         }
+        for (composer, file, sum, other) in [
+            (r#"{}"#, None, None, None),
+            (r#"{"binary":""}"#, None, None, None),
+            (r#"{"binary":7}"#, None, None, None),
+            (r#"{"file":"/l/a.py"}"#, text("/l/a.py"), None, None),
+            (
+                r#"{"binary":"","sha256":"ab"}"#,
+                None,
+                None,
+                text(r#""ab""#),
+            ),
+            (r#"{"binary":["w"],"sha256":12}"#, None, None, text("12")),
+            (
+                &format!(r#"{{"file":"/l/a.py","sha256":"{SUM}"}}"#),
+                text("/l/a.py"),
+                text(SUM),
+                None,
+            ),
+        ] {
+            let held = Capture::of(&parse_record(&load(composer, "false"))).provenance;
+            let held = held.unwrap_or_else(|| panic!("{composer} is read"));
+            assert_eq!(held.binary, "", "{composer} names no binary");
+            assert_eq!(
+                (held.file, held.sha256, held.not_a_sum),
+                (file, sum, other),
+                "{composer}"
+            );
+        }
+        let no_binary = Capture::of(&parse_record(&load(r#"{"file":7}"#, "false"))).provenance;
+        assert_eq!(
+            no_binary.map(|p| (p.binary, p.not_a_path)),
+            Some((String::new(), text("7")))
+        );
         for (composer, file, sum) in [
             (r#"{"binary":"w","file":"/l/a.py"}"#, text("/l/a.py"), None),
             (
@@ -834,19 +950,27 @@ mod tests {
             assert_eq!(read(composer), Some((file, sum, None)), "{composer}");
         }
         let upper = SUM.to_uppercase();
-        for other in [
-            r#""ab""#.to_string(),
-            format!(r#""{}""#, &SUM[1..]),
-            format!(r#""{SUM}0""#),
-            format!(r#""{upper}""#),
-            format!(r#""{}g""#, &SUM[1..]),
-            "12".to_string(),
-            format!(r#"["{SUM}"]"#),
+        let whole = |other: String| (other.clone(), other);
+        let listed = format!(r#"["{SUM}"]"#);
+        for (other, said) in [
+            whole(r#""ab""#.to_string()),
+            whole(format!(r#""{}""#, &SUM[1..])),
+            (
+                format!(r#""{SUM}0""#),
+                format!(r#""{SUM}" (the first 64 of its 65 characters)"#),
+            ),
+            whole(format!(r#""{upper}""#)),
+            whole(format!(r#""{}g""#, &SUM[1..])),
+            whole("12".to_string()),
+            (
+                listed.clone(),
+                format!("{} (the first 64 of its 68 characters)", &listed[..64]),
+            ),
         ] {
             assert_eq!(
                 read(&format!(r#"{{"binary":"w","sha256":{other}}}"#)),
-                Some((None, None, Some(other.clone()))),
-                "{other} is no sum, and is kept as spelled"
+                Some((None, None, Some(said))),
+                "{other} is no sum, and is kept as a refusal spells it"
             );
         }
         for other in ["7", "false", r#"["/l/a.py"]"#, r#"{"path":"/l/a.py"}"#] {
@@ -863,6 +987,83 @@ mod tests {
         assert!(
             unnamed.provenance.is_none(),
             "a member standing that is not stated"
+        );
+    }
+
+    /// **A refusal spells no more than 64 characters of a member that is
+    /// wrong, and says how long the whole is**, per `weaver-analysis-Spec`
+    /// section 5 as of 2026-12-24. One of 64 characters or fewer is its
+    /// JSON text whole, whatever its bytes. A longer string is its first 64
+    /// characters, quoted, and a longer member of another shape the first
+    /// 64 characters of its JSON text, each with the count of the whole.
+    /// **The cut is between characters**: the 64th of each string here is
+    /// of two or of four bytes and stands whole, and what follows it is
+    /// gone.
+    ///
+    /// Perturbations: cut at 63 or at 65 and the string of 64 or of 65
+    /// fails; count by bytes and the string of 64 two-byte characters is
+    /// cut; cut by bytes and the two-byte case fails, where it does not
+    /// panic inside a character; cut a string in its JSON text and the part
+    /// spelled loses its closing quote. Each watched.
+    #[test]
+    fn a_member_that_is_wrong_is_spelled_by_its_first_64_characters() {
+        let said = |member: serde_json::Value| spelled(&member);
+        let wide = "\u{e9}".repeat(64);
+        for whole in [
+            serde_json::json!("z".repeat(64)),
+            serde_json::json!(wide),
+            serde_json::json!(""),
+            serde_json::json!(7),
+            serde_json::json!(false),
+            serde_json::json!({"path": "p"}),
+        ] {
+            assert_eq!(said(whole.clone()), whole.to_string());
+        }
+        assert_eq!(
+            said(serde_json::json!("z".repeat(65))),
+            format!(
+                r#""{}" (the first 64 of its 65 characters)"#,
+                "z".repeat(64)
+            )
+        );
+        assert_eq!(
+            said(serde_json::json!(format!("{wide}\u{e9}"))),
+            format!(r#""{wide}" (the first 64 of its 65 characters)"#)
+        );
+        assert_eq!(
+            said(serde_json::json!(format!(
+                "{}\u{1F600}\u{1F600}",
+                "a".repeat(63)
+            ))),
+            format!(
+                r#""{}{}" (the first 64 of its 65 characters)"#,
+                "a".repeat(63),
+                "\u{1F600}"
+            )
+        );
+        // A quote is one character of the string and two of its JSON text.
+        assert_eq!(
+            said(serde_json::json!("\"".repeat(70))),
+            format!(
+                r#""{}" (the first 64 of its 70 characters)"#,
+                r#"\""#.repeat(64)
+            )
+        );
+        let numbers = serde_json::json!((0..100).collect::<Vec<u32>>());
+        let text = numbers.to_string();
+        assert_eq!(
+            said(numbers),
+            format!(
+                "{} (the first 64 of its {} characters)",
+                &text[..64],
+                text.len()
+            )
+        );
+        let nested = serde_json::json!({ "k": "\u{e9}".repeat(80) });
+        let cut: String = nested.to_string().chars().take(64).collect();
+        assert_eq!(
+            said(nested),
+            format!("{cut} (the first 64 of its 88 characters)")
         );
     }
 }
