@@ -830,12 +830,13 @@ fn a_refusal_spells_a_bounded_part_of_a_member_that_is_wrong() {
 /// compares whole as before.** Over one loop file at two paths, another
 /// `binary` refuses, and so does a member this crate does not know, differing
 /// or held by one side alone, each named with both spellings and never
-/// called two loops. Two compiled loops, and two composers that are not
-/// objects, are matched whole and refused in the sentence of 2026-12-02.
+/// called two loops. Two compiled loops are matched whole and refused in the
+/// sentence of 2026-12-02, and two alike compare. A composer that is no
+/// object is not matched whole from 2026-12-24 (its own test is below).
 ///
 /// Perturbations: match on the sums alone and the first three cases are
-/// identical; pass over a composer that is not an object and the last is.
-/// Watched under each.
+/// identical; pass over a pair that names no sum and the two compiled loops
+/// are. Watched under each.
 #[test]
 fn the_rest_of_the_composer_still_agrees() {
     let with = |file: &str, more: &str| {
@@ -864,19 +865,79 @@ fn the_rest_of_the_composer_still_agrees() {
         assert!(stderr.contains("two composers'"), "{stderr}");
         assert!(!stderr.contains("two loops'"), "one loop file: {stderr}");
     }
-    for (left, right) in [
-        (r#"{"binary":"worker"}"#, r#"{"binary":"another"}"#),
-        (r#""worker""#, r#""another""#),
-    ] {
-        let stderr = refusal(&composed_pair(left, right));
-        assert!(
-            stderr.contains("the composers differ: ") && stderr.contains("two loops'"),
-            "{stderr}"
-        );
-    }
-    let v = verdict(&composed_pair(r#""worker""#, r#""worker""#));
+    let stderr = refusal(&composed_pair(
+        r#"{"binary":"worker"}"#,
+        r#"{"binary":"another"}"#,
+    ));
+    assert!(
+        stderr.contains("the composers differ: ") && stderr.contains("two loops'"),
+        "{stderr}"
+    );
+    let v = verdict(&composed_pair(
+        r#"{"binary":"worker"}"#,
+        r#"{"binary":"worker"}"#,
+    ));
     assert_eq!(v["verdict"], "identical");
     assert!(v.get("loop_file").is_none(), "{v}");
+}
+
+/// **A composer that is no object refuses, named**, per
+/// `weaver-analysis-Spec` section 5 on the Planner's ruling of 2026-12-24: a
+/// number, a boolean, a string and a list each refuse, on either side,
+/// spelled by no more than 64 characters, in the sentence `compare` says
+/// after the words that name the side. Until that date two of them were
+/// matched whole: two alike compared, and two that differed were called two
+/// loops'. **It is said ahead of any member**, the left run's first, a
+/// member that is wrong in the other run among them. **A `null` is no
+/// composer**, as an absent one is, and keeps its sentence.
+///
+/// Perturbations: drop the check and two alike are identical; ask it of the
+/// left run alone and the right run's is matched whole; pass a `null` on as
+/// a composer and it is refused as no object; spell the composer whole and
+/// the long one is not bounded. Each watched.
+#[test]
+fn a_composer_that_is_no_object_refuses() {
+    let good = file_loop(PATH_ONE, SUM_ONE);
+    let wrong = r#"{"binary":"worker","sha256":"zz"}"#;
+    let long = format!(r#""{}""#, "w".repeat(5000));
+    for (other, said) in [
+        ("7", "7".to_string()),
+        ("true", "true".to_string()),
+        (r#""worker""#, r#""worker""#.to_string()),
+        (r#"["worker"]"#, r#"["worker"]"#.to_string()),
+        (
+            long.as_str(),
+            format!(
+                r#""{}" (the first 64 of its 5000 characters)"#,
+                "w".repeat(64)
+            ),
+        ),
+    ] {
+        let named = |run: &str| {
+            format!(
+                "run {run}'s composer is {said}, which is not an object, so it names no loop and is not one this crate reads"
+            )
+        };
+        for (left, right, run) in [
+            (other, other, "a"),
+            (other, good.as_str(), "a"),
+            (good.as_str(), other, "b"),
+            (other, wrong, "a"),
+            (wrong, other, "b"),
+        ] {
+            let out = composed_pair(left, right);
+            assert_eq!(
+                incomparable(&out),
+                named(run),
+                "{}",
+                &left[..left.len().min(40)]
+            );
+        }
+    }
+    assert_eq!(
+        incomparable(&composed_pair("null", "7")),
+        "run a's load names no composer, so the loop that composed it cannot be known"
+    );
 }
 
 /// Run `compare-runs` over run `a` as `two_turns` writes it beside run `b`

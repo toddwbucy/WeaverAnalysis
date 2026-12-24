@@ -166,6 +166,14 @@ pub struct Provenance {
     /// The composer's `binary`, or the empty string where it names none:
     /// the member is absent, is no string, or is empty.
     pub binary: String,
+    /// What stands where the composer names no `binary`: `absent`, or the
+    /// member as JSON text, whole (`""`, `7`), as `compare-runs` spells a
+    /// member of a composer. None where a binary is named. Two composers
+    /// over one sum have to agree in this too, as they do in that verb.
+    pub not_a_binary: Option<String>,
+    /// A composer that is no object, as a refusal spells it
+    /// ([`Provenance::no_object`]), which [`compare`] refuses naming it.
+    pub not_an_object: Option<String>,
     /// The loop file's path, as the record spelled it.
     pub file: Option<String>,
     /// The loop file's sum, where the composer names one ([`Sum::Named`]).
@@ -184,44 +192,70 @@ impl Provenance {
     /// digest where the loop is a file. The path is spelled as JSON, quoted,
     /// as `compare-runs` spells it, so a path that holds a space or is empty
     /// reads as one.
+    ///
+    /// **A composer that names no binary is said in words**, as of
+    /// 2026-12-24, since one that names its loop file by a sum compares from
+    /// that date and so reaches this sentence beside a compiled loop.
     pub fn composer(&self) -> String {
         let quoted = |file: &String| serde_json::json!(file).to_string();
         let short = |digest: &String| digest[..digest.len().min(12)].to_string();
+        let binary = match self.not_a_binary.as_deref() {
+            None => self.binary.clone(),
+            Some("absent") => "a composer with no binary".to_string(),
+            Some(other) => format!("a composer with the binary {other}"),
+        };
         match (&self.file, &self.sha256) {
             (Some(file), Some(digest)) => {
-                format!(
-                    "{} reading {} ({})",
-                    self.binary,
-                    quoted(file),
-                    short(digest)
-                )
+                format!("{binary} reading {} ({})", quoted(file), short(digest))
             }
-            (Some(file), None) => format!("{} reading {}", self.binary, quoted(file)),
+            (Some(file), None) => format!("{binary} reading {}", quoted(file)),
             (None, Some(digest)) => format!(
-                "{} reading a loop file with no path named ({})",
-                self.binary,
+                "{binary} reading a loop file with no path named ({})",
                 short(digest)
             ),
-            (None, None) => self.binary.clone(),
+            (None, None) => binary,
         }
     }
 
+    /// A composer that is no object, as a refusal spells it (`spelled`), or
+    /// none where it is one. **A composer is an object**, on the Planner's
+    /// ruling of 2026-12-24: `weaver-trace-Spec` section 3 writes it as one,
+    /// so a number, a string or a list there was written by nothing this
+    /// crate knows, and it holds no member to read. `compare` and
+    /// `compare-runs` both ask by this, so the two cannot part on it. A
+    /// `null` is not asked: each verb reads it as no composer, as before.
+    pub fn no_object(composer: &serde_json::Value) -> Option<String> {
+        (!composer.is_object()).then(|| spelled(composer))
+    }
+
+    /// The close of the refusal of a composer that is no object, after the
+    /// words that say whose it is, in one place so both verbs say it alike.
+    pub fn no_object_refusal(spelled: &str) -> String {
+        format!(
+            "composer is {spelled}, which is not an object, so it names no loop and is not one this crate reads"
+        )
+    }
+
     /// The provenance a `load` event's `composer` names, or none where the
-    /// composer is no object and so holds no member to read. **What the
-    /// composer says of its loop file is kept as the record spelled it and
-    /// judged in [`compare`]**, as of 2026-12-24, so a refusal says what the
-    /// record holds: until that date a `file` with no sum, and a sum with no
+    /// composer is `null`, which names none. **What the composer says of
+    /// its loop file is kept as the record spelled it and judged in
+    /// [`compare`]**, as of 2026-12-24, so a refusal says what the record
+    /// holds: until that date a `file` with no sum, and a sum with no
     /// `file`, read here as no loop named, and the refusal called a current
     /// record one older than the fact, which was false of it.
     ///
     /// **The `file` and the `sha256` are read whether or not a `binary`
-    /// stands**, as of 2026-12-24 (this repository's issue #54). Until then a composer with no
-    /// `binary`, or an empty one, was no provenance at all, and this
-    /// returned before it read the other two. So [`compare`] called a
-    /// composer whose `sha256` is no sum, or whose `file` is no string, a
-    /// record older than the fact, where `compare-runs` named the member.
-    /// Such a composer is kept now with an empty `binary`, and [`compare`]
-    /// says what is wrong in it first.
+    /// stands**, as of 2026-12-24 (this repository's issue #54). Until then
+    /// a composer with no `binary`, or an empty one, was no provenance at
+    /// all, and this returned before it read the other two. So [`compare`]
+    /// called a composer whose `sha256` is no sum, or whose `file` is no
+    /// string, a record older than the fact, where `compare-runs` named the
+    /// member. Such a composer is kept now with an empty `binary` and what
+    /// stands in its place, and [`compare`] says what is wrong in it first.
+    ///
+    /// **A composer that is no object is kept as what it is**
+    /// ([`Provenance::no_object`]), with no member read, and [`compare`]
+    /// refuses naming it.
     ///
     /// **An empty `sha256` is no sum**, per `weaver-analysis-Spec` section 5
     /// as of 2026-12-24, as it is none in `compare-runs`: it names no bytes,
@@ -230,11 +264,14 @@ impl Provenance {
     /// members alike in this, the `sha256` by [`Sum::of`] and the `file` by
     /// [`File::of`].
     pub fn of(composer: &serde_json::Value, state_member: bool) -> Option<Provenance> {
-        let binary = composer
-            .as_object()?
-            .get("binary")
-            .and_then(|b| b.as_str())
-            .unwrap_or_default();
+        if composer.is_null() {
+            return None;
+        }
+        let (binary, not_a_binary) = match composer.get("binary") {
+            Some(serde_json::Value::String(binary)) if !binary.is_empty() => (binary.clone(), None),
+            Some(other) => (String::new(), Some(other.to_string())),
+            None => (String::new(), Some("absent".to_string())),
+        };
         let (file, not_a_path) = match File::of(composer.get("file")) {
             File::None => (None, None),
             File::Named(path) => (Some(path.to_string()), None),
@@ -246,7 +283,9 @@ impl Provenance {
             Sum::Other(spelled) => (None, Some(spelled)),
         };
         Some(Provenance {
-            binary: binary.to_string(),
+            binary,
+            not_a_binary,
+            not_an_object: Provenance::no_object(composer),
             file,
             sha256,
             not_a_sum,
@@ -258,10 +297,18 @@ impl Provenance {
     /// **The loop file is matched by its sha256 and never by its path**, per
     /// `weaver-analysis-Spec` section 5 as of 2026-12-24: same bytes is the
     /// stronger test, and two agents of one loop each keep it under their own
-    /// folder. The binary has to agree as before. A file is never without its
-    /// sum here, since [`compare`] refuses that shape before it asks.
+    /// folder. The binary has to agree as before, and so has what stands
+    /// where none is named. A file is never without its sum here, since
+    /// [`compare`] refuses that shape before it asks.
     fn same_composer(&self, other: &Provenance) -> bool {
-        self.binary == other.binary && self.sha256 == other.sha256
+        self.same_binary(other) && self.sha256 == other.sha256
+    }
+
+    /// Whether two composers hold one `binary` member, as `compare-runs`
+    /// asks it: one name, or one spelling of what is no name, or none on
+    /// both sides.
+    fn same_binary(&self, other: &Provenance) -> bool {
+        self.binary == other.binary && self.not_a_binary == other.not_a_binary
     }
 }
 
@@ -403,6 +450,21 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
             };
         }
     };
+    // **A composer that is no object refuses, named**, on the Planner's
+    // ruling of 2026-12-24, the left side's first and ahead of any member,
+    // since it holds none: the order and the words of `compare-runs`
+    // (`runs::same_loop`). Until that date it was called a record older
+    // than the fact here, and matched whole there.
+    for (side, composer) in [("left", a), ("right", b)] {
+        if let Some(spelled) = &composer.not_an_object {
+            return Comparison::Incomparable {
+                detail: format!(
+                    "the {side} record's {}",
+                    Provenance::no_object_refusal(spelled)
+                ),
+            };
+        }
+    }
     // **A composer that names its loop file and not the file's bytes
     // refuses, saying which**, as of 2026-12-24, in the words `compare-runs`
     // says it in (`runs::same_loop`) and in its order, the left side first:
@@ -431,14 +493,16 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
             };
         }
     }
-    // **A composer that names no `binary`, or an empty one, names no
-    // composer, and refuses as a `load` that names none does**, after
-    // every member that is wrong on either side has been said (above), as
-    // of 2026-12-24 (this repository's issue #54). `compare-runs` asks no `binary` of a
-    // composer, so it says such a member of a composer with none, and this
-    // order has `compare` say it too, in the same words.
+    // **A composer that names nothing at all, no binary, no file and no
+    // sum, names no composer, and refuses as a `load` that names none
+    // does**, after every member that is wrong on either side has been said
+    // (above), as of 2026-12-24 (this repository's issue #54). **One that
+    // names a sum and no binary is compared by the sum**, on the Planner's
+    // ruling of that date, as `compare-runs`, which asks no `binary` of a
+    // composer, compares it: only a composer naming nothing is older than
+    // the fact. A file is never without its sum here (above).
     for (side, composer) in [("left", a), ("right", b)] {
-        if composer.binary.is_empty() {
+        if composer.binary.is_empty() && composer.file.is_none() && composer.sha256.is_none() {
             return Comparison::Incomparable {
                 detail: format!(
                     "the {side} record's load names no loop and no member: a record older than the fact cannot be compared"
@@ -468,11 +532,23 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
                 ),
             };
         }
-        if a.binary != b.binary {
+        // **A binary on one side alone parts the two, as two binaries
+        // do**, as `compare-runs` has it. Two names are spelled bare, as
+        // before. Where a side names none, both are spelled as that verb
+        // spells them, a name as JSON, quoted, so what is no name (`absent`,
+        // `""`, `7`) is not read as one.
+        if !a.same_binary(b) {
+            let named = a.not_a_binary.is_none() && b.not_a_binary.is_none();
+            let said = |p: &Provenance| match &p.not_a_binary {
+                Some(other) => other.clone(),
+                None if named => p.binary.clone(),
+                None => serde_json::json!(p.binary).to_string(),
+            };
             return Comparison::Incomparable {
                 detail: format!(
                     "the composers differ at binary: {} on the left record and {} on the right, over one loop file by its sha256, so the prompts are two composers' and no disagreement below is the engine's",
-                    a.binary, b.binary
+                    said(a),
+                    said(b)
                 ),
             };
         }
@@ -833,11 +909,13 @@ mod tests {
     /// per `weaver-trace-Spec` section 3: a compiled loop is a binary alone
     /// and a file loop a file with its sum. A load that does not say
     /// whether the member stood names no provenance, and neither does a
-    /// composer that is no object. **A composer with no binary, an empty
-    /// one, or one that is no string is kept with an empty `binary`, and its
-    /// `file` and `sha256` are read all the same**, as of 2026-12-24, since
-    /// `compare` says what is wrong in them before it says that no binary
-    /// stands. **A `file` with no sum and a sum with no `file` are each
+    /// composer that is `null`. **A composer that is no object is kept as a
+    /// refusal spells it**, with no member read, as of 2026-12-24, since
+    /// `compare` refuses naming it. **A composer with no binary, an empty
+    /// one, or one that is no string is kept with an empty `binary` and
+    /// with what stands in its place, as spelled, and its `file` and
+    /// `sha256` are read all the same**, as of 2026-12-24, since `compare`
+    /// says what is wrong in them, and compares such a composer by its sum. **A `file` with no sum and a sum with no `file` are each
     /// kept**, since `compare` says which it met.
     ///
     /// **A sum is 64 lower-case hexadecimal characters.** An empty `sha256`
@@ -856,8 +934,10 @@ mod tests {
     /// of the last loop are not kept. Watched. Return where no `binary`
     /// stands, before the `file` and the `sha256` are read, as until
     /// 2026-12-24, and the composers with none carry no provenance; read a
-    /// composer that is no object and the four that hold no member carry
-    /// one. Each watched.
+    /// composer that is no object as an object that holds nothing and none
+    /// of the five is kept as what it is; keep a `null` as a composer and it
+    /// carries a provenance; keep every composer with no binary as `absent`
+    /// and the empty one and the number are not told from it. Each watched.
     #[test]
     fn the_provenance_holds_what_the_composer_says() {
         const SUM: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
@@ -875,6 +955,8 @@ mod tests {
             compiled.provenance,
             Some(Provenance {
                 binary: "worker".into(),
+                not_a_binary: None,
+                not_an_object: None,
                 file: None,
                 sha256: None,
                 not_a_sum: None,
@@ -891,23 +973,59 @@ mod tests {
             file.provenance.as_ref().unwrap().composer(),
             r#"pyworker reading "/l/a.py" (e5e5e5e5e5e5)"#
         );
-        for none in ["7", r#""worker""#, r#"["worker"]"#, "null"] {
-            assert_eq!(read(none), None, "{none} holds no member to read");
+        assert_eq!(read("null"), None, "a null names no composer");
+        let long = format!(r#""{}""#, "w".repeat(70));
+        for (other, said) in [
+            ("7", "7".to_string()),
+            ("true", "true".to_string()),
+            (r#""worker""#, r#""worker""#.to_string()),
+            (r#"["worker"]"#, r#"["worker"]"#.to_string()),
+            (
+                long.as_str(),
+                format!(
+                    r#""{}" (the first 64 of its 70 characters)"#,
+                    "w".repeat(64)
+                ),
+            ),
+        ] {
+            let held = Capture::of(&parse_record(&load(other, "false"))).provenance;
+            let held = held.unwrap_or_else(|| panic!("{other} is kept"));
+            assert_eq!(held.not_an_object, Some(said), "{other} is no object");
+            assert_eq!(
+                (held.binary.as_str(), held.file, held.sha256),
+                ("", None, None),
+                "{other} holds no member"
+            );
         }
-        for (composer, file, sum, other) in [
-            (r#"{}"#, None, None, None),
-            (r#"{"binary":""}"#, None, None, None),
-            (r#"{"binary":7}"#, None, None, None),
-            (r#"{"file":"/l/a.py"}"#, text("/l/a.py"), None, None),
+        for (composer, binary, file, sum, other) in [
+            (r#"{}"#, "absent", None, None, None),
+            (r#"{"binary":""}"#, r#""""#, None, None, None),
+            (r#"{"binary":7}"#, "7", None, None, None),
+            (r#"{"binary":null}"#, "null", None, None, None),
+            (
+                r#"{"file":"/l/a.py"}"#,
+                "absent",
+                text("/l/a.py"),
+                None,
+                None,
+            ),
             (
                 r#"{"binary":"","sha256":"ab"}"#,
+                r#""""#,
                 None,
                 None,
                 text(r#""ab""#),
             ),
-            (r#"{"binary":["w"],"sha256":12}"#, None, None, text("12")),
+            (
+                r#"{"binary":["w"],"sha256":12}"#,
+                r#"["w"]"#,
+                None,
+                None,
+                text("12"),
+            ),
             (
                 &format!(r#"{{"file":"/l/a.py","sha256":"{SUM}"}}"#),
+                "absent",
                 text("/l/a.py"),
                 text(SUM),
                 None,
@@ -916,6 +1034,8 @@ mod tests {
             let held = Capture::of(&parse_record(&load(composer, "false"))).provenance;
             let held = held.unwrap_or_else(|| panic!("{composer} is read"));
             assert_eq!(held.binary, "", "{composer} names no binary");
+            assert_eq!(held.not_a_binary, text(binary), "{composer}");
+            assert_eq!(held.not_an_object, None, "{composer} is an object");
             assert_eq!(
                 (held.file, held.sha256, held.not_a_sum),
                 (file, sum, other),
@@ -926,6 +1046,15 @@ mod tests {
         assert_eq!(
             no_binary.map(|p| (p.binary, p.not_a_path)),
             Some((String::new(), text("7")))
+        );
+        let named = Capture::of(&parse_record(&load(
+            &format!(r#"{{"binary":"absent","sha256":"{SUM}"}}"#),
+            "false",
+        )));
+        assert_eq!(
+            named.provenance.map(|p| (p.binary, p.not_a_binary)),
+            Some(("absent".to_string(), None)),
+            "a binary of that name is a name"
         );
         for (composer, file, sum) in [
             (r#"{"binary":"w","file":"/l/a.py"}"#, text("/l/a.py"), None),

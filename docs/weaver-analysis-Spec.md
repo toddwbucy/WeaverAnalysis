@@ -1493,27 +1493,51 @@ loop is a file, by the file's sha256, and whether the state member stood, both a
 as of 2026-12-24, not compared (the loop-file rule below). Two records naming
 different composers, or one standing the member and one not, refuse as incomparable
 with the differing fact named, and a record whose `load` names neither refuses as
-one whose loop cannot be known: a `load` with no composer, or one with no `binary` or an
-empty one, or one that does not say whether the member stood. **That refusal calls the
-record older than the fact, and is said of no other.** A composer that names its loop
-file and not the file's bytes is a current record, and refuses in the loop-file rule's
-own words (below). **A composer's `file` and `sha256` are read whether or not a `binary`
-stands, as of 2026-12-24** (this repository's issue #54). A composer that is an object
-and names no `binary`, an empty one, or one that is no string is read for the two
-members as any composer is, and a member that is wrong in it, a `sha256` that is no sum,
-a `file` that is no string, or a `file` with no sum, refuses in the loop-file rule's
-words, as `compare-runs`, which asks no `binary`, says it of the same composer. Until
-that date the reading stopped at the missing `binary`, and such a composer was called a
-record older than the fact. **What is wrong in either composer is said before a composer
-that names no `binary` is refused**, the left side's first, which is `compare-runs`'s
-order. So the older-than-the-fact refusal is said of a composer that is an object only
-where neither side holds a member that is wrong. A `load` with no composer, with one that
-is no object, or with no word on the member is refused first, as before: it holds no
-member to read. **What a composer with no `binary` and nothing wrong in it means is not
-ruled**: `compare-runs` compares two such runs, whole or by their sum, and `compare`
-refuses them, as each did before. The refusal stands ahead of the token-path check,
-because a prompt assembled by another loop diverges at the first token and the
-token-path refusal would report that as two runs rather than as two loops. **The
+one whose loop cannot be known: a `load` with no composer, or one whose composer names
+nothing at all, or one that does not say whether the member stood. **That refusal calls
+the record older than the fact, and is said of no other.** A composer that names its
+loop file and not the file's bytes is a current record, and refuses in the loop-file
+rule's own words (below). **A composer's `file` and `sha256` are read whether or not a
+`binary` stands, as of 2026-12-24** (this repository's issue #54). A composer that names
+no `binary`, an empty one, or one that is no string is read for the two members as any
+composer is, and a member that is wrong in it, a `sha256` that is no sum, a `file` that
+is no string, or a `file` with no sum, refuses in the loop-file rule's words, as
+`compare-runs`, which asks no `binary`, says it of the same composer. Until that date
+the reading stopped at the missing `binary`, and such a composer was called a record
+older than the fact.
+
+**A composer that names a sum and no `binary` is compared by the sum, and only a
+composer that names nothing at all is older than the fact**, on the Planner's ruling of
+2026-12-24: `compare-runs` is right, and `compare` reads as it does. A composer names
+nothing where it holds no `binary` that is a string and not empty, no `file` and no sum.
+`{}`, `{"binary":""}` and `{"binary":7}` name nothing, and so does a composer that
+holds only a member this verb does not read. Two composers that name one sum and no
+`binary` are compared, where until that date `compare` refused each as older than the
+fact. **The `binary` member still has to agree over one sum, as it does in
+`compare-runs`**: a `binary` on one side alone refuses as two composers', and so do two
+spellings of what is no name, an absent one beside an empty one among them. A composer
+that names a sum and no `binary`, beside a compiled loop, refuses as two loops' in the
+sentence of 2026-09-07. **What is wrong in either composer is said before a composer
+that names nothing is refused**, the left side's first, which is `compare-runs`'s order
+and stands on the same ruling. A composer that names no `binary` and a member that is
+wrong is never called older than the fact.
+
+**A composer that is no object refuses in both verbs, named**, on the Planner's ruling
+of 2026-12-24: a number, a boolean, a string or a list. `weaver-trace-Spec` section 3
+writes the composer as an object, so nothing this crate knows wrote it, and it holds no
+member to read. Both verbs say it in one sentence after the words that name the side:
+"composer is {composer}, which is not an object, so it names no loop and is not one
+this crate reads", the composer spelled by no more than 64 characters as a member that
+is wrong is (the loop-file rule below). It is said ahead of any member, the left side's
+first. Until that date `compare` called such a record older than the fact, and
+`compare-runs` matched two of them whole, so two alike compared. **A `null` composer is
+no composer**, as an absent one is, in each verb's own sentence, as before. **A `load`
+that does not say whether the member stood** is refused by `compare` as older than the
+fact before its composer is read, as before.
+
+Each of these refusals stands ahead of the token-path check, because a prompt assembled
+by another loop diverges at the first token and the token-path refusal would report
+that as two runs rather than as two loops. **The
 instrument is perturbation**: drop the composer check and two records naming
 different loops compare, drop the member check and a record standing the member
 compares with one that did not, drop the mute rule and a record naming neither
@@ -1995,11 +2019,13 @@ The rule, each choice with its reason:
   so the part spelled is a whole JSON string and no cut falls inside an escape. A cut
   falls between characters and never inside the bytes of one. One reading spells the
   member for both verbs (`spelled` in `src/capture.rs`), so the two say it alike.
-  **Every other refusal of the two verbs spells what it names whole**: a path, the two
-  sums of two loops, a binary, a member of the composer or of the sampling that differs,
-  a weights hash, a composer spelled whole, a run and a turn. Each is a member the
-  comparison read as well formed, and where two differ a cut could hide the place they
-  part. A bound for them is not ruled.
+  The same reading spells a composer that is no object.
+  **Every other refusal of the two verbs spells what it names whole**, on the Planner's
+  ruling of 2026-12-24: a path, the two sums of two loops, a binary or what stands where
+  none is named, a member of the composer or of the sampling that differs, a weights
+  hash, a composer spelled whole, a run and a turn. Each is a member the comparison read
+  as well formed, and where two differ a cut could hide the place they part. No bound is
+  put on them.
 - **The case is not folded.** An upper-case spelling is one of the other shapes, so it
   refuses, named. Folding it would be this crate's reading of a spelling no writer it
   knows makes. Comparing it as spelled would call one file two loops beside its
@@ -2019,17 +2045,17 @@ The rule, each choice with its reason:
   nothing, named or not. `compare` read that shape as no loop named until that date and
   refused it, and matches it now as `compare-runs` does.
 - **A pair that does not name a sum on both sides is matched as before**: two compiled
-  loops, a compiled loop beside a file loop, and in `compare-runs` a composer that is
-  not an object. `compare-runs` matches them whole and `compare` by binary and sum. A
-  run naming no composer still refuses.
+  loops, and a compiled loop beside a file loop. `compare-runs` matches them whole and
+  `compare` by binary and sum. A run naming no composer still refuses, and from
+  2026-12-24 so does one whose composer is no object (above).
 
 **A refusal says what parted, and says two loops only where the bytes do.** Each keeps
 its `incomparable` line on the standard error and its status 1:
 - a `sha256` that is no sum names the side and the member as spelled, by its first 64
   characters where it is longer;
 - a `file` that is no string names the side and the member as spelled, by its first 64
-  characters where it is longer, in one sentence
-  for both verbs after the words that name the side: "composer names the file {file},
+  characters where it is longer, in one sentence for both verbs after the words that
+  name the side: "composer names the file {file},
   which is not a string, so it is not a path and the composer is not one this crate
   reads". It is said after a `sha256` that is no sum, of the same side, and before a
   `file` with no sum;
@@ -2037,7 +2063,12 @@ its `incomparable` line on the standard error and its status 1:
 - sums that differ are two loops', with both sums whole and each side's path, or that it
   names none;
 - one sum under composers that differ elsewhere is two composers' over one loop file,
-  with the member, which in `compare` is the binary, and both spellings;
+  with the member, which in `compare` is the binary, and both spellings. `compare`
+  spells two names bare, as before. Where a side names no binary it spells both sides as
+  `compare-runs` does, a name as JSON, quoted, and what is no name as `absent` or as its
+  JSON text, so neither is read as the other;
+- a composer that is no object names the side and the composer as spelled, by its first
+  64 characters where it is longer;
 - a pair that names no sum on both sides keeps the sentence each verb wrote before.
 
 **A path is spelled as JSON, quoted, in both verbs' refusals**, as of 2026-12-24.
@@ -2668,8 +2699,15 @@ crate depending on this one, read from cargo's declared dependencies of every me
     provenance holds each shape as spelled (`src/capture.rs`), watched to fail under the
     first of those changes;
   - the rest of the composer still agrees, watched to fail when the sums alone decide;
-    two compiled loops and two composers that are not objects are matched whole, watched
-    to fail when a composer that is not an object is passed over;
+    two compiled loops are matched whole, watched to fail when a pair that names no sum
+    is passed over;
+  - a composer that is no object refuses, named and bounded, in both verbs in one
+    sentence, ahead of any member, and a `null` is no composer (`tests/runs.rs`,
+    `tests/lens.rs`, `src/capture.rs`), watched to fail when the check is dropped, in
+    either verb, when a `null` is taken for a composer, in either verb, when the
+    composer is spelled whole, when `compare-runs` asks it of the left run alone, and,
+    in `compare`, when a member that is wrong is said first and when such a composer is
+    read as an object that holds nothing;
   - a refusal spells no more than 64 characters of a `sha256` that is no sum or of a
     `file` that is no string, with the length of the whole, in both verbs
     (`src/capture.rs` too), watched to fail when the member is spelled whole, when the
@@ -2679,9 +2717,15 @@ crate depending on this one, read from cargo's declared dependencies of every me
     and says a member that is wrong in the words `compare-runs` says of the same pair,
     which the test reads from that verb (`tests/lens.rs`, and the provenance in
     `src/capture.rs`), watched to fail when the reading stops where no `binary` stands,
-    when a composer with no `binary` is refused ahead of the members, its own or the
-    other side's alone, when it is not refused at all, and when a composer that is no
-    object is read.
+    when a composer that names nothing is refused ahead of the members, its own or the
+    other side's alone, and when it is not refused at all;
+  - `compare` compares a composer that names a sum and no `binary` by the sum, with the
+    verdict and the `loop_file` `compare-runs` gives the same pair, and refuses where
+    the `binary` member differs in that verb's sentence (`tests/lens.rs`), watched to
+    fail when every composer with no `binary` is older than the fact, when the sums
+    alone decide, when every composer with no `binary` is held as one or kept as
+    `absent`, when a name is spelled bare beside what is no name, and when a composer
+    with no `binary` is said by its empty name.
 - The index lists what the record holds (`tests/inventory.rs`):
   - both runs of the real two-load record are whole, each with its own lines' digest,
     watched to fail when every line is hashed into each digest, when the `lineage`

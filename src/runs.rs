@@ -20,9 +20,10 @@
 //! every other member has to agree, whether a `file` stands beside the sum
 //! or none does; a `file` with no sum beside it refuses, since a path does
 //! not stand for bytes that are not named; a `sha256` that is no sum
-//! refuses, named; and a pair that does not name a sum on both sides
-//! compares whole, as before. `capture::compare` holds the same rule, and
-//! both read the member by `capture::Sum`.
+//! refuses, named; a composer that is no object refuses, named; and a pair
+//! that does not name a sum on both sides compares whole, as before.
+//! `capture::compare` holds the same rule, and both read the member by
+//! `capture::Sum`.
 //!
 //! **The entropies compare as the record spelled them.** Each value is
 //! held as its own JSON text, never parsed to a float, so two spellings are
@@ -40,7 +41,7 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
-use crate::capture::{File, Sum};
+use crate::capture::{File, Provenance, Sum};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -271,9 +272,10 @@ fn quoted(path: &str) -> String {
 /// it is not 64 lower-case hexadecimal characters, so nothing this crate
 /// knows wrote it, and two of one spelling are not matched on it. **A `file`
 /// that is no string refuses the same way**, named as spelled, with a sum
-/// beside it or none ([`File::of`]). A pair that does not name a sum on
-/// both sides, two compiled loops or a composer that is not an object,
-/// compares whole as it did before that date.
+/// beside it or none ([`File::of`]). **A composer that is no object
+/// refuses too**, named as spelled ([`Provenance::no_object`]), ahead of
+/// any member. A pair that does not name a sum on both sides, two compiled
+/// loops among them, compares whole as it did before that date.
 fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     fn raw(held: &Held) -> &str {
         held.composer.as_ref().map_or("", |raw| raw.get())
@@ -288,6 +290,19 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
             raw(right)
         )
     };
+    // **A composer that is no object refuses, named**, on the Planner's
+    // ruling of 2026-12-24, in the words `capture::compare` says it in:
+    // until that date two of them were matched whole, and two alike
+    // compared.
+    for (held, composer) in [(left, &a), (right, &b)] {
+        if let Some(spelled) = composer.as_ref().and_then(Provenance::no_object) {
+            return Err(format!(
+                "run {}'s {}",
+                held.run,
+                Provenance::no_object_refusal(&spelled)
+            ));
+        }
+    }
     let (Some(l), Some(r)) = (
         a.as_ref().and_then(serde_json::Value::as_object),
         b.as_ref().and_then(serde_json::Value::as_object),
