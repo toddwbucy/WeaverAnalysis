@@ -28,7 +28,10 @@
 //! **An event a reader passed over for want of a `session` is said**, as of
 //! 2026-12-24: where the verb's reader asks one ([`Dropped::asking_session`])
 //! an event of a kind the crate knows that holds none is counted under
-//! [`NO_SESSION`], so no verb passes such a line over without a word.
+//! [`NO_SESSION`], so a verb that answers says what it passed over. A verb
+//! that refuses the record says no dropped line: `acts` and `preload` name
+//! the want of a `session` in the refusal itself, and the refusals of the
+//! other verbs that ask one do not.
 //!
 //! **A key is spelled so that it is never read as the path's own marks**, as
 //! of 2026-12-24 ([`spelled`]): a `\` stands before each `\`, `.`, `*`, `[`

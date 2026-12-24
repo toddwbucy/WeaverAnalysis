@@ -1325,7 +1325,7 @@ fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
 /// over, and the refusal stands alone. Until 2026-12-24 `acts` answered "the
 /// record holds no run" and `preload` "the record holds no event", of a
 /// record that holds a run of fifteen events. `derive` names the member, as
-/// it did. **A record that holds no event at all is refused as before.**
+/// it did.
 ///
 /// Perturbation: answer either verb's refusal as it was and this fails.
 /// Each watched.

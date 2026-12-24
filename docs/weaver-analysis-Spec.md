@@ -533,6 +533,12 @@ holds none is counted on the `dropped` line under `(no session)`, by its kind:
   says is as it was. The header's `facts`, which are drained beside a reading through
   `src/record.rs` (section 5), are absent for a run whose events hold no `session`, as
   before, and the mark is not said for them.
+- **A verb that refuses says no `dropped` line, so the mark stands only beside an
+  answer.** Of a record none of whose events holds a `session`, `acts` and `preload`
+  say so in the refusal itself (below). `read`, `compare-runs` and `field` refuse
+  such a record on another ground, as before: that it is no diagnostic-trace, that it
+  holds no run, that it holds no `model.field` event. Those sentences do not name the
+  `session`, and this act does not change them.
 - **What `derive` answers is as it was**: of a record none of whose events holds a
   `session` it refuses naming the member, `MemberAbsent`.
 
