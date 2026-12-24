@@ -5,6 +5,7 @@
 //! conforms: analysis-signals-keep-absence
 //! conforms: analysis-summary-reports-residency
 //! conforms: analysis-summary-reports-the-record-identity
+//! conforms: analysis-wind-down-turn-is-counted-apart
 //!
 //! The per-position signals, read as a series, per `weaver-analysis-Spec`
 //! section 5 as of 2026-09-05.
@@ -25,6 +26,7 @@
 use crate::deposit::{CodeIdentity, Deposit};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
+use crate::turns::{TurnKind, Turns};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
@@ -53,8 +55,18 @@ pub struct Point {
 pub struct GenerationSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub perplexity: Option<f32>,
+    /// `wind_down` or `unsettled` where the generation's turn is not a
+    /// loop's, or not known to be, per `turns.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_kind: Option<TurnKind>,
+    /// The measurement's `perplexity`, held as f64 because the record spells
+    /// one: an f32 would write a shorter number than the record holds.
+    #[serde(
+        default,
+        deserialize_with = "exact",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub perplexity: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resident: Option<u64>,
     pub output_count: usize,
@@ -117,6 +129,29 @@ pub struct Ratio {
     pub denominator: u64,
 }
 
+/// A number as the f64 nearest its spelling, so the shortest spelling the
+/// writer gave it is the one it is written with again. **The standard
+/// library parses it and not `serde_json`**, whose default float parse may
+/// land one unit in the last place away, which is another spelling. `None`
+/// where the text is no number, or one past an f64's range.
+fn nearest(raw: &RawValue) -> Option<f64> {
+    raw.get().parse().ok().filter(|v: &f64| v.is_finite())
+}
+
+/// [`nearest`] for a summary read back.
+fn exact<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<f64>, D::Error> {
+    let Some(raw) = Option::<Box<RawValue>>::deserialize(from)? else {
+        return Ok(None);
+    };
+    match nearest(&raw) {
+        Some(value) => Ok(Some(value)),
+        None => Err(serde::de::Error::custom(format!(
+            "perplexity is not a number: {}",
+            raw.get()
+        ))),
+    }
+}
+
 impl GenerationSummary {
     /// Validate an emission before a consumer keys a row by its run.
     pub fn read(emission: &str) -> Result<Self, String> {
@@ -144,19 +179,30 @@ impl Series {
     /// spikes a reader is looking for. **Stated as a rule rather than a
     /// threshold**: what counts as a spike depends on the series, so the
     /// caller names its `k` and this answers which positions clear it.
-    /// Empty where no position carries a surprisal.
-    pub fn spikes(&self, k: f32) -> Vec<&Point> {
-        let held: Vec<f32> = self.points.iter().filter_map(|p| p.surprisal).collect();
-        if held.len() < 2 {
+    /// Empty where fewer than two positions carry a surprisal.
+    ///
+    /// **The mean, the deviation and the comparison are f64's.** A running
+    /// f32 total over a run of hundreds of thousands of positions rounds
+    /// each small surprisal it adds, so the bar drifts and the count with
+    /// it. An f64 total over the same run is out by far less than the gap
+    /// between two f32 surprisals.
+    pub fn spikes(&self, k: f64) -> Vec<&Point> {
+        let held = || {
+            self.points
+                .iter()
+                .filter_map(|p| p.surprisal)
+                .map(f64::from)
+        };
+        let count = held().count();
+        if count < 2 {
             return Vec::new();
         }
-        let mean = held.iter().sum::<f32>() / held.len() as f32;
-        let variance =
-            held.iter().map(|s| (s - mean) * (s - mean)).sum::<f32>() / held.len() as f32;
+        let mean = held().sum::<f64>() / count as f64;
+        let variance = held().map(|s| (s - mean) * (s - mean)).sum::<f64>() / count as f64;
         let bar = mean + k * variance.sqrt();
         self.points
             .iter()
-            .filter(|p| p.surprisal.is_some_and(|s| s > bar))
+            .filter(|p| p.surprisal.is_some_and(|s| f64::from(s) > bar))
             .collect()
     }
 }
@@ -187,6 +233,7 @@ struct Run {
     pending: Option<Generation>,
     prefix: Option<u64>,
     entries: Vec<usize>,
+    turns: Turns,
     sampling: Option<serde_json::Value>,
     weights: Option<String>,
     verdict: Option<Verdict>,
@@ -211,8 +258,7 @@ struct Generation {
 // to require its full envelope. No missing session is manufactured for it.
 #[derive(Deserialize)]
 struct SignalEvent {
-    #[serde(rename = "sequence")]
-    _sequence: String,
+    sequence: String,
     session: Option<String>,
     run: String,
     turn: Option<String>,
@@ -276,6 +322,8 @@ impl Signals {
             run.session = Some(session.clone());
         }
         let payload = event.payload.as_deref();
+        run.turns
+            .observe(&event.kind, event.turn.as_deref(), &event.sequence, payload);
         let member = |key: &str| payload.and_then(|p| value_at(p, key));
         // A member carried whole, as the record spelled it; a `null` is a
         // member the record did not fill and crosses absent.
@@ -450,8 +498,7 @@ impl Signals {
                 run.entries.push(self.series.generations.len());
                 self.series.generations.push(GenerationSummary {
                     turn: event.turn,
-                    perplexity: member("perplexity")
-                        .and_then(|v| serde_json::from_str(v.get()).ok()),
+                    perplexity: member("perplexity").and_then(nearest),
                     resident: generation.closing,
                     output_count: tokens.len(),
                     weights_hash: weights,
@@ -483,7 +530,7 @@ impl Reader for Signals {
     fn event(&mut self, event: &Event) -> Step {
         self.observe(
             SignalEvent {
-                _sequence: event.envelope.sequence.clone(),
+                sequence: event.envelope.sequence.clone(),
                 session: Some(event.envelope.session.clone()),
                 run: event.envelope.run.clone(),
                 turn: event.envelope.turn.clone(),
@@ -509,7 +556,16 @@ impl Reader for Signals {
     /// closed, which is their stated answer: each describes a whole run and
     /// a partial one cannot vouch for either. The verdict is a fact the
     /// record holds, and its absence would say no score was taken.
+    ///
+    /// **Whose turn each entry's is settles here too**, since a turn is known
+    /// to be the run's last only once the run's lines are done.
     fn end(&mut self) -> Step {
+        for run in self.runs.values() {
+            for index in &run.entries {
+                let entry = &mut self.series.generations[*index];
+                entry.turn_kind = run.turns.apart(entry.turn.as_deref());
+            }
+        }
         match self.runs.iter().find(|(_, run)| run.verdict.is_some()) {
             Some((name, _)) => Step::Refuse(format!(
                 "run {name} is scored and the record ends before its unload, so the verdict has no closing generation to cross on"

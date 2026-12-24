@@ -224,6 +224,98 @@ fn the_spikes_are_the_positions_that_clear_the_bar() {
     assert_eq!(spikes[0].token, 4);
 }
 
+/// **The bar is summed in f64**, per `weaver-analysis-Spec` section 5 as of
+/// 2026-12-24: over a long series an f32 total rounds each surprisal it adds
+/// and the bar drifts, so the count names other positions than the rule does.
+/// The series is generated here from a fixed step, each surprisal a whole
+/// number of 1/4096 bit, so every value is exact in an f32: three in four are
+/// tiny, as a real run's are, and are what a large f32 total rounds away.
+/// **The expected count is taken in whole numbers and never by the code under
+/// test**: with `n` values of sum `S` and square sum `Q`, a value `v` clears
+/// `mean + k * deviation` where `n*v > S` and `(n*v - S)^2 > k^2 * (n*Q - S^2)`.
+///
+/// Perturbation: take the sums, or the mean and the deviation alone, in f32
+/// and this fails, the count another than the rule's. Each watched.
+#[test]
+fn the_spike_bar_does_not_drift_over_a_long_series() {
+    const N: usize = 200_000;
+    let mut state: u64 = 1;
+    let values: Vec<i128> = (0..N)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let drawn = state >> 33;
+            let most = if drawn.is_multiple_of(4) {
+                20 * 4096
+            } else {
+                16
+            };
+            i128::from((drawn / 4) % most)
+        })
+        .collect();
+    let (n, k) = (N as i128, 1i128);
+    let sum: i128 = values.iter().sum();
+    let squares: i128 = values.iter().map(|v| v * v).sum();
+    let spread = k * k * (n * squares - sum * sum);
+    let expected: Vec<usize> = (0..N)
+        .filter(|at| {
+            let over = n * values[*at] - sum;
+            over > 0 && over * over > spread
+        })
+        .collect();
+    let series = weaver_analysis::Series {
+        points: values
+            .iter()
+            .enumerate()
+            .map(|(ordinal, v)| weaver_analysis::Point {
+                turn: None,
+                ordinal,
+                token: 0,
+                entropy: None,
+                surprisal: Some(*v as f32 / 4096.0),
+            })
+            .collect(),
+        generations: Vec::new(),
+    };
+    let named: Vec<usize> = series.spikes(k as f64).iter().map(|p| p.ordinal).collect();
+    assert_eq!(named.len(), expected.len(), "the rule's own count");
+    assert_eq!(named, expected);
+}
+
+/// The last three are values `serde_json`'s default float parse reads one unit
+/// away.
+const PERPLEXITIES: [&str; 4] = [
+    "1.2345678901234567",
+    "1.4152635386847399",
+    "1.5818348834340865",
+    "1.8970171585551345",
+];
+
+/// **The perplexity crosses as the record spelled it**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24: the record writes an
+/// f64's shortest spelling, and the summary writes that spelling again, read
+/// back included.
+///
+/// Perturbation: hold the member as f32 and this fails on every value, the
+/// first written `1.2345679`; parse it with `serde_json`'s default float
+/// parse and it fails where that lands one unit away. Each watched.
+#[test]
+fn the_perplexity_crosses_as_the_record_spelled_it() {
+    for spelled in PERPLEXITIES {
+        let text = record(Some("certified"), "")
+            .replace(r#""perplexity":2.0"#, &format!(r#""perplexity":{spelled}"#));
+        assert!(text.contains(spelled), "the fixture took the value");
+        let mut reader = Signals::default();
+        drain(std::io::Cursor::new(text.as_bytes()), &mut reader);
+        let written = serde_json::to_string(&reader.series.generations[0]).unwrap();
+        let member = format!(r#""perplexity":{spelled},"#);
+        assert!(written.contains(&member), "{spelled}: {written}");
+        let back = weaver_analysis::signals::GenerationSummary::read(&written).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), written);
+    }
+}
+
 /// **A close from another run ends no reading of this one.** A record may
 /// hold several brackets, and one pass's outcome vouching for another's
 /// columns would be a certification borrowed rather than earned.

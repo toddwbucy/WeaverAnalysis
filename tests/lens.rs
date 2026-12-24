@@ -3,6 +3,7 @@
 //! conforms: analysis-threaded-head-is-bit-identical
 //! conforms: analysis-lens-refuses-other-weights
 //! conforms: analysis-compare-refuses-across-loops-and-members
+//! conforms: analysis-loop-file-matches-by-its-sha256
 //!
 //! The reading's watches, per `weaver-analysis-Spec` sections 5 and 6. The
 //! fixtures are the real records of 2026-09-01: the certified column
@@ -27,6 +28,8 @@ fn named(record: &str) -> Capture {
         binary: "worker".into(),
         file: None,
         sha256: None,
+        not_a_sum: None,
+        not_a_path: None,
         state_member: false,
     });
     capture
@@ -62,6 +65,8 @@ fn two_captures_compare_only_under_one_loop_and_one_member() {
         binary: "pyworker".into(),
         file: Some("/usr/local/libexec/weaver/loops/alpha_loop.py".into()),
         sha256: Some("5d34b9df996815d9f228a70f0d38f5dbbb17a878ed5ded578c5e87ec3071cc00".into()),
+        not_a_sum: None,
+        not_a_path: None,
         state_member: false,
     });
     match compare(&named(CERTIFIED), &other_loop) {
@@ -95,6 +100,469 @@ fn two_captures_compare_only_under_one_loop_and_one_member() {
         ),
         "under one loop and one member the value comparison proceeds"
     );
+}
+
+/// Two invented sums and two invented folders: no test here reads a real
+/// loop file, and none of these names one.
+const SUM_ONE: &str = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
+const SUM_TWO: &str = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
+const PATH_ONE: &str = "/srv/one/loop/main.py";
+const PATH_TWO: &str = "/srv/two/loop/main.py";
+
+/// A composer naming a loop file by its path and its sum.
+fn file_loop(file: &str, sum: &str) -> String {
+    format!(r#"{{"binary":"worker","file":"{file}","sha256":"{sum}"}}"#)
+}
+
+/// The `compare` verb over the two column fixtures, each behind a `load`
+/// naming the composer given and the member standing.
+fn compare_under(name: &str, left: &str, right: &str) -> std::process::Output {
+    let scratch = Scratch::new(name);
+    let write = |file: &str, composer: &str, columns: &str| {
+        let load = format!(
+            r#"{{"session":"s-karl-1","run":"r","sequence":"0","kind":"load","payload":{{"composer":{composer},"state_member":true}}}}"#
+        );
+        let path = scratch.0.join(file);
+        std::fs::write(&path, load + "\n" + columns).expect("a capture written");
+        path
+    };
+    std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("compare")
+        .arg(write("left.ndjson", left, CERTIFIED))
+        .arg(write("right.ndjson", right, REPEAT))
+        .output()
+        .expect("the binary runs")
+}
+
+/// A refusal of the `compare` verb: status 1, nothing on standard output,
+/// and the `incomparable` line on standard error.
+fn incomparable(out: &std::process::Output) -> String {
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty(), "no verdict on a refusal");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(stderr.contains("incomparable"), "{stderr}");
+    stderr
+}
+
+/// **Two captures under one loop file kept at two paths compare, and the
+/// verdict says the two paths**, per `weaver-analysis-Spec` section 5 as of
+/// 2026-12-24: the loads name one sha256 under two folders, the columns are
+/// identical, and the line carries `loop_file` with the sum and each side's
+/// path. Two captures naming one path carry no `loop_file`.
+///
+/// Perturbations: compare the `file` in `same_composer` again and the first
+/// case refuses; write `loop_file` on every verdict and the one-path case
+/// carries it. Watched under each.
+#[test]
+fn two_captures_under_one_loop_file_at_two_paths_compare() {
+    let out = compare_under(
+        "two-paths",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_TWO, SUM_ONE),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a verdict");
+    assert_eq!(v["verdict"], "identical");
+    assert!(v["values"].as_u64().is_some_and(|values| values > 0));
+    assert_eq!(
+        v["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "left": PATH_ONE, "right": PATH_TWO})
+    );
+
+    let out = compare_under(
+        "one-path",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_ONE, SUM_ONE),
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a verdict");
+    assert_eq!(v["verdict"], "identical");
+    assert!(v.get("loop_file").is_none(), "one path, no member: {v}");
+}
+
+/// **Captures under loop files of other bytes refuse, and the refusal names
+/// both sums**, whole, ahead of the token-path check. **Each path is spelled
+/// as JSON, quoted**, as `compare-runs` spells it.
+///
+/// Perturbations: drop the sha256 from `same_composer` and its check and
+/// this pair is identical; name one sum in the sentence, or each by its
+/// first twelve characters as `Provenance::composer` does, and an assertion
+/// below fails; write a path bare and both fail. Watched under each.
+#[test]
+fn captures_under_loop_files_of_other_bytes_refuse_naming_both_sums() {
+    let stderr = incomparable(&compare_under(
+        "other-bytes",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_TWO, SUM_TWO),
+    ));
+    assert!(
+        stderr.contains(&format!(
+            r#"the loops differ: sha256 {SUM_ONE} names the left record's loop file at \"{PATH_ONE}\""#
+        )),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!(
+            r#"sha256 {SUM_TWO} the right's at \"{PATH_TWO}\","#
+        )),
+        "{stderr}"
+    );
+}
+
+/// **A path does not vouch for the bytes under it**: two captures whose
+/// loads name one path and two sha256s refuse as two loops, both sums named.
+///
+/// Perturbation: drop the sha256 from `same_composer` and its check and this
+/// pair is identical. Watched.
+#[test]
+fn one_path_does_not_vouch_for_a_capture_s_loop() {
+    let stderr = incomparable(&compare_under(
+        "one-path-two-sums",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_ONE, SUM_TWO),
+    ));
+    assert!(
+        stderr.contains(&format!("the loops differ: sha256 {SUM_ONE} names")),
+        "{stderr}"
+    );
+    assert!(stderr.contains(SUM_TWO), "{stderr}");
+}
+
+/// A refusal that names `side`'s file and that no sha256 stands beside it,
+/// in the words `compare-runs` says it in.
+fn names_the_file_and_no_sum(stderr: &str, side: &str, file: &str) {
+    assert!(
+        stderr.contains(&format!(
+            r#"the {side} record's composer names the file \"{file}\" and no sha256"#
+        )),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("a path does not stand for them"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("older than the fact"),
+        "a current composer is no older record: {stderr}"
+    );
+}
+
+/// **A capture whose loop file has no sum refuses, and its path never stands
+/// in**: two captures naming one path and no sum refuse, and so does one
+/// beside a capture that names its sum. **The refusal says what the record
+/// holds**, the side, the file and that no sha256 stands beside it, as
+/// `compare-runs` says it: until 2026-12-24 it called such a record one
+/// older than the fact, which was false of a current composer. **A record
+/// whose load names no composer keeps that sentence**, since it is true of
+/// it.
+///
+/// Perturbations: read a file without its digest as no composer in
+/// `Provenance::of` again and the first two cases refuse in the old
+/// sentence; drop the check in `compare` and the first pair, equal by binary
+/// with no sum to part them, is identical. Each watched.
+#[test]
+fn a_capture_whose_loop_file_has_no_sum_refuses() {
+    let no_sum = format!(r#"{{"binary":"worker","file":"{PATH_ONE}"}}"#);
+    let stderr = incomparable(&compare_under("no-sum-both", &no_sum, &no_sum));
+    names_the_file_and_no_sum(&stderr, "left", PATH_ONE);
+    let stderr = incomparable(&compare_under(
+        "no-sum-right",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &no_sum,
+    ));
+    names_the_file_and_no_sum(&stderr, "right", PATH_ONE);
+
+    for (name, left, right, side) in [
+        ("no-composer-left", "{}", no_sum.as_str(), "left"),
+        (
+            "no-binary-right",
+            no_sum.as_str(),
+            r#"{"binary":""}"#,
+            "right",
+        ),
+    ] {
+        let stderr = incomparable(&compare_under(name, left, right));
+        assert!(
+            stderr.contains(&format!(
+                "the {side} record's load names no loop and no member: a record older than the fact"
+            )),
+            "{stderr}"
+        );
+    }
+}
+
+/// **An empty `sha256` is no sum**, per `weaver-analysis-Spec` section 5 as
+/// of 2026-12-24: two captures whose loads name two paths, each beside an
+/// empty `sha256`, refuse as a loop file with no sum does, naming the file,
+/// and so do two naming one path. Neither is matched on the empty string,
+/// and no verdict carries a `loop_file` whose sum is empty. An empty `file`
+/// beside a sum is a path as spelled, which decides nothing: the pair is
+/// matched by the sum.
+///
+/// Perturbation: take the empty string for a sum in `Sum::of` and the first
+/// pair is identical with `loop_file` naming an empty sum. Watched under
+/// exactly that change.
+#[test]
+fn an_empty_sum_is_no_sum_for_a_capture() {
+    let stderr = incomparable(&compare_under(
+        "empty-sum-two-paths",
+        &file_loop(PATH_ONE, ""),
+        &file_loop("/srv/two/loop/other.py", ""),
+    ));
+    names_the_file_and_no_sum(&stderr, "left", PATH_ONE);
+    let stderr = incomparable(&compare_under(
+        "empty-sum-one-path",
+        &file_loop(PATH_ONE, ""),
+        &file_loop(PATH_ONE, ""),
+    ));
+    names_the_file_and_no_sum(&stderr, "left", PATH_ONE);
+    let stderr = incomparable(&compare_under(
+        "empty-sum-right",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_ONE, ""),
+    ));
+    names_the_file_and_no_sum(&stderr, "right", PATH_ONE);
+
+    let out = compare_under(
+        "empty-path",
+        &file_loop("", SUM_ONE),
+        &file_loop(PATH_TWO, SUM_ONE),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a verdict");
+    assert_eq!(
+        v["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "left": "", "right": PATH_TWO})
+    );
+}
+
+/// **A sum with no `file` beside it is matched by the sum**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24, as `compare-runs`
+/// matches it: the operator approved matching by the sum alone. Two captures
+/// naming one sum and no path compare, with no `loop_file`, there being no
+/// two paths to say. One naming a path beside one naming none compares, and
+/// the verdict carries the sum and the one path. Two sums with no path
+/// refuse as two loops', each `with no path named`, and one beside a
+/// compiled loop refuses in the sentence of 2026-09-07, its sum named by its
+/// first characters.
+///
+/// Perturbations: read a sum without its file as no composer in
+/// `Provenance::of` again and each of the first two refuses as a record
+/// older than the fact; leave `loop_file` off where one side names no path
+/// and the second fails. Each watched.
+#[test]
+fn a_sum_with_no_file_is_matched_by_the_sum_for_a_capture() {
+    let sum_alone = |sum: &str| format!(r#"{{"binary":"worker","sha256":"{sum}"}}"#);
+    let out = compare_under("sum-alone", &sum_alone(SUM_ONE), &sum_alone(SUM_ONE));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a verdict");
+    assert_eq!(v["verdict"], "identical");
+    assert!(v.get("loop_file").is_none(), "no path, no member: {v}");
+
+    let out = compare_under(
+        "sum-alone-right",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &sum_alone(SUM_ONE),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a verdict");
+    assert_eq!(v["verdict"], "identical");
+    assert_eq!(
+        v["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "left": PATH_ONE})
+    );
+
+    let stderr = incomparable(&compare_under(
+        "two-sums-alone",
+        &sum_alone(SUM_ONE),
+        &sum_alone(SUM_TWO),
+    ));
+    assert!(
+        stderr.contains(&format!(
+            "the loops differ: sha256 {SUM_ONE} names the left record's loop file with no path named and sha256 {SUM_TWO} the right's with no path named"
+        )),
+        "{stderr}"
+    );
+
+    let stderr = incomparable(&compare_under(
+        "sum-alone-beside-compiled",
+        &sum_alone(SUM_ONE),
+        r#"{"binary":"worker"}"#,
+    ));
+    assert!(
+        stderr.contains(
+            "the loops differ: worker reading a loop file with no path named (c3c3c3c3c3c3) composed the left record and worker the right"
+        ),
+        "{stderr}"
+    );
+}
+
+/// **A `sha256` that is not 64 lower-case hexadecimal characters is no sum,
+/// and the pair refuses naming it**, per `weaver-analysis-Spec` section 5 as
+/// of 2026-12-24: a short one, one a character long or short of 64, an
+/// upper-case one and one that is no string, each on both sides in one
+/// spelling, with a `file` beside it and with none. Two of one spelling are
+/// not matched on it. **The case is not folded**: an upper-case spelling
+/// beside its lower-case twin refuses as no sum, and is never called
+/// another loop's.
+///
+/// Perturbations: take any string that is not empty for a sum, as until
+/// that date, and every string here compares; fold the case and the
+/// upper-case pair compares; read a `sha256` of another shape as none named
+/// and the pairs with no `file` compare. Each watched.
+#[test]
+fn a_sha256_of_another_shape_is_no_sum_for_a_capture() {
+    let upper = SUM_ONE.to_uppercase();
+    for (at, other) in [
+        r#""c3c3""#.to_string(),
+        format!(r#""{}""#, &SUM_ONE[1..]),
+        format!(r#""{SUM_ONE}c""#),
+        format!(r#""{upper}""#),
+        format!(r#""{}g""#, &SUM_ONE[1..]),
+        "7".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let escaped = other.replace('"', r#"\""#);
+        for (name, composer) in [
+            (
+                "file",
+                format!(r#"{{"binary":"worker","file":"{PATH_ONE}","sha256":{other}}}"#),
+            ),
+            (
+                "alone",
+                format!(r#"{{"binary":"worker","sha256":{other}}}"#),
+            ),
+        ] {
+            let stderr = incomparable(&compare_under(
+                &format!("other-shape-{name}-{at}"),
+                &composer,
+                &composer,
+            ));
+            assert!(
+                stderr.contains(&format!(
+                    "the left record's composer names the sha256 {escaped}, which is not 64 lowercase hexadecimal characters"
+                )),
+                "{composer}: {stderr}"
+            );
+        }
+    }
+    let stderr = incomparable(&compare_under(
+        "upper-beside-lower",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_ONE, &upper),
+    ));
+    assert!(
+        stderr.contains(&format!(
+            r#"the right record's composer names the sha256 \"{upper}\""#
+        )),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("two loops'"), "{stderr}");
+}
+
+/// **A `file` is a path only where it is a string, for a capture too**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24: a number, a boolean, a
+/// list and an object each refuse, named as spelled, on either side, with a
+/// sum beside it and with none, in the words `compare-runs` says it in.
+/// Until that date this verb read such a `file` as none named, so two such
+/// captures compared, with a sum and with none. **A `null` names none**, as
+/// an absent `file` does: beside a sum the pair is matched by the sum.
+///
+/// Perturbations: read a `file` that is no string as none named again, in
+/// `Provenance::of`, and this fails at the first pair, which compares; drop
+/// the check in `compare` and it fails the same way; refuse a `null` as
+/// another shape and the last pair refuses. Each watched.
+#[test]
+fn a_file_that_is_no_string_refuses_for_a_capture() {
+    for (at, other) in [
+        "7",
+        "true",
+        r#"["/srv/one/loop/main.py"]"#,
+        r#"{"path":"p"}"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        let escaped = other.replace('"', r#"\""#);
+        let named = |side: &str| {
+            format!(
+                "the {side} record's composer names the file {escaped}, which is not a string, so it is not a path and the composer is not one this crate reads"
+            )
+        };
+        let alone = format!(r#"{{"binary":"worker","file":{other}}}"#);
+        let summed = format!(r#"{{"binary":"worker","file":{other},"sha256":"{SUM_ONE}"}}"#);
+        for (name, composer) in [("alone", &alone), ("summed", &summed)] {
+            let name = format!("file-shape-{name}-{at}");
+            let stderr = incomparable(&compare_under(&name, composer, composer));
+            assert!(stderr.contains(&named("left")), "{composer}: {stderr}");
+        }
+        let stderr = incomparable(&compare_under(
+            &format!("file-shape-right-{at}"),
+            &file_loop(PATH_ONE, SUM_ONE),
+            &summed,
+        ));
+        assert!(stderr.contains(&named("right")), "{summed}: {stderr}");
+    }
+    let null = format!(r#"{{"binary":"worker","file":null,"sha256":"{SUM_ONE}"}}"#);
+    let out = compare_under("file-null", &null, &file_loop(PATH_ONE, SUM_ONE));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        line.contains(&format!(
+            r#""loop_file":{{"right":"{PATH_ONE}","sha256":"{SUM_ONE}"}}"#
+        )),
+        "{line}"
+    );
+}
+
+/// **The binary still has to agree**: two captures under one loop file's
+/// sum and two binaries refuse, named as two composers and never as two
+/// loops, since the bytes are one file's.
+///
+/// Perturbation: drop the binary's check where both name a sum, there and in
+/// `same_composer`, and this pair is identical. Watched.
+#[test]
+fn one_loop_file_under_two_binaries_refuses() {
+    let other = file_loop(PATH_TWO, SUM_ONE).replace(r#""worker""#, r#""another""#);
+    let stderr = incomparable(&compare_under(
+        "two-binaries",
+        &file_loop(PATH_ONE, SUM_ONE),
+        &other,
+    ));
+    assert!(
+        stderr.contains(
+            "the composers differ at binary: worker on the left record and another on the right"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("two composers'"), "{stderr}");
+    assert!(!stderr.contains("two loops'"), "one loop file: {stderr}");
 }
 
 /// **Two captures of one run compare exactly**, which is certification

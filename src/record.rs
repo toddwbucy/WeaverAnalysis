@@ -83,3 +83,16 @@ pub fn value_at<'a>(payload: &'a RawValue, path: &str) -> Option<&'a RawValue> {
 pub fn parse_record(text: &str) -> Vec<Event> {
     text.lines().filter_map(Event::parse).collect()
 }
+
+/// [`parse_record`], and beside the events, for each line of the text,
+/// whether it is one of them. So the `n`th event's line is the `n`th line
+/// marked, for a reading that goes back to a line with what its event came
+/// to.
+pub fn parse_record_marked(text: &str) -> (Vec<Event>, Vec<bool>) {
+    let mut events = Vec::new();
+    let marks = text
+        .lines()
+        .map(|line| Event::parse(line).map(|event| events.push(event)).is_some())
+        .collect();
+    (events, marks)
+}

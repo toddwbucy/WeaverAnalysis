@@ -467,6 +467,8 @@ impl Door {
 
     /// The stream as the channel received it, and the report, which rides
     /// standard error so the channel carries the stream and nothing else.
+    /// What the record held and the crate does not know follows the report
+    /// on a line of its own, where there is any.
     fn loaded(record: &str, args: &[&str]) -> (Vec<String>, serde_json::Value) {
         let door = Self::new();
         let result = door.invoke(record, args);
@@ -477,10 +479,14 @@ impl Door {
         );
         let wire = String::from_utf8(result.stdout).expect("the stream is UTF-8");
         let report = String::from_utf8(result.stderr).expect("the report is UTF-8");
-        assert_eq!(report.lines().count(), 1, "one report line: {report}");
+        let lines: Vec<&str> = report.lines().collect();
+        assert!(
+            lines.len() == 1 || (lines.len() == 2 && lines[1].starts_with(r#"{"dropped":["#)),
+            "one report line, then the dropped members': {report}"
+        );
         (
             wire.lines().map(str::to_string).collect(),
-            serde_json::from_str(&report).unwrap(),
+            serde_json::from_str(lines[0]).unwrap(),
         )
     }
 
@@ -1712,7 +1718,8 @@ fn the_preload_writes_its_stream_to_standard_output_and_nothing_else() {
             "only distillates between: {line}"
         );
     }
-    let report: serde_json::Value = serde_json::from_slice(&result.stderr).unwrap();
+    let said = String::from_utf8(result.stderr.clone()).unwrap();
+    let report: serde_json::Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
     assert_eq!(report["preloaded"], lines.len() - 2);
     assert_eq!(report["sealed"], true);
 

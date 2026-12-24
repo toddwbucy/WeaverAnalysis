@@ -1,3 +1,5 @@
+//! conforms: analysis-loop-file-matches-by-its-sha256
+//!
 //! Two serving runs compared, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: two loads in one record, or one run from each of two
 //! records.
@@ -10,6 +12,17 @@
 //! differs, before it reads a single entropy. That is `capture::compare`'s
 //! discipline carried to a serving record: a disagreement past the inputs
 //! is then the model's, and nothing else's.
+//!
+//! **A loop file is matched by its sha256 and never by its path**, as of
+//! 2026-12-24 on the operator's approval of that date. Same bytes is the
+//! stronger test, and two agents of one loop each keep it under their own
+//! folder. So where both composers name a sum the `file` is set aside and
+//! every other member has to agree, whether a `file` stands beside the sum
+//! or none does; a `file` with no sum beside it refuses, since a path does
+//! not stand for bytes that are not named; a `sha256` that is no sum
+//! refuses, named; and a pair that does not name a sum on both sides
+//! compares whole, as before. `capture::compare` holds the same rule, and
+//! both read the member by `capture::Sum`.
 //!
 //! **The entropies compare as the record spelled them.** Each value is
 //! held as its own JSON text, never parsed to a float, so two spellings are
@@ -27,6 +40,7 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
+use crate::capture::{File, Sum};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -209,6 +223,151 @@ fn spelled(value: Option<&serde_json::Value>) -> String {
     value.map_or_else(|| "absent".to_string(), serde_json::Value::to_string)
 }
 
+/// A run's composer as parsed, where its `load` named one.
+fn composer_of(held: &Held) -> Option<serde_json::Value> {
+    held.composer
+        .as_ref()
+        .and_then(|raw| serde_json::from_str(raw.get()).ok())
+}
+
+type Composer = serde_json::Map<String, serde_json::Value>;
+
+/// The bytes a composer names for its loop file: its `sha256`, where that
+/// is a sum as [`Sum::of`] reads one. Anything else names no bytes.
+fn sum_of(composer: &Composer) -> Option<&str> {
+    match Sum::of(composer.get("sha256")) {
+        Sum::Named(sum) => Some(sum),
+        Sum::None | Sum::Other(_) => None,
+    }
+}
+
+/// The path a composer names for its loop file, as the record spelled it:
+/// its `file`, where that is a string, as [`File::of`] reads one. Anything
+/// else names no path.
+fn file_of(composer: &Composer) -> Option<&str> {
+    match File::of(composer.get("file")) {
+        File::Named(path) => Some(path),
+        File::None | File::Other(_) => None,
+    }
+}
+
+/// A path as a refusal spells it: as JSON, quoted.
+fn quoted(path: &str) -> String {
+    serde_json::json!(path).to_string()
+}
+
+/// Whether one loop composed both runs, per `weaver-analysis-Spec` section
+/// 5 as of 2026-12-24, or the sentence that says why not.
+///
+/// **The loop file's sha256 decides, and its path decides nothing.** Where
+/// both composers name a sum, the sums have to agree and so has every
+/// member but `file`, `binary` and any member this crate does not know
+/// among them: the path is where an agent keeps the loop, and nothing else
+/// in a composer is known to be that. A sum decides with no `file` beside
+/// it, as it does in `capture::compare`. **A path never stands for bytes
+/// that are not named**: a composer naming a `file` and no sum refuses, on
+/// either side, though the other names the same path. **A `sha256` that is
+/// no sum refuses too, named as spelled**, with a `file` beside it or none:
+/// it is not 64 lower-case hexadecimal characters, so nothing this crate
+/// knows wrote it, and two of one spelling are not matched on it. **A `file`
+/// that is no string refuses the same way**, named as spelled, with a sum
+/// beside it or none ([`File::of`]). A pair that does not name a sum on
+/// both sides, two compiled loops or a composer that is not an object,
+/// compares whole as it did before that date.
+fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
+    fn raw(held: &Held) -> &str {
+        held.composer.as_ref().map_or("", |raw| raw.get())
+    }
+    let (a, b) = (composer_of(left), composer_of(right));
+    // The sentence of 2026-12-02, kept where no sum is named on both sides:
+    // nothing there says the two composers read one file's bytes.
+    let whole = || {
+        format!(
+            "the composers differ: {} composed the left run and {} the right, so the prompts are two loops'",
+            raw(left),
+            raw(right)
+        )
+    };
+    let (Some(l), Some(r)) = (
+        a.as_ref().and_then(serde_json::Value::as_object),
+        b.as_ref().and_then(serde_json::Value::as_object),
+    ) else {
+        return if a == b { Ok(()) } else { Err(whole()) };
+    };
+    for (held, composer) in [(left, l), (right, r)] {
+        if let Sum::Other(spelled) = Sum::of(composer.get("sha256")) {
+            return Err(format!(
+                "run {}'s composer names the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named",
+                held.run
+            ));
+        }
+        if let File::Other(spelled) = File::of(composer.get("file")) {
+            return Err(format!("run {}'s {}", held.run, File::refusal(&spelled)));
+        }
+        if let Some(file) = file_of(composer)
+            && sum_of(composer).is_none()
+        {
+            return Err(format!(
+                "run {}'s composer names the file {} and no sha256, so the bytes of its loop are not named and a path does not stand for them",
+                held.run,
+                quoted(file)
+            ));
+        }
+    }
+    let (Some(left_sum), Some(right_sum)) = (sum_of(l), sum_of(r)) else {
+        return if l == r { Ok(()) } else { Err(whole()) };
+    };
+    if left_sum != right_sum {
+        let at = |composer: &Composer| {
+            file_of(composer).map_or_else(
+                || "with no path named".to_string(),
+                |file| format!("at {}", quoted(file)),
+            )
+        };
+        return Err(format!(
+            "the loops differ: sha256 {left_sum} names the left run's loop file {} and sha256 {right_sum} the right's {}, so the prompts are two loops'",
+            at(l),
+            at(r)
+        ));
+    }
+    let keys: std::collections::BTreeSet<&str> = l
+        .keys()
+        .chain(r.keys())
+        .map(String::as_str)
+        .filter(|key| *key != "file")
+        .collect();
+    if let Some(key) = keys.into_iter().find(|key| l.get(*key) != r.get(*key)) {
+        return Err(format!(
+            "the composers differ at {key}: {} on the left run and {} on the right, over one loop file by its sha256, so the prompts are two composers'",
+            spelled(l.get(key)),
+            spelled(r.get(key))
+        ));
+    }
+    Ok(())
+}
+
+/// The two paths one loop file's bytes stood at, for the verdict line of a
+/// pair `compare_runs` did not refuse: the sum both composers name, and the
+/// `file` of each side that names one, as its record spelled it. None where
+/// the two name one path, or neither names a path, or no sum, so a reading
+/// of two runs of one folder is as it was before 2026-12-24.
+pub fn loop_file(left: &Held, right: &Held) -> Option<serde_json::Value> {
+    let (a, b) = (composer_of(left)?, composer_of(right)?);
+    let (l, r) = (a.as_object()?, b.as_object()?);
+    let sum = sum_of(l).filter(|sum| sum_of(r) == Some(*sum))?;
+    if file_of(l) == file_of(r) {
+        return None;
+    }
+    let mut member = serde_json::Map::new();
+    member.insert("sha256".into(), sum.into());
+    for (side, composer) in [("left", l), ("right", r)] {
+        if let Some(file) = file_of(composer) {
+            member.insert(side.into(), file.into());
+        }
+    }
+    Some(member.into())
+}
+
 /// Two runs compared: inputs first, then the entropies as spelled.
 pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
     for held in [left, right] {
@@ -225,16 +384,8 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
             ));
         }
     }
-    let (a, b) = (left.composer.as_ref(), right.composer.as_ref());
-    let parsed = |raw: Option<&Box<RawValue>>| {
-        raw.and_then(|r| serde_json::from_str::<serde_json::Value>(r.get()).ok())
-    };
-    if parsed(a) != parsed(b) {
-        return refuse(format!(
-            "the composers differ: {} composed the left run and {} the right, so the prompts are two loops'",
-            a.map_or("", |r| r.get()),
-            b.map_or("", |r| r.get())
-        ));
+    if let Err(why) = same_loop(left, right) {
+        return refuse(why);
     }
     let (weights_left, weights_right) = match (weights_of(left), weights_of(right)) {
         (Ok(l), Ok(r)) => (l, r),

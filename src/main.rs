@@ -4,6 +4,7 @@
 //! conforms: analysis-summary-reports-the-run-and-its-conditions
 //! conforms: analysis-preload-writes-to-standard-output
 //! conforms: analysis-summary-reports-the-record-identity
+//! conforms: analysis-dropped-members-are-named
 //!
 //! The invocation's composition root, and nothing else, per
 //! `weaver-analysis-Spec` section 1: the loop's three acts and the four
@@ -57,6 +58,19 @@ fn emit(text: std::fmt::Arguments<'_>, newline: bool) {
             );
             std::process::exit(1);
         }
+    }
+}
+
+/// **What the inputs held that the crate does not know, in one line on
+/// standard error**, per `weaver-analysis-Spec` section 2 as of 2026-12-24.
+/// It is the last thing a verb says and only a verb that wrote its reading
+/// says it, a divergence included: a refusal read nothing for a caller to
+/// act on, and its one typed line stays alone. A standard error that takes
+/// no line loses this one and changes no status, the reading being written.
+fn say_dropped(names: &[weaver_analysis::dropped::Name]) {
+    use std::io::Write;
+    if let Some(line) = weaver_analysis::dropped::said(names) {
+        let _ = writeln!(std::io::stderr(), "{line}");
     }
 }
 
@@ -276,11 +290,15 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     if let Some(why) = text.entry.refusal("derive", true) {
         return refused(why);
     }
+    let dropped = text.entry.dropped.names();
     let text = text.text;
     match weaver_analysis::derive(&parse_record(&text), &inputs) {
         Ok(declaration) => match out {
             Some(path) => match std::fs::write(&path, declaration) {
-                Ok(()) => std::process::ExitCode::SUCCESS,
+                Ok(()) => {
+                    say_dropped(&dropped);
+                    std::process::ExitCode::SUCCESS
+                }
                 Err(_) => {
                     eprintln!(
                         "{}",
@@ -291,6 +309,7 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
             },
             None => {
                 out!("{declaration}");
+                say_dropped(&dropped);
                 std::process::ExitCode::SUCCESS
             }
         },
@@ -359,7 +378,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             "preload takes <trace>... - [--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
         );
     };
-    let wholes = match weaver_analysis::input::read_all(traces) {
+    // **The lines are counted below, beside the projection**, and so not as
+    // they are read: what a preload dropped of a line is what its distillate
+    // did not carry.
+    let wholes = match weaver_analysis::input::read_all_uncounted(traces) {
         Ok(wholes) => wholes,
         Err(why) => return refused(why),
     };
@@ -374,17 +396,20 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // 1 as of 2026-12-21: a bare record whose last line has no newline ends
     // that line at its input's end, and the next input opens a line of its own.
     let mut text = String::new();
+    // How many of the record's lines each input gave, in order.
+    let mut held: Vec<usize> = Vec::new();
     for whole in &wholes {
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }
         text.push_str(&whole.text);
+        held.push(whole.text.lines().count());
     }
     let feeds: Vec<weaver_analysis::input::FeedsEntry> = wholes
         .iter()
         .map(|whole| whole.entry.feeds_entry())
         .collect();
-    let events = parse_record(&text);
+    let (events, marks) = weaver_analysis::record::parse_record_marked(&text);
     let plan = match weaver_analysis::selection::preflight(
         &events,
         diagnostic,
@@ -394,19 +419,21 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         Ok(plan) => plan,
         Err(why) => return refused(why),
     };
-    let distillates = weaver_analysis::project::project_with(
+    let projection = weaver_analysis::project::project_beside(
+        &events,
         plan.events.iter().copied(),
         Some(plan.destination),
         &plan.election,
         plan.mode,
     );
+    let distillates = &projection.distillates;
     let outcome = (|| {
         let mut sender = weaver_analysis::preload::open_with(
             std::io::stdout().lock(),
             plan.destination,
             &plan.election,
         )?;
-        for distillate in &distillates {
+        for distillate in distillates {
             sender.send(distillate)?;
         }
         sender.seal()
@@ -433,6 +460,36 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "feeds": feeds,
                 })
             );
+            // **Each line is counted beside what its own event carried**, per
+            // `weaver-analysis-Spec` section 2 as of 2026-12-24: a line that
+            // is no event of the record's parse, and an event the plan or the
+            // projection left out, carried nothing.
+            //
+            // **Each input is counted by itself, to its own bounds, and the
+            // counts are joined in the order given**, by the same section,
+            // as the inputs of every other verb are (`input.rs`): until
+            // 2026-12-24 one count took every input's lines, so a key past a
+            // later input's own bound kept the name an earlier input gave it,
+            // and `preload` named of two inputs what `runs` did not. **The
+            // events are numbered over the inputs as one record**, which is
+            // how the projection read them, so `event` runs on from one
+            // input to the next.
+            let mut dropped = weaver_analysis::dropped::Dropped::default();
+            let mut lines = text.lines().zip(marks);
+            let mut event = 0;
+            for held in held {
+                let mut own = weaver_analysis::dropped::Dropped::default();
+                for (line, marked) in lines.by_ref().take(held) {
+                    let crossed = marked.then(|| {
+                        event += 1;
+                        projection.carried(event - 1)
+                    });
+                    own.line_past(line, crossed.flatten());
+                }
+                dropped.take(own);
+            }
+            debug_assert!(lines.next().is_none(), "every line is some input's");
+            say_dropped(&dropped.names());
             std::process::ExitCode::SUCCESS
         }
         // A reader that closed early ends this verb as it ends every verb.
@@ -495,6 +552,7 @@ fn run_read(trace: &str) -> std::process::ExitCode {
                     outln!("{line}");
                 }
             }
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         Gated::Nothing { why } => {
@@ -533,12 +591,23 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         .facts(&facts);
     let left = weaver_analysis::Capture::of(&a_events);
     let right = weaver_analysis::Capture::of(&b_events);
+    // **A verdict over one loop file kept at two paths says so**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
+    // where the two records name one path or no loop file.
+    let loop_file = weaver_analysis::capture::loop_file(&left, &right);
+    let said = |mut verdict: serde_json::Value| {
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
+            object.insert("loop_file".into(), member);
+        }
+        verdict
+    };
     match weaver_analysis::compare(&left, &right) {
         weaver_analysis::Comparison::Identical { positions, values } => {
-            let verdict = serde_json::json!({
+            let verdict = said(serde_json::json!({
                 "verdict": "identical", "positions": positions, "values": values,
-            });
+            }));
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         weaver_analysis::Comparison::Diverged {
@@ -548,11 +617,12 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
             left,
             right,
         } => {
-            let verdict = serde_json::json!({
+            let verdict = said(serde_json::json!({
                 "verdict": "diverged", "turn": turn, "position": position,
                 "layer": layer, "left": left, "right": right,
-            });
+            }));
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::FAILURE
         }
         weaver_analysis::Comparison::Incomparable { detail } => {
@@ -607,6 +677,7 @@ fn run_runs(records: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -655,6 +726,7 @@ fn run_acts(records: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -720,6 +792,7 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -881,28 +954,40 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     }
+    let inputs = read.into_inner();
     let header = weaver_analysis::header::Header::new("compare-runs")
-        .inputs(&read.into_inner())
+        .inputs(&inputs)
         .runs(vec![left.run.clone(), right.run.clone()])
         .facts(&facts.borrow());
+    // **A verdict over one loop file kept at two paths says so**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
+    // where the two runs name one path or no loop file.
+    let loop_file = weaver_analysis::runs::loop_file(&left, &right);
+    let said = |mut verdict: serde_json::Value| {
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
+            object.insert("loop_file".into(), member);
+        }
+        verdict
+    };
     match weaver_analysis::compare_runs(&left, &right) {
         weaver_analysis::RunComparison::Identical {
             generations,
             entropies,
         } => {
-            let verdict = serde_json::json!({
+            let verdict = said(serde_json::json!({
                 "verdict": "identical", "left_run": left.run, "right_run": right.run,
                 "generations": generations, "entropies": entropies,
-            });
+            }));
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         weaver_analysis::RunComparison::Diverged(d) => {
-            let mut verdict = serde_json::json!({
+            let mut verdict = said(serde_json::json!({
                 "verdict": "diverged", "left_run": left.run, "right_run": right.run,
                 "generation": d.generation, "member": d.member,
                 "left": d.left, "right": d.right,
-            });
+            }));
             let object = verdict.as_object_mut().expect("an object");
             if let Some(turn) = d.turn {
                 object.insert("turn".into(), turn.into());
@@ -914,6 +999,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
                 object.insert("ordinal".into(), ordinal.into());
             }
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::FAILURE
         }
         weaver_analysis::RunComparison::Incomparable { detail } => {
@@ -1276,6 +1362,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         outln!("{line}");
     }
     close();
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1307,7 +1394,7 @@ fn signals_arguments(arguments: &[String]) -> std::process::ExitCode {
             if bar.is_some() {
                 return refuse("signals accepts one spike bar");
             }
-            match argument.parse::<f32>() {
+            match argument.parse::<f64>() {
                 Ok(value) if value.is_finite() => bar = Some(value),
                 _ => return refuse(&format!("the spike bar is not a finite number: {argument}")),
             }
@@ -1316,7 +1403,7 @@ fn signals_arguments(arguments: &[String]) -> std::process::ExitCode {
     run_signals(record, bar.unwrap_or(2.0), deposit)
 }
 
-fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::process::ExitCode {
+fn run_signals(record: &str, spike_bar: f64, deposit: Option<&str>) -> std::process::ExitCode {
     // The input is opened before the deposit is read, and once.
     let sources = match weaver_analysis::input::open_all(&[record]) {
         Ok(sources) => sources,
@@ -1465,6 +1552,7 @@ fn run_signals(record: &str, spike_bar: f32, deposit: Option<&str>) -> std::proc
             })).collect::<Vec<_>>(),
         })
     );
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1595,6 +1683,7 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
     // envelope showed rides a closing line, per `weaver-analysis-Spec`
     // section 5 as of 2026-12-21.
     outln!("{}", inputs.closing_line());
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 

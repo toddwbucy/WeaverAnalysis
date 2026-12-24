@@ -1,3 +1,5 @@
+//! conforms: analysis-wind-down-turn-is-counted-apart
+//!
 //! The runs a record holds, per `weaver-analysis-Spec` section 5 as of
 //! 2026-12-02: one entry per run, in the order each run first landed, each
 //! member read from the record and absent where the record lacks it.
@@ -14,7 +16,7 @@
 //! its newline, the rule the `signals` summary's digest follows, and it is
 //! present only for a whole run.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -22,6 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
+use crate::turns::Turns;
 
 /// One run as the index reports it.
 #[derive(Debug, Default, Serialize)]
@@ -46,6 +49,17 @@ pub struct Entry {
     pub digest: Option<String>,
     /// The distinct turns the run's lines name.
     pub turns: usize,
+    /// The three kinds `turns` is made of, per `turns.rs`: the loop's, the
+    /// unload's own wind-down, and those the record does not settle, which
+    /// are the last turn where it does not say which it is and an earlier
+    /// turn in the wind-down's shape. They sum to `turns`, and are absent
+    /// for a replay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loop_turns: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wind_down_turns: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsettled_turns: Option<usize>,
     /// The measured generations: each `model.measurement` whose drawn tokens
     /// read, which is each entry `signals` writes for this run.
     pub generations: usize,
@@ -59,15 +73,14 @@ struct Held {
     first_was_load: bool,
     after_unload: bool,
     hash: Sha256,
-    turns: BTreeSet<String>,
+    turns: Turns,
 }
 
 // The index admits a line with no session, as the signals reader does: a
 // record written before the envelope carried one is still a record of runs.
 #[derive(Deserialize)]
 struct Line {
-    #[serde(rename = "sequence")]
-    _sequence: String,
+    sequence: String,
     session: Option<String>,
     run: String,
     turn: Option<String>,
@@ -104,10 +117,9 @@ impl Inventory {
         if entry.session.is_none() {
             entry.session = line.session;
         }
-        if let Some(turn) = line.turn {
-            held.turns.insert(turn);
-        }
         let payload = line.payload.as_deref();
+        held.turns
+            .observe(&line.kind, line.turn.as_deref(), &line.sequence, payload);
         let spliced = |key: &str| {
             payload
                 .and_then(|p| value_at(p, key))
@@ -139,7 +151,11 @@ impl Inventory {
     pub fn finish(mut self) -> Vec<Entry> {
         for entry in &mut self.runs {
             let held = std::mem::take(&mut entry.held);
-            entry.turns = held.turns.len();
+            entry.turns = held.turns.count();
+            let counts = held.turns.counts();
+            entry.loop_turns = counts.map(|c| c.looped);
+            entry.wind_down_turns = counts.map(|c| c.wind_down);
+            entry.unsettled_turns = counts.map(|c| c.unsettled);
             entry.whole =
                 held.first_was_load && entry.loaded && entry.unloaded && !held.after_unload;
             if entry.whole {
