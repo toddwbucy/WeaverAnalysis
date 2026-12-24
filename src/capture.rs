@@ -338,14 +338,18 @@ impl Capture {
                 // **The load names the loop and the member**, per
                 // `weaver-trace-Spec` section 3 as of 2026-09-03, and a
                 // record naming neither is one whose loop cannot be known.
+                // **A `state_member` that is there and is no boolean is
+                // noted too** ([`read`]), as of 2026-12-24: it read as a load
+                // that does not say whether the member stood, which a later
+                // `load` of a record is passed over for, so the provenance of
+                // an earlier one stood and matched. An absent one and a
+                // `null` are as they were.
                 "load" => {
-                    let Some(payload) = event.payload.as_deref() else {
-                        continue;
-                    };
                     let composer =
                         read::<serde_json::Value>(event, "composer", &mut capture.not_read);
-                    let state_member = value_at(payload, "state_member")
-                        .and_then(|raw| raw.get().parse::<bool>().ok());
+                    let state_member =
+                        read::<Option<bool>>(event, "state_member", &mut capture.not_read)
+                            .flatten();
                     if let (Some(composer), Some(state_member)) = (composer, state_member) {
                         capture.provenance = Provenance::of(&composer, state_member);
                     }

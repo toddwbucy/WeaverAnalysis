@@ -744,22 +744,30 @@ fn compare_changed(
 
 /// **A member of a capture that is there and does not read refuses, naming
 /// the side**, per `weaver-analysis-Spec` section 5 as of 2026-12-24, in the
-/// words `compare-runs` says it in: the composer, a column's position, its
-/// values and the drawn tokens, and a payload whose own member name does not
-/// read, each on both sides, where the two differ in what could not be
-/// read, and on either side alone. Until that date a
+/// words `compare-runs` says it in: the composer, whether the member stood,
+/// a column's position, its values and the drawn tokens, and a payload whose
+/// own member name does not read, each on both sides, where the two differ
+/// in what could not be read, and on either side alone. Until that date a
 /// composer that did not read was called a record older than the fact, and
 /// two captures that each passed over one column, or one measurement's
 /// tokens, were called identical over the rest. **A `null` is absent, as
 /// before**: two captures whose measurement holds `"output_tokens":null`
-/// compare on their columns.
+/// compare on their columns, two whose column holds a `null` position or
+/// `null` values compare on the other column, and a `null` `state_member`
+/// is a `load` that does not say whether the member stood. **A later `load`
+/// whose `state_member` is no boolean refuses**: until that date it was
+/// passed over, so a capture holding one, under another binary, kept its
+/// first load's composer and was identical to a capture of the first load
+/// alone.
 ///
 /// Perturbations: drop the refusal in `compare` and the composer's cases
 /// are called older than the fact and the others' first are identical; read
 /// any one member as before and its cases fail; read a payload that does
 /// not read as one holding no member and the last fails; ask the right
-/// record first and each first case names the right; read the tokens as a
-/// list and no `Option` and the `null` pair refuses. Each watched.
+/// record first and each first case names the right; read the tokens, the
+/// position, the values or the `state_member` as no `Option` and its `null`
+/// pair answers otherwise; read a `state_member` that is no boolean as a
+/// `load` that does not say and the last pair is identical. Each watched.
 #[test]
 fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
     for (event, key, good, left, right, ground) in [
@@ -770,6 +778,14 @@ fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
             r#"{"binary":"one","n":1e999}"#,
             r#"{"binary":"two","n":1e999}"#,
             "number out of range",
+        ),
+        (
+            "load",
+            "state_member",
+            "true",
+            r#""true""#,
+            r#""false""#,
+            "expected a boolean",
         ),
         (
             "residual.column in turn t-1",
@@ -835,18 +851,50 @@ fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
             assert!(!stderr.contains("older than the fact"), "{stderr}");
         }
     }
-    let null = r#""output_tokens":null"#;
-    let out = compare_changed(
-        "not-read-null",
-        r#""output_tokens":[5,6]"#,
+    for (key, good) in [
+        ("output_tokens", "[5,6]"),
+        ("position", "3"),
+        ("values", "[[0.5,0.25],[1.5,2.5]]"),
+    ] {
+        let null = format!(r#""{key}":null"#);
+        let out = compare_changed(
+            &format!("not-read-null-{key}"),
+            &format!(r#""{key}":{good}"#),
+            Some(&null),
+            Some(&null),
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{key}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let null = r#""state_member":null"#;
+    let stderr = incomparable(&compare_changed(
+        "not-read-null-state-member",
+        r#""state_member":true"#,
         Some(null),
         Some(null),
+    ));
+    assert!(stderr.contains("older than the fact"), "{stderr}");
+
+    let end = r#""output_tokens":[5,6]}}"#;
+    let later = format!(
+        "{end}\n{}",
+        r#"{"session":"s","run":"r","sequence":"4","kind":"load","payload":{"composer":{"binary":"another"},"state_member":1e999}}"#
     );
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+    let stderr = incomparable(&compare_changed(
+        "not-read-later-load",
+        end,
+        Some(&later),
+        None,
+    ));
+    assert!(
+        stderr.contains(
+            "the left record's load names the state_member 1e999, which this crate could not read (number out of range"
+        ),
+        "{stderr}"
     );
 }
 

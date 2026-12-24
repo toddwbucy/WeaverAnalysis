@@ -1922,11 +1922,14 @@ beside such a number, were called identical, and so were two captures that each 
 over one column. The rule, each choice with its reason:
 - **The members are those the two comparisons read.** In `compare-runs`: the `load`'s
   `composer`, a `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
-  `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s `composer`,
-  a `residual.column`'s `position` and `values`, and a `model.measurement`'s
-  `output_tokens`. And the payload of each of those events, where one of its own member
-  names does not read or it is no object: until that date such a payload held no member
-  at all. An entropy is compared as spelled and never parsed, so no spelling of one fails
+  `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s `composer`
+  and `state_member`, a `residual.column`'s `position` and `values`, and a
+  `model.measurement`'s `output_tokens`. A `state_member` that is no boolean read, until
+  that date, as a `load` that does not say whether the member stood, and where an
+  earlier `load` of the record said so, the earlier one's composer stood and matched.
+  And the payload of each of those events, where one of its own member names does not
+  read or it is no object: until that date such a payload held no member at all. An
+  entropy is compared as spelled and never parsed, so no spelling of one fails
   to read. Both verbs read by one reading (`read` in `src/capture.rs`).
 - **A `null` is absent, as before**, and so is a member the payload does not hold.
   Neither says anything, and what two absences come to is each comparison's own rule
@@ -1942,8 +1945,10 @@ over one column. The rule, each choice with its reason:
 - **The refusal names the member and the ground**, in one sentence for both verbs after
   the words that name the side, `run {run}'s` or `the left record's`: "{kind} in turn
   {turn} names the {member} {text}, which this crate could not read ({ground}), so the
-  pair cannot be compared", with no turn where the event names none. It is the first
-  such member in the record's own order. The ground is the parser's own sentence, and
+  pair cannot be compared", with no turn where the event names none. It is of the first
+  event, in the record's own order, that holds such a member, and within that event of
+  the first one asked: the payload, then its members in the order listed above. The
+  ground is the parser's own sentence, and
   the line and the column it names count within the member's text. It keeps the
   `incomparable` line on the standard error and status 1.
 - **No more than 64 characters of the text are spelled**, the length of a sum, and past
@@ -2650,9 +2655,13 @@ crate depending on this one, read from cargo's declared dependencies of every me
     that does not read holds no member again, when the right side is asked first, and,
     in `compare-runs`, when the composer is asked before a payload that did not read;
   - a `null` is absent and the first member that does not read is the one named, watched
-    to fail when a `null` does not read and when the last such member is kept;
-  - the member is spelled by its first 64 characters and the ground by its first 128,
-    watched to fail when either is spelled whole and when the cut is at a byte.
+    to fail when a `null` rendered prompt, drawn tokens, position, values or
+    `state_member` does not read, and when the last such member is kept;
+  - a later `load` whose `state_member` is no boolean refuses under `compare`, watched to
+    fail when it is read as a `load` that does not say;
+  - the member is spelled by its first 64 characters and the ground by its first 128, and
+    one of 64 characters whole, watched to fail when either is spelled whole, when the
+    cut is at a byte, and when a text of 64 is cut.
 - A loop file is matched by its sha256 and never by its path, as of 2026-12-24, under
   `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
   the test with invented sums and paths:

@@ -1092,11 +1092,12 @@ fn a_null_member_is_absent_and_the_first_not_read_is_named() {
 /// begins in the middle of the bytes of one is cut after it. **The parser's
 /// ground is bounded too**, at 128, since it can quote the member: drawn
 /// tokens that are one string of 300 characters are quoted by their first
-/// characters in both places.
+/// characters in both places. **A member of 64 characters is spelled
+/// whole.**
 ///
 /// Perturbations: spell the member whole and the first two cases fail; cut
 /// at the 64th byte and the second fails; spell the ground whole and the
-/// third does. Each watched.
+/// third does; cut a text of 64 characters and the last does. Each watched.
 #[test]
 fn a_member_that_does_not_read_is_spelled_by_its_first_characters() {
     let from = r#""composer":{"binary":"worker"}"#;
@@ -1148,4 +1149,19 @@ fn a_member_that_does_not_read_is_spelled_by_its_first_characters() {
     );
     assert!(stderr.contains(" (the first 128 of its "), "{stderr}");
     assert!(!stderr.contains(&"a".repeat(107)), "{stderr}");
+
+    let even = format!(r#"{{"binary":"{}","n":1e999}}"#, "w".repeat(41));
+    assert_eq!(even.len(), 64);
+    let stderr = refusal(&member_pair(
+        from,
+        Some(&format!(r#""composer":{even}"#)),
+        None,
+    ));
+    assert!(
+        stderr.contains(&format!(
+            "run a's load names the composer {}, which this crate could not read (",
+            escaped(&even)
+        )),
+        "{stderr}"
+    );
 }
