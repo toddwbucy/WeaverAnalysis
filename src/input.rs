@@ -2,6 +2,7 @@
 //! conforms: analysis-feed-absent-input-refuses
 //! conforms: analysis-feed-says-every-break
 //! conforms: analysis-a-break-stops-the-gating-verbs
+//! conforms: analysis-dropped-members-are-named
 //!
 //! The inputs a verb reads, per `weaver-analysis-Spec` sections 1, 2 and 5
 //! as of 2026-12-21: each opened by path, or `-` for standard input, its
@@ -25,11 +26,15 @@
 //! input's end. And a run read from a run's file that is not clean, missing
 //! its `run` line or its `end` or holding any break, is not vouched for: the
 //! verb takes its whole and its digest away through [`Inputs::unvouched`].
+//!
+//! **What an input held and this crate does not know is counted here**, on
+//! every road alike, so no verb counts for itself (`dropped.rs`).
 
 use std::io::BufRead;
 
 use serde::Serialize;
 
+use crate::dropped::Dropped;
 use crate::feed::{self, Checker, Form};
 use crate::header::{Counted, RecordRead};
 use crate::stream::{Drained, Reader, Step};
@@ -46,6 +51,8 @@ pub struct Entry {
     pub runs: Vec<String>,
     /// The path the input was read from, as invoked.
     pub path: String,
+    /// What the lines handed on held that the crate does not know.
+    pub dropped: Dropped,
     /// How many of the check's breaks the reader was told of.
     told: usize,
 }
@@ -207,6 +214,15 @@ impl Inputs {
     /// The `feeds` member: one entry per input.
     pub fn feeds(&self) -> Vec<FeedsEntry> {
         self.entries.iter().map(Entry::feeds_entry).collect()
+    }
+
+    /// What the inputs held that the crate does not know, over them all.
+    pub fn dropped(&self) -> Dropped {
+        let mut all = Dropped::default();
+        for entry in &self.entries {
+            all.take(entry.dropped.clone());
+        }
+        all
     }
 
     /// Whether every input was drained to its end, which is where `feeds`
@@ -512,6 +528,7 @@ fn hand(
             {
                 entry.runs.push(run);
             }
+            entry.dropped.line(body);
             let mut line = String::with_capacity(body.len() + 1);
             line.push_str(body);
             line.push('\n');
@@ -525,6 +542,7 @@ fn hand(
             }
             let line = std::str::from_utf8(raw)
                 .map_err(|_| "the stream failed: stream did not contain valid UTF-8".to_string())?;
+            entry.dropped.line(line);
             Ok(reader.line(line))
         }
     }
@@ -575,8 +593,12 @@ pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
             if let Some(position) = feed_line_in(&bytes) {
                 return Err(bare_holds_feed_line(path, position));
             }
-            String::from_utf8(bytes)
-                .map_err(|_| format!("the input {} does not read: it is not UTF-8", shown(path)))?
+            let text = String::from_utf8(bytes)
+                .map_err(|_| format!("the input {} does not read: it is not UTF-8", shown(path)))?;
+            for line in text.lines() {
+                entry.dropped.line(line);
+            }
+            text
         }
         Form::Feed => {
             let (events, report) = feed::read(&bytes).map_err(|refusal| {
@@ -589,6 +611,7 @@ pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
                 {
                     entry.runs.push(run);
                 }
+                entry.dropped.line(body);
                 text.push_str(body);
                 text.push('\n');
             }

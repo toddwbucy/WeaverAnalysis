@@ -200,9 +200,10 @@ fn reading(out: &[u8]) -> (Option<Value>, Vec<String>) {
     (first, lines)
 }
 
-/// The report on standard error with its `feeds` set aside.
+/// The report, standard error's first line, with its `feeds` set aside.
 fn report(err: &[u8]) -> Value {
-    let mut value: Value = serde_json::from_slice(err).unwrap();
+    let first = err.split(|byte| *byte == b'\n').next().unwrap();
+    let mut value: Value = serde_json::from_slice(first).unwrap();
     value.as_object_mut().unwrap().remove("feeds");
     value
 }
@@ -226,6 +227,18 @@ fn alike(bare: &[&str], wrapped: &[&str]) -> (Output, Output) {
     assert_eq!(
         reading(&a.stdout),
         reading(&b.stdout),
+        "{bare:?} against {wrapped:?}"
+    );
+    // What the crate does not know is the same on both roads.
+    let dropped = |err: &[u8]| {
+        let text = String::from_utf8_lossy(err).into_owned();
+        text.lines()
+            .find(|line| line.starts_with(r#"{"dropped":"#))
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        dropped(&a.stderr),
+        dropped(&b.stderr),
         "{bare:?} against {wrapped:?}"
     );
     // A refusal over the bare record is the same refusal over its run files.

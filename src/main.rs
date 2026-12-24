@@ -4,6 +4,7 @@
 //! conforms: analysis-summary-reports-the-run-and-its-conditions
 //! conforms: analysis-preload-writes-to-standard-output
 //! conforms: analysis-summary-reports-the-record-identity
+//! conforms: analysis-dropped-members-are-named
 //!
 //! The invocation's composition root, and nothing else, per
 //! `weaver-analysis-Spec` section 1: the loop's three acts and the four
@@ -57,6 +58,19 @@ fn emit(text: std::fmt::Arguments<'_>, newline: bool) {
             );
             std::process::exit(1);
         }
+    }
+}
+
+/// **What the inputs held that the crate does not know, in one line on
+/// standard error**, per `weaver-analysis-Spec` section 2 as of 2026-12-24.
+/// It is the last thing a verb says and only a verb that wrote its reading
+/// says it, a divergence included: a refusal read nothing for a caller to
+/// act on, and its one typed line stays alone. A standard error that takes
+/// no line loses this one and changes no status, the reading being written.
+fn say_dropped(names: &[weaver_analysis::dropped::Name]) {
+    use std::io::Write;
+    if let Some(line) = weaver_analysis::dropped::said(names) {
+        let _ = writeln!(std::io::stderr(), "{line}");
     }
 }
 
@@ -276,11 +290,15 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     if let Some(why) = text.entry.refusal("derive", true) {
         return refused(why);
     }
+    let dropped = text.entry.dropped.names();
     let text = text.text;
     match weaver_analysis::derive(&parse_record(&text), &inputs) {
         Ok(declaration) => match out {
             Some(path) => match std::fs::write(&path, declaration) {
-                Ok(()) => std::process::ExitCode::SUCCESS,
+                Ok(()) => {
+                    say_dropped(&dropped);
+                    std::process::ExitCode::SUCCESS
+                }
                 Err(_) => {
                     eprintln!(
                         "{}",
@@ -291,6 +309,7 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
             },
             None => {
                 out!("{declaration}");
+                say_dropped(&dropped);
                 std::process::ExitCode::SUCCESS
             }
         },
@@ -433,6 +452,8 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "feeds": feeds,
                 })
             );
+            // A path the election carried crossed as spelled, known or not.
+            say_dropped(&wholes_read(&wholes).dropped().names_past(&plan.election));
             std::process::ExitCode::SUCCESS
         }
         // A reader that closed early ends this verb as it ends every verb.
@@ -495,6 +516,7 @@ fn run_read(trace: &str) -> std::process::ExitCode {
                     outln!("{line}");
                 }
             }
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         Gated::Nothing { why } => {
@@ -539,6 +561,7 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
                 "verdict": "identical", "positions": positions, "values": values,
             });
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         weaver_analysis::Comparison::Diverged {
@@ -553,6 +576,7 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
                 "layer": layer, "left": left, "right": right,
             });
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::FAILURE
         }
         weaver_analysis::Comparison::Incomparable { detail } => {
@@ -607,6 +631,7 @@ fn run_runs(records: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -655,6 +680,7 @@ fn run_acts(records: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -720,6 +746,7 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -881,8 +908,9 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     }
+    let inputs = read.into_inner();
     let header = weaver_analysis::header::Header::new("compare-runs")
-        .inputs(&read.into_inner())
+        .inputs(&inputs)
         .runs(vec![left.run.clone(), right.run.clone()])
         .facts(&facts.borrow());
     match weaver_analysis::compare_runs(&left, &right) {
@@ -895,6 +923,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
                 "generations": generations, "entropies": entropies,
             });
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         weaver_analysis::RunComparison::Diverged(d) => {
@@ -914,6 +943,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
                 object.insert("ordinal".into(), ordinal.into());
             }
             outln!("{}", header.first(&verdict.to_string()));
+            say_dropped(&inputs.dropped().names());
             std::process::ExitCode::FAILURE
         }
         weaver_analysis::RunComparison::Incomparable { detail } => {
@@ -1276,6 +1306,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         outln!("{line}");
     }
     close();
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1465,6 +1496,7 @@ fn run_signals(record: &str, spike_bar: f64, deposit: Option<&str>) -> std::proc
             })).collect::<Vec<_>>(),
         })
     );
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1595,6 +1627,7 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
     // envelope showed rides a closing line, per `weaver-analysis-Spec`
     // section 5 as of 2026-12-21.
     outln!("{}", inputs.closing_line());
+    say_dropped(&inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 

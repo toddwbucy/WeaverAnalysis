@@ -58,6 +58,7 @@ diagnostic load, below.
     src/field.rs      a position's field, read from the record, section 5
     src/stream.rs     the drain, one road under every reader, section 5
     src/signals.rs    the per-position series, read on the drain, section 5
+    src/dropped.rs    the members a record holds that the crate does not know, section 2
     src/deposit.rs    the explicitly named device and code identity, section 5
     src/runs.rs       two serving runs compared, read on the drain, section 5
     src/inventory.rs  the runs a record holds, listed on the drain, section 5
@@ -68,8 +69,8 @@ diagnostic load, below.
     src/clear.rs      where a `state.clear` stands, section 8.3
     src/bar.rs        the bar judge, a harness run's replies against its bar, section 9
 
-Twenty-five rows for the twenty-five files the tree holds: `src/lib.rs` and the
-twenty-three modules it declares beside itself, twenty-four library files in all, and
+Twenty-six rows for the twenty-six files the tree holds: `src/lib.rs` and the
+twenty-four modules it declares beside itself, twenty-five library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -315,6 +316,55 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-parse-skips-the-unknown
+```
+
+**What was skipped is said, as of 2026-12-24, in `src/dropped.rs`.** A verb that wrote its
+reading says on standard error what its inputs held and this crate does not know, each by
+its kind and its key path with a count, in one line after any other it writes there:
+
+    {"dropped":[{"kind":"flush","path":"payload.extra","count":2}]}
+
+Nothing of it is read, placed or interpreted, and nothing is written where nothing is
+dropped. Standard output and the exit status are as they were.
+
+**Known and not read is not dropped.** The list is the crate's and one for every verb,
+`KNOWN` in `src/dropped.rs`, so a member `acts` does not read and `signals` does is
+dropped by neither. It holds what some verb reads and what this Spec names and leaves
+unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
+`causal_parent`; `boot`, `command`, `inputs` and `uid` of an `admin.act`; a load's
+`schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
+and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
+list in that act. A member this crate splices whole, or that a rebuild carries whole, is
+known with all beneath it.
+
+**How each is named.** A path runs from the event's own members, so a payload's begins
+`payload.`, and what is beneath a member that is not known is named too, four levels in
+all, with `[]` for an element that is an object or an array. An event of a kind that is
+not known is `(line)`, and its members are not named. The count is of occurrences over
+the lines the reading drained, whichever run they are of. A line that is no event is not
+counted. **The members of a run's file's own envelope are not covered**: `feeds.unknown`
+counts its bodies of a kind not known, and a member added to a known body is not said.
+
+**It is bounded however long the record is**: one line, at most 32 names under one member
+and about 256 in all, and a key past either, or longer than 64 bytes, is counted under
+`*`. So a map whose keys are data is one name. The names and their counts are all that is
+held.
+
+**A preload does not name what its election carried.** An elected path crosses as the
+record spelled it, known here or not (below), so it was not dropped. **A refusal names
+none**, its typed line standing alone, and a divergence, which is a reading, names them.
+`preload`'s report and `signals`' spikes stay the first line of standard error, so a
+caller that reads either reads that line and not the whole stream. `bar` reads no record
+and says none.
+
+```graph
+node: analysis-dropped-members-are-named
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-dropped-members-are-named
 ```
 
 **Raw reconstruction retains unknown material.** The envelope-first parse keeps
@@ -1044,7 +1094,8 @@ to: analysis-seal-ends-the-preload
 2026-12-03. The claim is renamed from `analysis-dials-as-invoked`, whose name no longer
 says what is true. `preload <trace> -` writes the opener, one distillate per elected event
 and the seal to standard output, byte for byte what the sender writes to any writer, and
-nothing else there: its report of what crossed goes to standard error, after the seal. A
+nothing else there: its report of what crossed goes to standard error, after the seal,
+and the line of what the crate does not know, where there is one, after it (section 2). A
 target other than `-` refuses before a byte is written, and so does every preflight
 refusal, so a refusal leaves the channel empty. This crate opens no socket and presents no
 credential.
@@ -2092,6 +2143,21 @@ crate depending on this one, read from cargo's declared dependencies of every me
 
 - The existing semantic-skip test keeps diagnostic grouping unchanged when
   invented kinds and members appear. It does not watch raw reconstruction.
+- What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
+  - every verb but `lens` and `bar` names it once and last with a count, watched to fail
+    when either road leaves a line uncounted, when a verb says nothing, and when a member
+    not known is taken as known. `lens` says it by the same call, and no test watches
+    that one, since its reading needs a lens and weights;
+  - a member known and not read is not named, watched to fail when one leaves the list,
+    and nothing is said where nothing is dropped;
+  - a map whose keys are data is one name, watched to fail when its keys are not folded
+    and when a long key is named;
+  - a preload does not name what its election carried, a refusal stands alone and a
+    divergence names them, each watched to fail under its own change;
+  - every elected path and every member the transcript shows from a table is on the list
+    (`src/dropped.rs`), watched to fail when one is taken off;
+  - a run's file names what its bare record does (`tests/store.rs`), and the recordings'
+    lines are pinned (`tests/recordings.rs`).
 - No absent member is derived: a record without the layer and forward counts yields
   an unknown layer count, watched to fail when a derivation from the norm array's
   length is put back.
@@ -2483,7 +2549,8 @@ trace dependency, rather than through a new link from this crate.
     read as a run; the feed's own line refuses as no run's file.
 
   Each reading of each run's file is pinned: `runs`, `acts`, `transcript` and `signals`
-  by the sha256 of their output, and their standard error as it reads, which for
+  by the sha256 of their output, the line of what the crate does not know by its own, and
+  the rest of their standard error as it reads, which for
   `read`, `derive` and `preload` is the refusal naming the first stood-in break. M06's
   1053329-byte request line is read with no break of its own. No reading emits a
   request's body, so its bytes are witnessed by the rebuild's digest alone. Neither
@@ -2553,6 +2620,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `tests/driver.rs` |
+| `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/input.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |

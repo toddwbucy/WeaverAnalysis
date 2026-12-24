@@ -190,7 +190,7 @@ struct Envelope {
 /// `rephrase` is retired, `turn.started` carries `source`, `loop` and
 /// `conversation`, and `conversation.set` carries a channel's conversation. A
 /// member it does not name is ignored, as section 2 ignores one.
-fn members(kind: &str) -> &'static [&'static str] {
+pub(crate) fn members(kind: &str) -> &'static [&'static str] {
     match kind {
         "turn.path" => &[
             "state",
