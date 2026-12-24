@@ -212,7 +212,7 @@ fn assert_sorted(line: &Value, class: &str, rule: &str) {
 }
 
 /// The whole table, as the Spec states it: each row and its class, in order.
-const TABLE: [(&str, &str); 31] = [
+const TABLE: [(&str, &str); 33] = [
     ("timeout", "limit"),
     ("no-reply", "malformed"),
     ("syntax", "malformed"),
@@ -229,6 +229,7 @@ const TABLE: [(&str, &str); 31] = [
     ("import-name", "wrong-library-call"),
     ("none-value", "wrong-logic"),
     ("own-name", "wrong-logic"),
+    ("attribute-of-self", "unsorted"),
     ("signature", "wrong-library-call"),
     ("attribute-of-module", "wrong-library-call"),
     ("attribute-of-type", "wrong-library-call"),
@@ -241,6 +242,7 @@ const TABLE: [(&str, &str); 31] = [
     ("value-in-library", "wrong-logic"),
     ("value-in-answer", "wrong-logic"),
     ("unread-type", "unsorted"),
+    ("two-failures", "unsorted"),
     ("no-traceback", "unsorted"),
     ("traceback-cut", "unsorted"),
     ("traceback-unread", "unsorted"),
@@ -248,7 +250,7 @@ const TABLE: [(&str, &str); 31] = [
 
 /// **The answer is each task, each class, each row and a total, in that
 /// order**, and its counts are the table's: one `rule` line for every row
-/// of the Spec's three tables with the class the Spec gives it, a row that
+/// of the Spec's tables with the class the Spec gives it, a row that
 /// sorted nothing among them, and the `total` names the table's date and
 /// the file by its sha256 and length.
 ///
@@ -298,7 +300,7 @@ fn the_answer_is_tasks_then_classes_then_rows_then_a_total() {
         .collect();
     let mut expected = vec!["task"; 3];
     expected.extend(["class"; 6]);
-    expected.extend(["rule"; 31]);
+    expected.extend(["rule"; 33]);
     expected.push("total");
     assert_eq!(kinds, expected);
 
@@ -365,7 +367,7 @@ fn a_file_holding_no_task_answers_its_counts_alone() {
     let answer = sort_text("empty", "\n");
     assert!(answer.out.status.success());
     assert!(answer.of("task").is_empty());
-    assert_eq!(answer.lines.len(), 6 + 31 + 1);
+    assert_eq!(answer.lines.len(), 6 + 33 + 1);
     assert_eq!(answer.of("total")[0]["tasks"], 0);
 }
 
@@ -483,9 +485,11 @@ fn a_load_that_failed_is_sorted_by_its_traceback() {
 /// absent as 0; take a task standing twice; sort a `pass`; count the lines
 /// from 0; read a file that is not UTF-8 with its bytes replaced; answer a
 /// refusal with status 0; take a `task_id` of `null` as a task of that
-/// name; refuse a task named by a number. Each fails here. Watched under
-/// each. A line that holds half of a surrogate pair is no JSON and refuses
-/// the file.
+/// name; refuse a task named by a number; take a number that is no whole
+/// number of 64 bits, written as the float it is read as; refuse a whole
+/// number below zero; refuse one above the signed 64 bits. Each fails
+/// here. Watched under each. A line that holds half of a surrogate pair is
+/// no JSON and refuses the file.
 #[test]
 fn it_refuses_what_it_cannot_read_and_answers_nothing() {
     let good = failed(
@@ -518,6 +522,22 @@ fn it_refuses_what_it_cannot_read_and_answers_nothing() {
             "null-task",
             with(&|l| l["task_id"] = Value::Null),
             "line 2: the line's `task_id` is neither a string nor a number",
+        ),
+        (
+            "task-of-thirty-digits",
+            good.to_string()
+                .replace("\"T/1\"", "123456789012345678901234567890"),
+            "line 2: the line's `task_id` is a number that is no whole number of 64 bits",
+        ),
+        (
+            "task-of-a-fraction",
+            with(&|l| l["task_id"] = json!(2.5)),
+            "line 2: the line's `task_id` is a number that is no whole number of 64 bits",
+        ),
+        (
+            "task-of-an-exponent",
+            good.to_string().replace("\"T/1\"", "2e3"),
+            "line 2: the line's `task_id` is a number that is no whole number of 64 bits",
         ),
         (
             "list-task",
@@ -611,10 +631,22 @@ fn it_refuses_what_it_cannot_read_and_answers_nothing() {
     let why = sort_file(&path).refusal();
     assert!(why.contains("the file is not UTF-8"), "{why}");
 
-    let mut numbered = record("T/1", "timeout", &[]);
-    numbered["task_id"] = json!(7);
-    let answer = sort("numbered", &[numbered]);
-    assert_sorted(answer.task("7"), "limit", "timeout");
+    let numbered = |number: Value| {
+        let mut line = record("T/1", "timeout", &[]);
+        line["task_id"] = number;
+        line
+    };
+    let answer = sort(
+        "numbered",
+        &[
+            numbered(json!(7)),
+            numbered(json!(-7)),
+            numbered(json!(u64::MAX)),
+        ],
+    );
+    for task in ["7", "-7", "18446744073709551615"] {
+        assert_sorted(answer.task(task), "limit", "timeout");
+    }
 }
 
 /// **The verb takes one path**: with none, or with two, it refuses with the
@@ -745,7 +777,7 @@ fn each_traceback_row_fits_where_the_spec_says() {
             "wrong-logic",
             "assertion",
             "AssertionError",
-            "test",
+            "library",
             true,
         ),
         (
@@ -1354,17 +1386,17 @@ fn every_type_of_the_three_lists_is_read() {
 /// the block before opens in the answer's frame, the answer caught that
 /// exception and said its word, so the earlier block is read. Where the
 /// last block is no `raise` of the answer's, the answer went on after what
-/// it caught, a fallback or a guarded import, and the last block is read.
+/// it caught, a fallback, and the last block is read, but for the chain
+/// `a_second_failure_does_not_hide_a_wrong_call` holds.
 /// A library that says its own exception again, and a test that does, are
 /// read at their last block, and so is an answer's `raise` while another
 /// frame than its own held the exception.
 ///
 /// Perturbations: read the last block always; read the first block always;
-/// walk back whatever the last block's source line is; walk back from a
-/// `raise` in any frame; walk back where the last block is the answer's
-/// and no `raise`; walk back over a block
-/// that opens in a library's frame; walk back over a block that opens in
-/// any frame. Each fails here. Watched under each.
+/// let the earlier reading stand whatever the last block's source line
+/// is; from a `raise` in any frame; where the last block is the answer's
+/// and no `raise`; over a block that opens in a library's frame; over a
+/// block that opens in any frame. Each fails here. Watched under each.
 #[test]
 fn the_block_read_is_the_failure_and_not_the_answers_word_about_it() {
     // The answer caught a library's signature error and raised its own.
@@ -1392,13 +1424,10 @@ fn the_block_read_is_the_failure_and_not_the_answers_word_about_it() {
             "AttributeError: module 'tablekit' has no attribute 'fetch_row'",
         ),
     );
-    // A guarded import, and then a plain fault in the handler.
+    // A missing key handled, and then a plain fault in the handler.
     let guarded = format!(
         "{}\n{DURING}\n\n{}",
-        block(
-            &[answer_frame("import fastkit")],
-            "ModuleNotFoundError: No module named 'fastkit'"
-        ),
+        block(&[answer_frame("return cache[key]")], "KeyError: 'count'"),
         in_answer("return rows[7]", "IndexError: list index out of range"),
     );
     // A missing file handled, and then a call the library does not hold.
@@ -2488,33 +2517,38 @@ fn python_prints_these_forms_too() {
 }
 
 /// **A name of the answer's own is no library's**: a function defined
-/// inside the answer's function, which Python names with `<locals>`; a
+/// inside the answer's function, which Python names with `<locals>`, and a
 /// plain function of the answer's that another traceback of the record
-/// entered; and an attribute asked of `self` in the answer's frame. Where
-/// the text does not say whose the name is, the Spec's stated limit, the
-/// row is the library's as before: a plain name no frame shows, a
-/// `<locals>` under a function no frame shows, a class's constructor, and
-/// an attribute asked of any other receiver.
+/// entered. It is not the answer's where the line calls the name after a
+/// dot on another thing, a library's function inside the answer's own of
+/// that name. An attribute asked of `self` in the answer's frame is of the
+/// answer's class, and the text does not say whether a library's class
+/// stands behind it: `attribute-of-self`, in no class. Where the text does
+/// not say whose the name is, the Spec's stated limit, the row is the
+/// library's as before: a plain name no frame shows, a `<locals>` under a
+/// function no frame shows, a class's constructor, and an attribute asked
+/// of any other receiver.
 ///
 /// Perturbations: drop `own-name`; drop each of its forms, in turn: the
-/// callee, the callee under `<locals>`, the plain callee, the attribute of
-/// `self`; take the callee under a message of no signature form; take any callee with `<locals>` as the
-/// answer's; take a dotted callee by its last part; take the functions
-/// seen from the one traceback alone; count the test's functions among the
-/// answer's; count a `<lambda>` among them; take any attribute raised in
-/// the answer's frame as its own;
-/// take an attribute asked of `self` in a library's frame; match the
-/// attribute as a part of a longer name; take `self` as the end of a
-/// longer name; take `self` after a dot. Each fails here. Watched under
-/// each.
+/// callee, the callee under `<locals>`, the plain callee; take the callee
+/// under a message of no signature form; take any callee with `<locals>`
+/// as the answer's; take a dotted callee by its last part; take the
+/// functions seen from the one traceback alone; count the test's functions
+/// among the answer's; count a `<lambda>` among them; take the callee
+/// whatever the line calls it on; take a call on `self` or on `cls` as a
+/// call on another thing; take a call on a `self` that is another thing's
+/// as the answer's; read a call inside a string or a comment; drop
+/// `attribute-of-self`; give it the class of `own-name`; take any
+/// attribute raised in the answer's frame as of `self`; take an attribute
+/// asked of `self` in a library's frame; match the attribute as a part of
+/// a longer name; take `self` as the end of a longer name; take `self`
+/// after a dot. Each fails here. Watched under each.
 #[test]
 fn a_name_of_the_answers_own_is_no_librarys() {
-    let miscalled = |callee: &str| {
-        in_answer(
-            "table = widen(rows, 2)",
-            &format!("TypeError: {callee}() takes 1 positional argument but 2 were given"),
-        )
+    let miscalled_message = |callee: &str| {
+        format!("TypeError: {callee}() takes 1 positional argument but 2 were given")
     };
+    let miscalled = |callee: &str| in_answer("table = widen(rows, 2)", &miscalled_message(callee));
     let entered = block(
         &[
             test_frame(),
@@ -2550,7 +2584,7 @@ fn a_name_of_the_answers_own_is_no_librarys() {
                     "Ledger.task_func.<locals>.widen.<locals>.<lambda>",
                 )],
             ),
-            failed("entered-elsewhere", &[miscalled("widen"), entered]),
+            failed("entered-elsewhere", &[miscalled("widen"), entered.clone()]),
             failed("no-frame-shows-it", &[miscalled("widen")]),
             failed(
                 "nested-under-no-frame",
@@ -2584,6 +2618,48 @@ fn a_name_of_the_answers_own_is_no_librarys() {
                     ),
                 ],
             ),
+            failed(
+                "a-librarys-of-the-same-name",
+                &[
+                    block(
+                        &[
+                            test_frame(),
+                            answer_frame("table = widen(rows)"),
+                            frame(SOLUTION, 20, "widen", "return tablekit.widen(rows, 2)"),
+                        ],
+                        "TypeError: widen() takes 1 positional argument but 2 were given",
+                    ),
+                    entered.clone(),
+                ],
+            ),
+            failed(
+                "a-method-called-on-another",
+                &[in_answer(
+                    "table = ledger.self.widen(rows, 2)",
+                    &miscalled_message("task_func.<locals>.Ledger.widen"),
+                )],
+            ),
+            failed(
+                "a-method-called-on-self",
+                &[in_answer(
+                    "table = self.widen(rows, 2)",
+                    &miscalled_message("task_func.<locals>.Ledger.widen"),
+                )],
+            ),
+            failed(
+                "a-method-called-on-cls",
+                &[in_answer(
+                    "table = cls.widen(rows, 2)",
+                    &miscalled_message("task_func.<locals>.Ledger.widen"),
+                )],
+            ),
+            failed(
+                "another-named-in-a-string",
+                &[in_answer(
+                    "table = widen(rows, \"tablekit.widen(rows)\")  # not tablekit.widen(rows)",
+                    &miscalled_message("task_func.<locals>.widen"),
+                )],
+            ),
             failed("of-self", &[of_self("return self.totls", "totls")]),
             failed(
                 "of-self-twice-on-the-line",
@@ -2612,15 +2688,31 @@ fn a_name_of_the_answers_own_is_no_librarys() {
             ),
         ],
     );
-    for task in ["nested", "nested-deeper", "entered-elsewhere", "of-self"] {
+    for task in [
+        "nested",
+        "nested-deeper",
+        "entered-elsewhere",
+        "a-method-called-on-self",
+        "a-method-called-on-cls",
+        "another-named-in-a-string",
+    ] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-logic", "own-name");
         assert_eq!(line["raised_in"], "answer");
     }
+    for task in ["of-self", "of-self-twice-on-the-line"] {
+        let line = answer.task(task);
+        assert_sorted(line, "unsorted", "attribute-of-self");
+        assert_eq!(line["raised_in"], "answer");
+    }
+    assert_eq!(
+        answer.task("a-librarys-of-the-same-name")["classes"],
+        json!({"wrong-library-call": 1, "wrong-logic": 1})
+    );
     assert_sorted(
-        answer.task("of-self-twice-on-the-line"),
-        "wrong-logic",
-        "own-name",
+        answer.task("a-method-called-on-another"),
+        "wrong-library-call",
+        "signature",
     );
     for task in [
         "no-frame-shows-it",
@@ -2656,51 +2748,96 @@ fn a_name_of_the_answers_own_is_no_librarys() {
     }
 }
 
-/// **A `raise` after a colon on one line is the answer's own raise**, and
-/// so is `raise(...)`: each opener of a line that another statement can
-/// follow is read. A line that only holds the letters is none: a name that
-/// begins with them, or the words inside a line that opens otherwise.
+/// **A line is the answer's own `raise` of the exception where it says so**:
+/// the word `raise` wherever it stands on the line as code, with the
+/// exception's type after it by its last part, with nothing after it, or
+/// with a plain name that is not called. A line that only holds the
+/// letters is none: a name that begins or ends with them, the word in a
+/// string or after a `#`. A `raise` of another name than the exception's
+/// did not raise it: the line failed while it built what it meant to
+/// raise, and is read by the rows as any other line, a library's
+/// signature and a module's missing name among them.
 ///
-/// Perturbations: read a `raise` only where it opens the line; drop
-/// `raise(`; drop the `raise` that stands alone; take `raise` before any
-/// letter; drop each of the ten openers, in turn; take `: raise` before
-/// any letter; take `: raise` on a line that opens with no opener. Each
-/// fails here. Watched under each.
+/// Perturbations: read a `raise` only where it opens the line; take
+/// `raise` before any letter; take `raise` after any letter; read the
+/// first `raise` of the line alone; read the word inside a string; end a
+/// string at a quote behind a backslash; end a string at the other quote;
+/// read the word after a `#`; cut the line at a `#` inside a string; drop
+/// the `raise` that stands alone; drop the one before a `;`; drop
+/// `raise(`; take any name after `raise` as the exception's; hold the
+/// name to the whole type, not its last part; drop the name that is not
+/// called; take a called name as one that is not; take a dotted name that
+/// is not called. Each fails here. Watched under each.
 #[test]
-fn a_raise_after_a_colon_is_the_answers_own_raise() {
+fn a_raise_is_the_answers_own_where_it_names_the_exception() {
+    const SAID: &str = "TypeError: rows must be a list";
     let own = [
         "raise TypeError(\"rows must be a list\")",
         "raise(TypeError(\"rows must be a list\"))",
         "if not isinstance(rows, list): raise TypeError(\"rows must be a list\")",
-        "elif rows is None: raise TypeError(\"rows must be a list\")",
         "else: raise TypeError(\"rows must be a list\")",
         "except KeyError as error: raise TypeError(\"rows must be a list\") from error",
         "except: raise(TypeError(\"rows must be a list\"))",
-        "for row in rows: raise TypeError(\"rows must be a list\")",
-        "while rows: raise TypeError(\"rows must be a list\")",
-        "with guard: raise TypeError(\"rows must be a list\")",
-        "try: raise TypeError(\"rows must be a list\")",
         "finally: raise TypeError(\"rows must be a list\")",
+        "log(rows); raise TypeError(\"rows must be a list\")",
+        "raiser(rows); raise TypeError(\"rows must be a list\")",
+        "label = \"#\"; raise TypeError(\"rows must be a list\")",
+        "label = 'it\\'s'; raise TypeError(\"rows must be a list\") # 'so",
+        "label = \"it's\"; raise TypeError(\"rows must be a list\") # \"so",
+        "raise builtins.TypeError(\"rows must be a list\")",
+        "raise",
+        "except KeyError: raise",
+        "log(error); raise; done()",
+        "raise error",
+        "raise error from None",
     ];
     let other = [
         "raiser(rows)",
         "if rows: raiser(rows)",
-        "label = widen(\"rows: raise them\", rows)",
+        "reraise TypeError",
+        "label = widen(\"rows: raise TypeError\", rows)",
+        "label = widen('it\\'s a raise TypeError', rows)",
+        "label = widen(\"it's a\", rows) or \"raise TypeError\"",
+        "total = widen(rows)  # raise TypeError later",
+        "raise ValueError(widen(rows))",
+        "raise make_error(rows)",
+        "raise self.error",
+        "raised = widen(rows)",
     ];
     let mut records = Vec::new();
     for (i, source) in own.iter().chain(&other).enumerate() {
-        records.push(failed(
-            &format!("R/{i}"),
-            &[in_answer(source, "TypeError: rows must be a list")],
-        ));
+        records.push(failed(&format!("R/{i}"), &[in_answer(source, SAID)]));
     }
-    records.push(failed(
-        "bare-after-a-colon",
-        &[in_answer(
-            "except KeyError: raise",
-            "TypeError: rows must be a list",
-        )],
-    ));
+    records.extend([
+        failed(
+            "of-a-dotted-type",
+            &[in_answer(
+                "raise errors.BadRows(rows)",
+                "tablekit.errors.BadRows: 3 rows",
+            )],
+        ),
+        failed(
+            "of-a-type-of-another-last-part",
+            &[in_answer(
+                "raise errors.BadRow(rows)",
+                "tablekit.errors.BadRows: 3 rows",
+            )],
+        ),
+        failed(
+            "built-with-too-few",
+            &[in_answer(
+                "raise json.JSONDecodeError(\"no rows\")",
+                "TypeError: JSONDecodeError.__init__() missing 2 required positional arguments: 'doc' and 'pos'",
+            )],
+        ),
+        failed(
+            "of-a-name-the-module-lacks",
+            &[in_answer(
+                "raise tablekit.NoRows(\"no rows\")",
+                "AttributeError: module 'tablekit' has no attribute 'NoRows'",
+            )],
+        ),
+    ]);
     let answer = sort("raises", &records);
     for i in 0..own.len() {
         assert_sorted(
@@ -2709,35 +2846,64 @@ fn a_raise_after_a_colon_is_the_answers_own_raise() {
             "answer-raised",
         );
     }
-    assert_sorted(
-        answer.task("bare-after-a-colon"),
-        "wrong-logic",
-        "answer-raised",
-    );
     for i in own.len()..own.len() + other.len() {
         assert_sorted(answer.task(&format!("R/{i}")), "unsorted", "argument-type");
     }
+    assert_sorted(
+        answer.task("of-a-dotted-type"),
+        "wrong-logic",
+        "answer-raised",
+    );
+    assert_sorted(
+        answer.task("of-a-type-of-another-last-part"),
+        "unsorted",
+        "unread-type",
+    );
+    assert_sorted(
+        answer.task("built-with-too-few"),
+        "wrong-library-call",
+        "signature",
+    );
+    assert_sorted(
+        answer.task("of-a-name-the-module-lacks"),
+        "wrong-library-call",
+        "attribute-of-module",
+    );
 }
 
-/// **A test's double is named by a type, and not by the word**: each of the
-/// six places Python names a type is read, the bare `not <name>` only at
-/// the message's end, a double written by hand under
-/// such a name with the standard library's, and the word in a key, in a
-/// name a library was asked for, or in a sentence names none.
+/// **A test's double is named by a type, and not by the word**: each place
+/// Python's own messages name a type is read, a double written by hand
+/// under such a name with the standard library's, and the word in a key,
+/// in a name a library was asked for, or in a sentence names none.
 ///
-/// Perturbations: take the word anywhere; drop each of the six forms, in
-/// turn; take the bare `not <name>` anywhere in a message; take the name
-/// as the word alone, not the letters around it. Each fails here. Watched
-/// under each.
+/// Perturbations: take the word anywhere; drop each of the twelve places,
+/// in turn: a quoted name before ` object`, after `not `, after
+/// `instances of `, after ` and `, after `type `, after `got `, after
+/// `: ` in a message of an operand's type, and a bare name at the
+/// message's end after `not `, between `non-iterable ` and ` object`,
+/// between `instance, ` and ` found`, at the message's start before
+/// ` object has no attribute`, and after `<` in a value's own text; take
+/// a quoted name after `: ` in any message; take the bare `not <name>`
+/// anywhere in a message; take the bare name before ` object has no
+/// attribute` anywhere in a message; take the name as the word alone, not
+/// the letters around it. Each fails here. Watched under each.
 #[test]
 fn a_double_is_named_by_a_type_and_not_by_the_word() {
     let named = [
         "TypeError: 'Mock' object is not subscriptable",
-        "TypeError: the rows must be a str or bytes, not MagicMock",
         "TypeError: a bytes-like object is required, not 'MagicMock'",
         "TypeError: '<' not supported between instances of 'MagicMock' and 'int'",
         "TypeError: '<' not supported between instances of 'int' and 'NonCallableMock'",
+        "TypeError: object of type 'Mock' has no len()",
+        "TypeError: expected string or bytes-like object, got 'MagicMock'",
+        "TypeError: bad operand type for unary -: 'Mock'",
+        "TypeError: unsupported operand type(s) for +: 'Mock' and 'int'",
+        "TypeError: the rows must be a str or bytes, not MagicMock",
+        "TypeError: cannot unpack non-iterable Mock object",
+        "TypeError: sequence item 0: expected str instance, MagicMock found",
+        "AttributeError: Mock object has no attribute 'rows'",
         "KeyError: <MagicMock name='rows()' id='42'>",
+        "TypeError: argument of type 'Mock' is not iterable",
         "AttributeError: 'MockReply' object has no attribute 'check_status'",
         "AttributeError: 'ReplyMock' object has no attribute 'check_status'",
     ];
@@ -2750,11 +2916,31 @@ fn a_double_is_named_by_a_type_and_not_by_the_word() {
             "attribute-of-module",
         ),
         (
+            "AttributeError: 'Reply' object has no attribute 'MockServer'",
+            "wrong-library-call",
+            "attribute-of-object",
+        ),
+        (
             "ValueError: the Mock was not wanted here",
             "wrong-logic",
             "value-in-answer",
         ),
         ("KeyError: 'not Mocked'", "wrong-logic", "value-in-answer"),
+        (
+            "ValueError: no column named: 'Mock'",
+            "wrong-logic",
+            "value-in-answer",
+        ),
+        (
+            "ValueError: the reply was not Mock at all",
+            "wrong-logic",
+            "value-in-answer",
+        ),
+        (
+            "AttributeError: the Mock object has no attribute named so",
+            "unsorted",
+            "attribute-unread",
+        ),
     ];
     let mut records = Vec::new();
     for (i, exception) in named.iter().enumerate() {
@@ -2870,4 +3056,618 @@ fn an_answers_helper_named_as_a_test_is_the_answers() {
     let module = answer.task("from-the-module");
     assert_sorted(module, "wrong-logic", "double-raised");
     assert_eq!(module["raised_in"], "test");
+}
+
+/// A chain: each block after the first under the line that joins it.
+fn chain(first: &str, later: &[(&str, &str)]) -> String {
+    later.iter().fold(first.to_string(), |text, (mark, block)| {
+        format!("{text}\n{mark}\n\n{block}")
+    })
+}
+
+/// **A second failure does not hide a wrong call.** The answer caught a
+/// call its library does not hold, and then: its own word about it, a
+/// `raise` wherever it stands on the line or a `SystemExit` from whatever
+/// frame, leaves the wrong call the failure; a fault of another class in
+/// the handler or the `finally` is a second failure the text does not
+/// weigh against the first, `two-failures`, in no class, under the later
+/// block's type; a second wrong call is read as the wrong call it is. A
+/// chain whose earlier block is no wrong call is read at its last block as
+/// before, and so is one the test caught.
+///
+/// Perturbations: drop `two-failures`; give it where the block before is
+/// of any class; give it where the later block is a wrong call too; give
+/// it where the block before opens in a test's frame; name the earlier
+/// block's type on its line; drop `SystemExit` from the answer's word;
+/// take `SystemExit` only from the answer's own frame; read the block
+/// before the answer's word by itself, not the chain to it; read the
+/// later block wherever the chain before it is `two-failures`; take a
+/// chain that is `unsorted` by any row as `two-failures`. Each fails here.
+/// Watched under each.
+#[test]
+fn a_second_failure_does_not_hide_a_wrong_call() {
+    const LACKS: &str = "AttributeError: module 'tablekit' has no attribute 'fetch_row'";
+    const UNBOUND: &str = "UnboundLocalError: local variable 'handle' referenced before assignment";
+    let wrong_call = block(&[answer_frame("row = tablekit.fetch_row(key)")], LACKS);
+    let word = in_answer("raise RuntimeError(\"no rows\")", "RuntimeError: no rows");
+    let unbound = in_answer("handle.close()", UNBOUND);
+    // The same two as the answer caught them in its turn: a block of a
+    // chain that is not the last opens in the frame that caught it.
+    let word_caught = block(
+        &[answer_frame("raise RuntimeError(\"no rows\")")],
+        "RuntimeError: no rows",
+    );
+    let unbound_caught = block(&[answer_frame("handle.close()")], UNBOUND);
+    let after = |later: String| chain(&wrong_call, &[(DURING, &later)]);
+    let answer = sort(
+        "second",
+        &[
+            failed("exit", &[after(in_answer("sys.exit(1)", "SystemExit: 1"))]),
+            failed(
+                "exit-through-a-library",
+                &[after(block(
+                    &[
+                        test_frame(),
+                        answer_frame("exit(1)"),
+                        frame(
+                            "PYTHON/lib/python3.10/_sitebuiltins.py",
+                            26,
+                            "__call__",
+                            "raise SystemExit(code)",
+                        ),
+                    ],
+                    "SystemExit: 1",
+                ))],
+            ),
+            failed(
+                "raise-later-on-the-line",
+                &[after(in_answer(
+                    "log(error); raise RuntimeError(\"no rows\")",
+                    "RuntimeError: no rows",
+                ))],
+            ),
+            failed("unbound-in-finally", &[after(unbound.clone())]),
+            failed(
+                "handler-adds-text",
+                &[after(in_answer(
+                    "return \"Error: \" + error",
+                    "TypeError: can only concatenate str (not \"AttributeError\") to str",
+                ))],
+            ),
+            failed(
+                "handler-asserts",
+                &[after(in_answer(
+                    "assert False, f\"failed: {error}\"",
+                    "AssertionError: failed: module 'tablekit' has no attribute 'fetch_row'",
+                ))],
+            ),
+            failed(
+                "handler-fails-in-a-library",
+                &[after(in_library(
+                    "raise ValueError(message)",
+                    "ValueError: the table takes 2 columns and 3 were handed to it",
+                ))],
+            ),
+            failed(
+                "handler-finds-no-file",
+                &[after(in_answer(
+                    "handle = open(path)",
+                    "FileNotFoundError: [Errno 2] No such file or directory: 'rows.csv'",
+                ))],
+            ),
+            failed(
+                "second-wrong-call",
+                &[after(in_answer(
+                    "table = tablekit.build(rows, wide=True)",
+                    "TypeError: build() got an unexpected keyword argument 'wide'",
+                ))],
+            ),
+            failed(
+                "word-then-second",
+                &[chain(
+                    &wrong_call,
+                    &[(DURING, &word_caught), (DURING, &unbound)],
+                )],
+            ),
+            failed(
+                "word-upon-word",
+                &[chain(
+                    &wrong_call,
+                    &[
+                        (DURING, &word_caught),
+                        (
+                            CAUSE,
+                            &in_answer(
+                                "raise ValueError(\"could not build\") from error",
+                                "ValueError: could not build",
+                            ),
+                        ),
+                    ],
+                )],
+            ),
+            failed(
+                "second-then-word",
+                &[chain(
+                    &wrong_call,
+                    &[(DURING, &unbound_caught), (DURING, &word)],
+                )],
+            ),
+            failed(
+                "second-then-a-plain-fault",
+                &[chain(
+                    &wrong_call,
+                    &[
+                        (DURING, &unbound_caught),
+                        (
+                            DURING,
+                            &in_answer("return rows[7]", "IndexError: list index out of range"),
+                        ),
+                    ],
+                )],
+            ),
+            failed(
+                "plain-then-plain",
+                &[chain(
+                    &block(&[answer_frame("return cache[key]")], "KeyError: 'count'"),
+                    &[(DURING, &unbound)],
+                )],
+            ),
+            failed(
+                "unsorted-then-plain",
+                &[chain(
+                    &block(
+                        &[answer_frame("width = int(rows)")],
+                        "TypeError: int() argument must be a string, a bytes-like object or a real number, not 'list'",
+                    ),
+                    &[(DURING, &unbound)],
+                )],
+            ),
+            failed(
+                "the-test-caught-it",
+                &[chain(
+                    &block(
+                        &[
+                            frame(
+                                SOLUTION,
+                                60,
+                                "test_rows_are_counted",
+                                "result = task_func(rows)",
+                            ),
+                            answer_frame("row = tablekit.fetch_row(key)"),
+                        ],
+                        LACKS,
+                    ),
+                    &[(
+                        DURING,
+                        &in_test(
+                            "self.fail(f\"the answer raised: {error}\")",
+                            "AssertionError: the answer raised",
+                        ),
+                    )],
+                )],
+            ),
+        ],
+    );
+    for task in [
+        "exit",
+        "exit-through-a-library",
+        "raise-later-on-the-line",
+        "word-upon-word",
+    ] {
+        let line = answer.task(task);
+        assert_sorted(line, "wrong-library-call", "attribute-of-module");
+        assert_eq!(line["type"], "AttributeError", "{line}");
+        assert_eq!(line["raised_in"], "answer", "{line}");
+    }
+    for (task, kind, raised_in) in [
+        ("unbound-in-finally", "UnboundLocalError", "answer"),
+        ("handler-adds-text", "TypeError", "answer"),
+        ("handler-asserts", "AssertionError", "answer"),
+        ("handler-fails-in-a-library", "ValueError", "library"),
+        ("handler-finds-no-file", "FileNotFoundError", "answer"),
+        ("word-then-second", "UnboundLocalError", "answer"),
+        ("second-then-word", "UnboundLocalError", "answer"),
+        ("second-then-a-plain-fault", "IndexError", "answer"),
+    ] {
+        let line = answer.task(task);
+        assert_sorted(line, "unsorted", "two-failures");
+        assert_eq!(line["type"], kind, "{line}");
+        assert_eq!(line["raised_in"], raised_in, "{line}");
+        assert_eq!(line["in_answer"], true, "{line}");
+        assert_eq!(line["classes"], json!({"unsorted": 1}), "{line}");
+    }
+    let second = answer.task("second-wrong-call");
+    assert_sorted(second, "wrong-library-call", "signature");
+    assert_eq!(second["type"], "TypeError");
+
+    for task in ["plain-then-plain", "unsorted-then-plain"] {
+        let plain = answer.task(task);
+        assert_sorted(plain, "wrong-logic", "name-undefined");
+        assert_eq!(plain["type"], "UnboundLocalError");
+    }
+
+    let caught = answer.task("the-test-caught-it");
+    assert_sorted(caught, "wrong-logic", "assertion");
+    assert_eq!(caught["in_answer"], false);
+}
+
+/// **A helper named as a test that catches its own exception is read as
+/// the block after it reads it.** An earlier block of a chain opens in the
+/// frame that caught, with nothing above it, so the answer's own `check`
+/// would open one as a test by its name, be read as outside the answer,
+/// and lower the record's least test line under the answer's own
+/// functions. The later block shows who called it: where it is not the
+/// test's by name there, it is not in the earlier block either. A test's
+/// own method of such a name that catches is the test's still, and a
+/// block whose function the later block does not hold is read by itself.
+///
+/// Perturbations: read every block's names by itself; take the least test
+/// line from blocks read so; carry the later block's reading wherever it
+/// holds the function, the test's own too; read a function the later
+/// block does not hold as no test by name; take the first frame of the
+/// function in the later block, not the last; carry the reading to a
+/// block the module level opens; carry it to a block another file's frame
+/// opens. Each fails here. Watched under each.
+#[test]
+fn a_helper_named_as_a_test_that_catches_its_own_exception_is_the_answers() {
+    const LACKS: &str = "AttributeError: module 'netkit' has no attribute 'probe_port'";
+    let caught_in_check = block(
+        &[frame(
+            SOLUTION,
+            5,
+            "check",
+            "return netkit.probe_port(port)",
+        )],
+        LACKS,
+    );
+    let under_task = |source: &str, exception: &str| {
+        block(
+            &[
+                test_frame(),
+                answer_frame("return check(port)"),
+                frame(SOLUTION, 7, "check", source),
+            ],
+            exception,
+        )
+    };
+    let said_again = chain(
+        &caught_in_check,
+        &[(
+            CAUSE,
+            &under_task(
+                "raise ValueError(\"bad port\") from error",
+                "ValueError: bad port",
+            ),
+        )],
+    );
+    let fell_back = chain(
+        &caught_in_check,
+        &[(
+            DURING,
+            &under_task(
+                "return netkit.scan_port(port)",
+                "AttributeError: module 'netkit' has no attribute 'scan_port'",
+            ),
+        )],
+    );
+    // The test's own `check` caught a call the library does not hold and
+    // failed the test by its own word.
+    let tests_own = chain(
+        &block(
+            &[frame(
+                SOLUTION,
+                40,
+                "check",
+                "first = tablekit.first_of(result)",
+            )],
+            "AttributeError: module 'tablekit' has no attribute 'first_of'",
+        ),
+        &[(
+            DURING,
+            &block(
+                &[
+                    frame(SOLUTION, 60, "test_rows_are_counted", "self.check(result)"),
+                    frame(SOLUTION, 42, "check", "raise AssertionError(\"no count\")"),
+                ],
+                "AssertionError: no count",
+            ),
+        )],
+    );
+    // An exception kept and named as the cause of a later one, raised
+    // where the function that caught it no longer runs.
+    let kept = chain(
+        &block(
+            &[frame(
+                SOLUTION,
+                40,
+                "check",
+                "first = tablekit.first_of(result)",
+            )],
+            "AttributeError: module 'tablekit' has no attribute 'first_of'",
+        ),
+        &[(
+            CAUSE,
+            &in_test(
+                "raise AssertionError(\"no count\") from kept",
+                "AssertionError: no count",
+            ),
+        )],
+    );
+    // A test's `check` calls the answer, whose own `check` catches.
+    let both = chain(
+        &caught_in_check,
+        &[(
+            CAUSE,
+            &block(
+                &[
+                    frame(SOLUTION, 60, "test_rows_are_counted", "self.check(result)"),
+                    frame(SOLUTION, 40, "check", "return task_func(result)"),
+                    answer_frame("return check(port)"),
+                    frame(
+                        SOLUTION,
+                        5,
+                        "check",
+                        "raise ValueError(\"bad port\") from error",
+                    ),
+                ],
+                "ValueError: bad port",
+            ),
+        )],
+    );
+    // The module level caught what the benchmark's own `check` raised, and
+    // ended the run: `check` is entered from the module level as a test.
+    let module_level = chain(
+        &block(
+            &[
+                frame(SOLUTION, 99, "<module>", "check(task_func)"),
+                frame(SOLUTION, 40, "check", "first = tablekit.first_of(result)"),
+            ],
+            "AttributeError: module 'tablekit' has no attribute 'first_of'",
+        ),
+        &[(
+            DURING,
+            &block(
+                &[frame(SOLUTION, 101, "<module>", "raise SystemExit(1)")],
+                "SystemExit: 1",
+            ),
+        )],
+    );
+    let answer = sort(
+        "named-chains",
+        &[
+            failed("said-again", &[said_again]),
+            failed("fell-back", &[fell_back]),
+            failed("tests-own", &[tests_own]),
+            failed("kept", &[kept]),
+            failed("both", &[both]),
+            failed("module-level", &[module_level]),
+        ],
+    );
+    let module_level = answer.task("module-level");
+    assert_sorted(module_level, "wrong-logic", "double-raised");
+    assert_eq!(module_level["type"], "AttributeError");
+    assert_eq!(module_level["raised_in"], "test");
+
+    // A block that another file's frame opens is read by itself, whatever
+    // function of the answer's shares that frame's name: the test
+    // package's `run` caught what `setUp` raised, and the answer has a
+    // `run` of its own. `setUp` stays the test's, so the least test line
+    // is its line and the helper below it is the test's.
+    const CASE: &str = "PYTHON/lib/python3.10/unittest/case.py";
+    let opened_elsewhere = chain(
+        &block(
+            &[
+                frame(CASE, 591, "run", "self._callSetUp()"),
+                frame(SOLUTION, 55, "setUp", "self.rows = tablekit.load_rows()"),
+            ],
+            "AttributeError: module 'tablekit' has no attribute 'load_rows'",
+        ),
+        &[(
+            DURING,
+            &block(
+                &[
+                    frame(CASE, 593, "run", "self._callTestMethod(testMethod)"),
+                    frame(
+                        SOLUTION,
+                        70,
+                        "test_rows_are_counted",
+                        "self.verify(run(rows))",
+                    ),
+                    frame(SOLUTION, 12, "run", "return rows[7]"),
+                ],
+                "IndexError: list index out of range",
+            ),
+        )],
+    );
+    let below_set_up = block(
+        &[
+            frame(SOLUTION, 70, "test_rows_are_counted", "self.verify(result)"),
+            frame(SOLUTION, 58, "verify", "first = result['count']"),
+        ],
+        "KeyError: 'count'",
+    );
+    let elsewhere = sort(
+        "opened-elsewhere",
+        &[failed("T/1", &[opened_elsewhere, below_set_up])],
+    );
+    let outside = elsewhere
+        .of("rule")
+        .into_iter()
+        .find(|line| line["rule"] == "outside-answer")
+        .unwrap();
+    assert_eq!(outside["tracebacks"], 1, "{outside}");
+    for task in ["said-again", "fell-back", "both"] {
+        let line = answer.task(task);
+        assert_sorted(line, "wrong-library-call", "attribute-of-module");
+        assert_eq!(line["type"], "AttributeError", "{line}");
+        assert_eq!(line["raised_in"], "answer", "{line}");
+        assert_eq!(line["in_answer"], true, "{line}");
+    }
+    for task in ["tests-own", "kept"] {
+        let line = answer.task(task);
+        assert_sorted(line, "wrong-logic", "assertion");
+        assert_eq!(line["raised_in"], "test", "{line}");
+        assert_eq!(line["in_answer"], false, "{line}");
+    }
+}
+
+/// **A testing package the answer calls is a library**: a frame of one
+/// directly under the answer's frame, and each frame of one under that,
+/// is a library's, so a keyword its helper does not take is a wrong
+/// library call. Under a test's frame it is the test's as before; under a
+/// library's other frame it is the test's too, the Spec's stated limit;
+/// and the standard library's test package is the test's wherever it
+/// stands. An `AssertionError` out of one is a check that failed, whoever
+/// called it, and no `library-assertion`.
+///
+/// Perturbations: read a testing package as the test's always; read it as
+/// a library's always; read only the frame directly under the answer's as
+/// a library's; read one under any library's frame as a library's; read
+/// the standard library's test package under the answer as a library's;
+/// drop each of the two path parts, in turn; read an `AssertionError` out
+/// of one under the answer as `library-assertion`. Each fails here.
+/// Watched under each.
+#[test]
+fn a_testing_package_the_answer_calls_is_a_librarys() {
+    const INNER: &str = "ENV/lib/python3.10/site-packages/tablekit/_testing/compare.py";
+    const KEYWORD: &str = "TypeError: compare() got an unexpected keyword argument 'wide'";
+    let helper = frame(
+        TESTING,
+        88,
+        "assert_same",
+        "compare(left, right, wide=wide)",
+    );
+    let called = answer_frame("tablekit.testing.assert_same(table, rows, wide=True)");
+    let answer = sort(
+        "testing",
+        &[
+            failed(
+                "under-the-answer",
+                &[block(
+                    &[test_frame(), called.clone(), helper.clone()],
+                    KEYWORD,
+                )],
+            ),
+            failed(
+                "under-the-answer-in-the-other-part",
+                &[block(
+                    &[
+                        test_frame(),
+                        called.clone(),
+                        frame(INNER, 12, "compare", "return same(left, right, wide=wide)"),
+                    ],
+                    KEYWORD,
+                )],
+            ),
+            failed(
+                "deeper-under-the-answer",
+                &[block(
+                    &[
+                        test_frame(),
+                        called.clone(),
+                        frame(TESTING, 88, "assert_same", "return compare(left, right)"),
+                        frame(INNER, 12, "compare", "return left.cells == right.cells"),
+                    ],
+                    "AttributeError: 'Rows' object has no attribute 'cells'",
+                )],
+            ),
+            failed(
+                "under-a-test",
+                &[block(
+                    &[
+                        frame(
+                            SOLUTION,
+                            61,
+                            "test_rows_are_counted",
+                            "tablekit.testing.assert_same(result, wanted, wide=True)",
+                        ),
+                        helper.clone(),
+                    ],
+                    KEYWORD,
+                )],
+            ),
+            failed(
+                "under-a-library",
+                &[block(
+                    &[
+                        test_frame(),
+                        answer_frame("table = tablekit.build(rows)"),
+                        library_frame("assert_same(rows, wanted, wide=True)"),
+                        helper.clone(),
+                    ],
+                    KEYWORD,
+                )],
+            ),
+            failed(
+                "the-test-package-under-the-answer",
+                &[block(
+                    &[
+                        test_frame(),
+                        answer_frame("case.assertEqual(table, rows, wide=True)"),
+                        frame(
+                            "PYTHON/lib/python3.10/unittest/case.py",
+                            845,
+                            "assertEqual",
+                            "assertion_func(first, second, wide=wide)",
+                        ),
+                    ],
+                    KEYWORD,
+                )],
+            ),
+        ],
+    );
+    for task in ["under-the-answer", "under-the-answer-in-the-other-part"] {
+        let line = answer.task(task);
+        assert_sorted(line, "wrong-library-call", "signature");
+        assert_eq!(line["raised_in"], "library", "{line}");
+        assert_eq!(line["in_answer"], true, "{line}");
+    }
+    let deeper = answer.task("deeper-under-the-answer");
+    assert_sorted(deeper, "wrong-library-call", "attribute-of-object");
+    assert_eq!(deeper["raised_in"], "library");
+
+    let under_a_test = answer.task("under-a-test");
+    assert_sorted(under_a_test, "wrong-logic", "outside-answer");
+    assert_eq!(under_a_test["raised_in"], "test");
+
+    for task in ["under-a-library", "the-test-package-under-the-answer"] {
+        let line = answer.task(task);
+        assert_sorted(line, "wrong-logic", "double-raised");
+        assert_eq!(line["raised_in"], "test", "{line}");
+        assert_eq!(line["in_answer"], true, "{line}");
+    }
+}
+
+/// **A text that ends inside a quoted part of a message is not read**: one
+/// line of three double quotes is a message's own, what follows it was
+/// passed over, and it may have been the blocks of the failure. A part
+/// that closes is passed over and the block read, as before.
+///
+/// Perturbation: read a text that ends inside a quoted part. Fails here.
+/// Watched.
+#[test]
+fn a_text_that_ends_inside_a_quoted_part_is_unread() {
+    let raised = |message: &str| {
+        in_answer(
+            "raise RuntimeError(report)",
+            &format!("RuntimeError: the worker said:\n{message}"),
+        )
+    };
+    let answer = sort(
+        "quoted",
+        &[
+            failed("closed", &[raised("\"\"\"\nrows were bad\n\"\"\"")]),
+            failed("open", &[raised("\"\"\"\nrows were bad")]),
+            failed(
+                "open-after-one-closed",
+                &[raised("\"\"\"\nrows were bad\n\"\"\"\nand then\n\"\"\"")],
+            ),
+        ],
+    );
+    assert_sorted(answer.task("closed"), "wrong-logic", "answer-raised");
+    for task in ["open", "open-after-one-closed"] {
+        let line = answer.task(task);
+        assert_sorted(line, "unsorted", "traceback-unread");
+        assert!(line.get("type").is_none(), "{line}");
+    }
 }

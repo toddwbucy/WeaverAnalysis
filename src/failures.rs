@@ -109,6 +109,7 @@ const DOUBLE_RAISED: Row = row("double-raised", Class::WrongLogic);
 const IMPORT_NAME: Row = row("import-name", Class::WrongLibraryCall);
 const NONE_VALUE: Row = row("none-value", Class::WrongLogic);
 const OWN_NAME: Row = row("own-name", Class::WrongLogic);
+const ATTRIBUTE_OF_SELF: Row = row("attribute-of-self", Class::Unsorted);
 const SIGNATURE: Row = row("signature", Class::WrongLibraryCall);
 const ATTRIBUTE_OF_MODULE: Row = row("attribute-of-module", Class::WrongLibraryCall);
 const ATTRIBUTE_OF_TYPE: Row = row("attribute-of-type", Class::WrongLibraryCall);
@@ -121,6 +122,9 @@ const NAME_UNDEFINED: Row = row("name-undefined", Class::WrongLogic);
 const VALUE_IN_LIBRARY: Row = row("value-in-library", Class::WrongLogic);
 const VALUE_IN_ANSWER: Row = row("value-in-answer", Class::WrongLogic);
 const UNREAD_TYPE: Row = row("unread-type", Class::Unsorted);
+// The row for a chain that shows two failures and does not say which one
+// failed the task.
+const TWO_FAILURES: Row = row("two-failures", Class::Unsorted);
 // The rows for what was not there to read.
 const NO_TRACEBACK: Row = row("no-traceback", Class::Unsorted);
 const TRACEBACK_CUT: Row = row("traceback-cut", Class::Unsorted);
@@ -129,7 +133,7 @@ const TRACEBACK_UNREAD: Row = row("traceback-unread", Class::Unsorted);
 /// Every row, in the Spec's order: the answer writes one `rule` line for
 /// each, so a row that sorts nothing is seen beside one that sorts nearly
 /// everything.
-pub const ROWS: [Row; 31] = [
+pub const ROWS: [Row; 33] = [
     TIMEOUT,
     NO_REPLY,
     SYNTAX,
@@ -146,6 +150,7 @@ pub const ROWS: [Row; 31] = [
     IMPORT_NAME,
     NONE_VALUE,
     OWN_NAME,
+    ATTRIBUTE_OF_SELF,
     SIGNATURE,
     ATTRIBUTE_OF_MODULE,
     ATTRIBUTE_OF_TYPE,
@@ -158,6 +163,7 @@ pub const ROWS: [Row; 31] = [
     VALUE_IN_LIBRARY,
     VALUE_IN_ANSWER,
     UNREAD_TYPE,
+    TWO_FAILURES,
     NO_TRACEBACK,
     TRACEBACK_CUT,
     TRACEBACK_UNREAD,
@@ -278,30 +284,27 @@ const OPERATOR_FORMS: [&str; 16] = [
 /// that begins `test`.
 const TEST_FUNCTIONS: [&str; 5] = ["setUp", "tearDown", "setUpClass", "tearDownClass", "check"];
 
-/// The statements that open a line another statement can follow after a
-/// colon, so `if not rows: raise ValueError(...)` is read as the `raise`
-/// it is.
-const COMPOUND_OPENERS: [&str; 10] = [
-    "if ", "elif ", "else:", "except ", "except:", "for ", "while ", "with ", "try:", "finally:",
-];
+/// What stands before a type's name where Python writes it between quotes
+/// in a message: a test's double is told by a type whose name holds `Mock`
+/// in such a place, and by nothing else that holds the word.
+const QUOTED_AFTER: [&str; 5] = ["not ", "instances of ", " and ", "type ", "got "];
 
-/// The places Python names a type in a message, as what stands before the
-/// name and what after it: a test's double is told by a type whose name
-/// holds `Mock` in one of them, and by nothing else that holds the word.
-/// The bare `not <name>` is read only where the name ends the message, as
-/// it does in Python's own, so a sentence that goes on is none.
-const DOUBLE_FORMS: [(&str, &str); 5] = [
-    ("'", "' object"),
-    ("not '", "'"),
-    ("instances of '", "'"),
-    (" and '", "'"),
+/// Where Python writes a type's name bare in a message: what stands before
+/// it and what after.
+const BARE_FORMS: [(&str, &str); 3] = [
+    ("non-iterable ", " object"),
+    ("instance, ", " found"),
     ("<", " "),
 ];
-const DOUBLE_AT_END: &str = "not ";
 
-/// The path parts that say a file is of a testing package: the standard
-/// library's, and the ones libraries ship beside their own code.
-const TESTING_PARTS: [&str; 3] = ["/unittest/", "/testing/", "/_testing/"];
+/// The path part of the standard library's test package, whose frames are
+/// the test's wherever they stand: a double the answer calls is the test's.
+const TEST_PACKAGE: &str = "/unittest/";
+
+/// The path parts of the testing packages libraries ship beside their own
+/// code. Their frames are the test's where a test calls them, and a
+/// library's where the answer's own frame does.
+const TESTING_PARTS: [&str; 2] = ["/testing/", "/_testing/"];
 
 const HEAD: &str = "Traceback (most recent call last):";
 /// The line that opens and closes a quoted part of a message, as the
@@ -409,7 +412,9 @@ fn frame(line: &str) -> Option<Frame> {
 /// two, so where a message has held the header and a chain's join follows,
 /// the text is not in the grammar. A part of a message between two lines of
 /// three double quotes is passed over whole, the standard library's own
-/// form for a worker's traceback.
+/// form for a worker's traceback, and a text that ends inside such a part
+/// is not in the grammar: one such line alone is a message's own, and what
+/// was passed over after it may have been blocks.
 fn parse(text: &str) -> Option<Vec<Block>> {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut blocks = Vec::new();
@@ -448,7 +453,7 @@ fn parse(text: &str) -> Option<Vec<Block>> {
         let mut quoted = false;
         loop {
             let Some(line) = lines.get(at) else {
-                return headed.then_some(blocks);
+                return (headed && !quoted).then_some(blocks);
             };
             if *line == QUOTE {
                 quoted = !quoted;
@@ -482,9 +487,9 @@ fn test_function(function: &str) -> bool {
 /// the test's where it is entered from outside the file or from frames the
 /// name rule already gave the test: once a frame of `solution.py` under any
 /// other plain name stands before it in its block, the name says nothing,
-/// since an answer may name its own helper `check` or `test_port`.
-fn named_tests(frames: &[Frame]) -> Vec<bool> {
-    let mut other = false;
+/// since an answer may name its own helper `check` or `test_port`. `other`
+/// says such a frame stood before the block's first.
+fn named_tests(frames: &[Frame], mut other: bool) -> Vec<bool> {
     frames
         .iter()
         .map(|frame| {
@@ -503,68 +508,173 @@ fn named_tests(frames: &[Frame]) -> Vec<bool> {
         .collect()
 }
 
+/// **The name rule over a chain.** The last block is the whole stack and is
+/// read by itself. An earlier block opens in the frame that caught its
+/// exception, with nothing above it, so a helper of the answer's named
+/// `check` that catches its own exception would open one as a test by
+/// name. The function a block opens in is still running in the block after
+/// it: where that block does not give the function to the test by name,
+/// the earlier block does not either.
+fn named_blocks(blocks: &[Block]) -> Vec<Vec<bool>> {
+    let mut named: Vec<Vec<bool>> = Vec::with_capacity(blocks.len());
+    for (index, block) in blocks.iter().enumerate().rev() {
+        let opens = block
+            .frames
+            .first()
+            .filter(|frame| frame.path == SOLUTION)
+            .and_then(|frame| frame.function.as_deref())
+            .filter(|function| !function.starts_with('<'));
+        let later = opens.zip(named.last()).and_then(|(function, after)| {
+            blocks[index + 1]
+                .frames
+                .iter()
+                .zip(after)
+                .rev()
+                .find(|(frame, _)| {
+                    frame.path == SOLUTION && frame.function.as_deref() == Some(function)
+                })
+                .map(|(_, by_name)| *by_name)
+        });
+        named.push(named_tests(&block.frames, later == Some(false)));
+    }
+    named.reverse();
+    named
+}
+
+/// A path of a testing package a library ships.
+fn of_testing_package(path: &str) -> bool {
+    TESTING_PARTS.iter().any(|part| path.contains(part))
+}
+
 /// **Each frame's kind.** `solution.py` holds the answer and then the
 /// tests, and the record does not say where the tests begin, so a frame
 /// there is read by its function's name and then by its line: a function
 /// below the record's least test line is the test's own helper. A test's
 /// helper above every failing test is read as the answer's, which the Spec
 /// states as the limit of this reading.
-fn kinds(frames: &[Frame], least_test_line: Option<u64>) -> Vec<Kind> {
+fn kinds(frames: &[Frame], by_name: &[bool], least_test_line: Option<u64>) -> Vec<Kind> {
     let mut named = None;
-    frames
-        .iter()
-        .zip(named_tests(frames))
-        .map(|(frame, by_name)| {
-            if frame.path == SOLUTION {
-                let function = frame.function.as_deref();
-                let kind = match function {
-                    None | Some("<module>") => Kind::Answer,
-                    Some(_) if by_name => Kind::Test,
-                    Some(function) if function.starts_with('<') => {
-                        return named.unwrap_or(Kind::Answer);
-                    }
-                    Some(_) if least_test_line.is_some_and(|least| frame.line > least) => {
-                        Kind::Test
-                    }
-                    Some(_) => Kind::Answer,
-                };
-                named = Some(kind);
-                kind
-            } else if frame.path.starts_with("WORK/") || frame.path == "<call>" {
-                Kind::Runner
-            } else if TESTING_PARTS.iter().any(|part| frame.path.contains(part)) {
-                Kind::Test
-            } else {
-                Kind::Library
+    let mut read: Vec<Kind> = Vec::with_capacity(frames.len());
+    for (index, (frame, by_name)) in frames.iter().zip(by_name).enumerate() {
+        let kind = if frame.path == SOLUTION {
+            let kind = match frame.function.as_deref() {
+                None | Some("<module>") => Some(Kind::Answer),
+                Some(_) if *by_name => Some(Kind::Test),
+                Some(function) if function.starts_with('<') => None,
+                Some(_) if least_test_line.is_some_and(|least| frame.line > least) => {
+                    Some(Kind::Test)
+                }
+                Some(_) => Some(Kind::Answer),
+            };
+            if kind.is_some() {
+                named = kind;
             }
-        })
-        .collect()
+            kind.or(named).unwrap_or(Kind::Answer)
+        } else if frame.path.starts_with("WORK/") || frame.path == "<call>" {
+            Kind::Runner
+        } else if frame.path.contains(TEST_PACKAGE) {
+            Kind::Test
+        } else if of_testing_package(&frame.path) {
+            // The answer's own call into a testing package is a call into
+            // a library, and so is what that call goes on to call there.
+            let above = index
+                .checked_sub(1)
+                .map(|above| (read[above], &frames[above]));
+            match above {
+                Some((Kind::Answer, _)) => Kind::Library,
+                Some((Kind::Library, frame)) if of_testing_package(&frame.path) => Kind::Library,
+                _ => Kind::Test,
+            }
+        } else {
+            Kind::Library
+        };
+        read.push(kind);
+    }
+    read
 }
 
-/// **A source line that is a `raise` statement**: one that opens with it,
-/// `raise(...)` included, or that holds it after the colon of a statement
-/// that opens the line.
-fn raises(source: &str) -> bool {
-    let source = source.trim();
-    let statement = |rest: &str| rest.is_empty() || rest.starts_with(' ') || rest.starts_with('(');
-    if source.strip_prefix("raise").is_some_and(statement) {
-        return true;
-    }
-    COMPOUND_OPENERS
+/// Every block's kinds, the name rule carried back over the chain.
+fn chain_kinds(blocks: &[Block], least_test_line: Option<u64>) -> Vec<Vec<Kind>> {
+    blocks
         .iter()
-        .any(|opener| source.starts_with(opener))
-        && source
-            .match_indices(": raise")
-            .any(|(at, found)| statement(&source[at + found.len()..]))
+        .zip(named_blocks(blocks))
+        .map(|(block, by_name)| kinds(&block.frames, &by_name, least_test_line))
+        .collect()
 }
 
 fn name_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// A source line with each string emptied and its comment cut, so a word
+/// inside either is not read as code. A string that does not close on the
+/// line is cut with the rest of it.
+fn code_of(source: &str) -> String {
+    let mut code = String::new();
+    let mut chars = source.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '#' => break,
+            '\'' | '"' => {
+                while let Some(inside) = chars.next() {
+                    if inside == '\\' {
+                        chars.next();
+                    } else if inside == c {
+                        break;
+                    }
+                }
+                code.push(c);
+                code.push(c);
+            }
+            _ => code.push(c),
+        }
+    }
+    code
+}
+
+/// A dotted name's last part.
+fn last_part(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// **The line raises this exception by its own `raise`.** The word `raise`
+/// outside a string and a comment is the statement, wherever it stands on
+/// the line. It raises this exception where the name after it ends in the
+/// exception's type, where nothing follows it, which raises again what is
+/// being handled, or where a plain name follows with no call, a variable
+/// that holds an exception. A name that is called and is not the type, or
+/// a dotted name that is not, did not raise this exception: the failure
+/// came while the line was building what it meant to raise, and the rows
+/// read it as any other line's.
+fn raises(source: &str, kind: &str) -> bool {
+    let code = code_of(source);
+    code.match_indices("raise").any(|(at, word)| {
+        let rest = &code[at + word.len()..];
+        if code[..at].chars().next_back().is_some_and(name_char)
+            || rest.chars().next().is_some_and(name_char)
+        {
+            return false;
+        }
+        let rest = rest.trim_start_matches(' ');
+        if rest.is_empty() || rest.starts_with(';') {
+            return true;
+        }
+        let rest = rest.trim_start_matches(['(', ' ']);
+        let end = rest
+            .find(|c| !name_char(c) && c != '.')
+            .unwrap_or(rest.len());
+        let (name, after) = rest.split_at(end);
+        if name.is_empty() {
+            return false;
+        }
+        last_part(name) == last_part(kind) || (!name.contains('.') && !after.starts_with('('))
+    })
+}
+
 /// **A message that names a test's double**: a type whose name holds `Mock`
-/// in one of the places Python names a type. The word alone, in a key or a
-/// library's own name, says nothing.
+/// in one of the places Python names a type, the name being the whole run
+/// of letters around the word. The word alone, in a key or a library's own
+/// name, says nothing.
 fn names_double(message: &str) -> bool {
     message.match_indices("Mock").any(|(at, word)| {
         let start = message[..at]
@@ -576,36 +686,68 @@ fn names_double(message: &str) -> bool {
         let tail = &message[at + word.len()..];
         let end = at + word.len() + tail.find(|c| !name_char(c)).unwrap_or(tail.len());
         let (before, after) = (&message[..start], &message[end..]);
-        (after.is_empty() && before.ends_with(DOUBLE_AT_END))
-            || DOUBLE_FORMS
-                .iter()
-                .any(|(left, right)| before.ends_with(left) && after.starts_with(right))
+        match (before.strip_suffix('\''), after.strip_prefix('\'')) {
+            (Some(before), Some(after)) => {
+                after.starts_with(" object")
+                    || QUOTED_AFTER.iter().any(|lead| before.ends_with(lead))
+                    || (before.ends_with(": ") && message.contains("operand type"))
+            }
+            _ => {
+                (after.is_empty() && before.ends_with("not "))
+                    || (before.is_empty() && after.starts_with(" object has no attribute"))
+                    || BARE_FORMS
+                        .iter()
+                        .any(|(left, right)| before.ends_with(left) && after.starts_with(right))
+            }
+        }
+    })
+}
+
+/// **The line calls the name after a dot, on something that is not `self`
+/// or `cls`**: `statistics.mode(...)` inside the answer's own `mode`. The
+/// callee is then the other thing's, whatever the answer named its own.
+fn called_of_another(source: &str, name: &str) -> bool {
+    let code = code_of(source);
+    let call = format!(".{name}(");
+    code.match_indices(&call).any(|(at, _)| {
+        let before = &code[..at];
+        let start = before
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| name_char(*c))
+            .last()
+            .map_or(at, |(index, _)| index);
+        let receiver = &before[start..];
+        !(receiver == "self" || receiver == "cls") || before[..start].ends_with('.')
     })
 }
 
 /// **A signature message whose callee is the answer's own**: the name
 /// before the first `()` is a function of the answer's seen in the record,
 /// or names one before a `<locals>`, which is how a function defined inside
-/// it is named.
-fn own_callee(message: &str, own: &BTreeSet<String>) -> bool {
+/// it is named, and the raising frame's line does not call that name on
+/// another thing.
+fn own_callee(message: &str, own: &BTreeSet<String>, source: Option<&str>) -> bool {
     let Some(at) = message.find("()") else {
         return false;
     };
     let callee = message[..at].rsplit(' ').next().unwrap_or("");
     let parts: Vec<&str> = callee.split('.').collect();
-    match parts.as_slice() {
+    let fits = match parts.as_slice() {
         [name] => own.contains(*name),
         parts => parts
             .windows(2)
             .any(|pair| pair[1] == "<locals>" && own.contains(pair[0])),
-    }
+    };
+    fits && !source.is_some_and(|source| called_of_another(source, last_part(callee)))
 }
 
-/// **An attribute the answer's own object lacks**: the message is of an
-/// object's attribute, and the source line asks `self` for that name, so
-/// the object is of the class whose method is running, in the answer's
-/// frame.
-fn own_attribute(message: &str, source: &str) -> bool {
+/// **An attribute missing on `self`**: the message is of an object's
+/// attribute, and the source line asks `self` for that name, in the
+/// answer's frame. The class is the answer's, and the text does not say
+/// whether the attribute was the answer's to define or one a library's
+/// class it extends was taken to hold.
+fn attribute_of_self(message: &str, source: &str) -> bool {
     const FORM: &str = "' object has no attribute '";
     let Some(name) = message
         .find(FORM)
@@ -664,39 +806,77 @@ fn sort_traceback(
     if !of_the_file(&blocks[last]) {
         return unread(TRACEBACK_UNREAD);
     }
-    let kinds: Vec<Vec<Kind>> = blocks
-        .iter()
-        .map(|block| kinds(&block.frames, least_test_line))
-        .collect();
-    // **Which block is read.** The last block is the exception that ended
-    // the test. Where the answer raised it by its own `raise`, and the block
-    // before opens in the answer's frame, the answer caught that earlier
-    // exception and said its own word about it: the earlier one is the
-    // failure. Where the last block is no `raise` of the answer's, the
-    // answer went on after what it caught and failed anew, and the last
-    // block is the failure.
-    let raised_by_answer = |at: usize| {
-        kinds[at].last() == Some(&Kind::Answer)
-            && blocks[at]
-                .frames
-                .last()
-                .and_then(|frame| frame.source.as_deref())
-                .is_some_and(raises)
-    };
-    let mut at = last;
-    while at > 0 && raised_by_answer(at) && kinds[at - 1].first() == Some(&Kind::Answer) {
-        at -= 1;
-    }
-    let block = &blocks[at];
+    let kinds = chain_kinds(blocks, least_test_line);
+    let (row, at) = read_chain(blocks, &kinds, own, last);
     let raising = *kinds[at]
         .last()
         .expect("the block read holds a frame: the last block one of the file's, an earlier one the answer's");
-    let in_answer = kinds[last].contains(&Kind::Answer);
-    let row = traceback_row(block, raising, in_answer, own);
     Some(Read {
         row,
-        seen: Some((block.kind.clone(), raising.name(), in_answer)),
+        seen: Some((
+            blocks[at].kind.clone(),
+            raising.name(),
+            kinds[at].contains(&Kind::Answer),
+        )),
     })
+}
+
+/// **The block is the answer's own word about the failure before it**: its
+/// own `raise` of the exception, in its own frame, or a `SystemExit`,
+/// which is the answer ending the run over what it caught.
+fn answers_word(block: &Block, kinds: &[Kind]) -> bool {
+    block.kind == "SystemExit"
+        || (kinds.last() == Some(&Kind::Answer)
+            && block
+                .frames
+                .last()
+                .and_then(|frame| frame.source.as_deref())
+                .is_some_and(|source| raises(source, &block.kind)))
+}
+
+/// **Which block is read**, for the chain that ends at block `upto`: the
+/// row, and the block it was read at.
+///
+/// The last block is the exception that ended the test. Where the block
+/// before it opens in the answer's frame, the answer caught that earlier
+/// exception, and the chain to it is read in its turn. Then:
+/// - the later block is the answer's own word about what it caught: the
+///   earlier reading is the failure;
+/// - it is not, and the earlier reading is a wrong library call, or is
+///   `two-failures` already, while the later block is of another class:
+///   the text shows two failures, a call the library does not hold and a
+///   fault in the handler or the `finally` that followed, and does not say
+///   which failed the task. That is `two-failures`, and never the later
+///   one by default;
+/// - otherwise the answer went on after what it caught, a fallback or a
+///   guarded step, and failed anew: the later block is the failure.
+fn read_chain(
+    blocks: &[Block],
+    kinds: &[Vec<Kind>],
+    own: &BTreeSet<String>,
+    upto: usize,
+) -> (Row, usize) {
+    let raising = *kinds[upto].last().expect(
+        "a block read holds a frame: the last one of the file's, an earlier one the answer's",
+    );
+    let here = traceback_row(
+        &blocks[upto],
+        raising,
+        kinds[upto].contains(&Kind::Answer),
+        own,
+    );
+    if upto == 0 || kinds[upto - 1].first() != Some(&Kind::Answer) {
+        return (here, upto);
+    }
+    let (before, at) = read_chain(blocks, kinds, own, upto - 1);
+    if answers_word(&blocks[upto], &kinds[upto]) {
+        return (before, at);
+    }
+    let undecided = before.class == Class::WrongLibraryCall || before.rule == TWO_FAILURES.rule;
+    if undecided && here.class != Class::WrongLibraryCall {
+        return (TWO_FAILURES, upto);
+    }
+    (here, upto)
 }
 
 /// **The traceback rows, in the Spec's order**, the first that fits giving
@@ -710,7 +890,13 @@ fn traceback_row(block: &Block, raising: Kind, in_answer: bool, own: &BTreeSet<S
         .and_then(|frame| frame.source.as_deref());
     let holds = |forms: &[&str]| forms.iter().any(|form| message.contains(form));
     if kind == "AssertionError" {
-        if raising == Kind::Library && in_answer {
+        // A testing package's helper raises it on a comparison that failed,
+        // whoever called the helper: a failed check, not a library's own.
+        let of_testing = block
+            .frames
+            .last()
+            .is_some_and(|frame| of_testing_package(&frame.path));
+        if raising == Kind::Library && in_answer && !of_testing {
             return LIBRARY_ASSERTION;
         }
         return ASSERTION;
@@ -721,8 +907,7 @@ fn traceback_row(block: &Block, raising: Kind, in_answer: bool, own: &BTreeSet<S
     if OS_TYPES.contains(&kind) {
         return OS_ERROR;
     }
-    let raises = source.is_some_and(raises);
-    if raising == Kind::Answer && raises {
+    if raising == Kind::Answer && source.is_some_and(|source| raises(source, kind)) {
         return ANSWER_RAISED;
     }
     if !in_answer {
@@ -743,11 +928,14 @@ fn traceback_row(block: &Block, raising: Kind, in_answer: bool, own: &BTreeSet<S
         if message.contains("NoneType") {
             return NONE_VALUE;
         }
-        let own_attribute = kind == "AttributeError"
-            && raising == Kind::Answer
-            && source.is_some_and(|source| own_attribute(message, source));
-        if own_attribute || (holds(&SIGNATURE_FORMS) && own_callee(message, own)) {
+        if holds(&SIGNATURE_FORMS) && own_callee(message, own, source) {
             return OWN_NAME;
+        }
+        if kind == "AttributeError"
+            && raising == Kind::Answer
+            && source.is_some_and(|source| attribute_of_self(message, source))
+        {
+            return ATTRIBUTE_OF_SELF;
         }
         if holds(&SIGNATURE_FORMS) {
             return SIGNATURE;
@@ -901,7 +1089,13 @@ fn text<T: Serialize>(line: &T) -> String {
 fn task_of(row: &Map<String, Value>) -> Result<String, String> {
     match row.get("task_id") {
         Some(Value::String(task)) => Ok(task.clone()),
-        Some(number @ Value::Number(_)) => Ok(number.to_string()),
+        // A whole number of 64 bits is written back digit for digit. Any
+        // other number is read as a float, which would name another task
+        // than the file did.
+        Some(Value::Number(number)) if number.is_i64() || number.is_u64() => Ok(number.to_string()),
+        Some(Value::Number(_)) => {
+            Err("the line's `task_id` is a number that is no whole number of 64 bits".to_string())
+        }
         Some(_) => Err("the line's `task_id` is neither a string nor a number".to_string()),
         None => Err("the line carries no `task_id`".to_string()),
     }
@@ -990,26 +1184,22 @@ fn sort_record(
     }
     // The least line of any frame that is the test's by name, over every
     // traceback of the record that parses.
-    let blocks = || {
+    let chains = || {
         tracebacks
             .iter()
-            .filter_map(|traceback| traceback.blocks.as_ref())
-            .flatten()
+            .filter_map(|traceback| traceback.blocks.as_deref())
     };
-    let least_test_line = blocks()
-        .flat_map(|block| block.frames.iter().zip(named_tests(&block.frames)))
+    let least_test_line = chains()
+        .flat_map(|blocks| blocks.iter().zip(named_blocks(blocks)))
+        .flat_map(|(block, by_name)| block.frames.iter().zip(by_name))
         .filter(|(_, by_name)| *by_name)
         .map(|(frame, _)| frame.line)
         .min();
     // The answer's functions seen: the name of every frame that is the
     // answer's, by which a callee is known as the answer's own.
-    let own: BTreeSet<String> = blocks()
-        .flat_map(|block| {
-            block
-                .frames
-                .iter()
-                .zip(kinds(&block.frames, least_test_line))
-        })
+    let own: BTreeSet<String> = chains()
+        .flat_map(|blocks| blocks.iter().zip(chain_kinds(blocks, least_test_line)))
+        .flat_map(|(block, kinds)| block.frames.iter().zip(kinds))
         .filter(|(frame, kind)| frame.path == SOLUTION && *kind == Kind::Answer)
         .filter_map(|(frame, _)| frame.function.clone())
         .filter(|function| !function.starts_with('<'))
