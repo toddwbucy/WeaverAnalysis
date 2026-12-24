@@ -19,12 +19,18 @@
 //! stage whose names are not given is not read and has no member.
 //!
 //! **A `false` is written only where the record can say no.** A stage a
-//! turn does not show is `false` where the copy holds the turn whole and the
-//! run holds a `loop.ask`, and has no member otherwise: a turn cut off may
-//! have lost the ask, and a run that holds no `loop.ask` may be older than
-//! the kind, as `turns.rs` reads it. A diagnostic record refuses, since its
-//! vocabulary does not name the kind. Each run's total carries what `runs`
-//! says of the run, in its words, read by its own reader.
+//! line of the turn shows is `true`. One no line shows is `false` only where
+//! the run holds a `loop.ask`, the copy holds the turn whole, and every line
+//! that may have shown the stage was read to its end ([`Stages::finish`]
+//! holds the rule, once). Otherwise the stage has no member: a turn cut off
+//! may have lost the ask, a run that holds no `loop.ask` may be older than
+//! the kind, as `turns.rs` reads it, and an ask that cannot be read, a
+//! query that names none, a value that is unread, an answer without the
+//! column named and an answer cut at its bound may each have held what the
+//! stage asks for. A diagnostic record refuses, since its vocabulary does
+//! not name the kind. Each run's total says of how many turns each stage is
+//! `true`, `false` and unsaid, and carries what `runs` says of the run, in
+//! its words, read by its own reader.
 //!
 //! **Used and Flipped are not read.** Each needs the grader's verdict on the
 //! turn's task, and the trace names no task on a turn. [`Stages::finish`]
@@ -80,12 +86,25 @@ impl Results {
     /// `"0"` the string of one digit. A result value is `null`, an integer, a
     /// string or a `json` column's value (the loop contract's section 2.2),
     /// and each is named this way.
-    pub fn new(query: &str, column: &str, value: &str) -> Self {
-        Self {
+    ///
+    /// **`null` refuses.** A `null` in a column is no value, so it names no
+    /// way a result ended, and every row that holds a value would count as
+    /// one of another type.
+    pub fn new(query: &str, column: &str, value: &str) -> Result<Self, String> {
+        let value =
+            serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_string()));
+        if value.is_null() {
+            return Err(
+                "--failed-value null names no value: a `null` in a column is no value, so it \
+                 says of no result that it failed"
+                    .to_string(),
+            );
+        }
+        Ok(Self {
             query: query.to_string(),
             column: column.to_string(),
-            value: serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_string())),
-        }
+            value,
+        })
     }
 }
 
@@ -128,8 +147,9 @@ pub struct ResultsTally {
     /// Answers that hold a failed result.
     pub failed: usize,
     /// Rows whose column of the name holds a value, not `null`, of another
-    /// JSON type than the value given: no such row can match, so a count
-    /// here beside no `failed` says the value was given in the wrong type.
+    /// type than the value given, an integer and a real number being two:
+    /// no such row can match, so a count here beside no `failed` says the
+    /// value was given in the wrong type.
     pub other_type: usize,
     /// Answers whose `more` is `true`: the member stopped before a row, so
     /// a failed result may stand in a row the answer does not hold.
@@ -183,13 +203,17 @@ pub struct TurnLine {
     /// known to be, per `turns.rs`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_kind: Option<TurnKind>,
-    /// Whether the copy holds the turn whole, per `turns.rs`: its
-    /// `turn.started` stands, its `turn.closed` landed, and no sequence
-    /// between them is missing.
+    /// Whether the copy holds the turn whole, as `Turns::whole` says it:
+    /// its `turn.started` stands, its `turn.closed` landed, and no line was
+    /// lost while its bracket was the open one.
     pub whole: bool,
+    /// The turn's `loop.ask` lines whose ask cannot be read.
+    pub loop_asks_unread: usize,
+    /// The turn's query asks that name no query.
+    pub unnamed: usize,
     /// Present where the caller named how a failed result shows and the
     /// record can say: `true` where a line held shows it, and `false` only
-    /// where the turn is whole and the run holds a `loop.ask`.
+    /// by the rule of [`Stages::finish`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<bool>,
     /// Present, as `found` is, where the caller named the docs search and
@@ -219,6 +243,31 @@ pub struct Named {
     pub asks: usize,
 }
 
+/// Of how many of a run's turns a stage is said `true`, said `false`, and
+/// not said. The three sum to the run's turns.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Said {
+    #[serde(rename = "true")]
+    pub yes: usize,
+    #[serde(rename = "false")]
+    pub no: usize,
+    pub unsaid: usize,
+}
+
+impl Said {
+    fn of<'a>(stages: impl Iterator<Item = &'a Option<bool>>) -> Self {
+        let mut said = Self::default();
+        for stage in stages {
+            match stage {
+                Some(true) => said.yes += 1,
+                Some(false) => said.no += 1,
+                None => said.unsaid += 1,
+            }
+        }
+        said
+    }
+}
+
 /// One run's totals, its last line.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Total {
@@ -240,16 +289,17 @@ pub struct Total {
     pub loop_asks: usize,
     /// Those whose payload is absent or no object, or whose `ask` is absent
     /// or no string: which ask each is cannot be read, so it stands in no
-    /// other count.
+    /// other count. It is the turns' own counts and those that name no turn.
     pub loop_asks_unread: usize,
-    /// The turns each stage is true of, each stage counted by itself, and
-    /// absent where the run holds no `loop.ask`.
+    /// The turns each stage is said `true` of, said `false` of, and not
+    /// said of, each stage counted by itself, and absent where the run holds
+    /// no `loop.ask`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub seen: Option<usize>,
+    pub seen: Option<Said>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub asked: Option<usize>,
+    pub asked: Option<Said>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub found: Option<usize>,
+    pub found: Option<Said>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub results: Option<ResultsTally>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -260,7 +310,8 @@ pub struct Total {
     /// Query asks in a turn whose `arguments` name no query.
     pub unnamed: usize,
     /// Query asks that name no turn: each is given to no turn and stands in
-    /// no other count.
+    /// no other count. Where one stands, or an ask that cannot be read
+    /// names no turn, no turn of the run says `false`.
     pub without_turn: usize,
     /// `true` where the run was read from a run's file that is not clean
     /// (section 5), so the counts are of the lines the copy holds.
@@ -280,6 +331,8 @@ struct Turn {
     turn: String,
     results: ResultsTally,
     docs: DocsTally,
+    loop_asks_unread: usize,
+    unnamed: usize,
 }
 
 #[derive(Debug, Default)]
@@ -291,10 +344,10 @@ struct Run {
     judge: Turns,
     queries: Vec<Named>,
     named: HashMap<String, usize>,
-    unnamed: usize,
     without_turn: usize,
     loop_asks: usize,
-    loop_asks_unread: usize,
+    /// The asks that cannot be read and name no turn.
+    unread_without_turn: usize,
     /// The run holds a `replay.opened`.
     replay: bool,
 }
@@ -324,12 +377,16 @@ pub struct Stages {
     inventory: Inventory,
 }
 
-/// The name of a value's JSON type.
+/// The name of a value's type: JSON's six, with a number told as an integer
+/// or a real number. **An integer never equals a real number** (the loop
+/// contract's section 2.2 compares so, and JSON values here do), so `0.0`
+/// given against a column of integers is a value of another type.
 fn type_of(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
         Value::Bool(_) => "boolean",
-        Value::Number(_) => "number",
+        Value::Number(number) if number.is_f64() => "real",
+        Value::Number(_) => "integer",
         Value::String(_) => "string",
         Value::Array(_) => "array",
         Value::Object(_) => "object",
@@ -408,7 +465,10 @@ impl Stages {
         // may have been a query, so it is not passed over in silence.
         let ask = payload.and_then(|payload| string_at(payload, "ask"));
         let (Some(payload), Some(ask)) = (payload, ask) else {
-            run.loop_asks_unread += 1;
+            match turn {
+                Some(turn) => run.turns[turn].loop_asks_unread += 1,
+                None => run.unread_without_turn += 1,
+            }
             return;
         };
         if ask != QUERY {
@@ -424,7 +484,7 @@ impl Stages {
             return;
         };
         let Some(name) = string_at(payload, "arguments.name") else {
-            run.unnamed += 1;
+            run.turns[turn].unnamed += 1;
             return;
         };
         match run.named.get(&name) {
@@ -511,14 +571,30 @@ impl Stages {
         self.runs
             .into_iter()
             .map(|run| {
-                // **A run that holds no `loop.ask` says nothing of a
-                // stage.** A record from before the kind holds none in any
-                // turn, as `turns.rs` reads it, so its absence is not
-                // evidence that no loop asked.
+                // **A `false` is written only where the record can say
+                // no**, the one rule of section 11. A stage is `true` where
+                // a line of the turn shows it. It is `false` only where all
+                // of these hold, and has no member otherwise:
+                //
+                // 1. the run holds a `loop.ask`: a record from before the
+                //    kind holds none in any turn, as `turns.rs` reads it;
+                // 2. the copy holds the turn whole: the lines a cut turn
+                //    lost may have held the ask;
+                // 3. every line that may have shown the stage was read to
+                //    its end. An ask that cannot be read and a query that
+                //    names none may have been the stage's own, in this turn
+                //    or, naming no turn, in any. A value that is unread may
+                //    have held a row. An answer without the column named
+                //    says nothing of a failed result, and one cut at its
+                //    bound may hold one in a row it does not carry.
+                //
+                // A docs answer with no row and `more` is read to its end:
+                // the loop was shown no row, and that is Found's `false`.
                 let kind_held = run.loop_asks > 0;
+                let apart = run.without_turn > 0 || run.unread_without_turn > 0;
                 let mut sum_results = ResultsTally::default();
                 let mut sum_docs = DocsTally::default();
-                let (mut seen, mut asked, mut found, mut whole_turns) = (0, 0, 0, 0);
+                let (mut whole_turns, mut unread, mut unnamed) = (0, run.unread_without_turn, 0);
                 let turns: Vec<TurnLine> = run
                     .turns
                     .iter()
@@ -532,21 +608,20 @@ impl Stages {
                         sum_docs.with_rows += held.docs.with_rows;
                         sum_docs.more += held.docs.more;
                         sum_docs.more_and_no_row += held.docs.more_and_no_row;
-                        let shown = [
-                            held.results.failed > 0,
-                            held.docs.forms.asks > 0,
-                            held.docs.with_rows > 0,
-                        ];
-                        seen += usize::from(shown[0]);
-                        asked += usize::from(shown[1]);
-                        found += usize::from(shown[2]);
+                        unread += held.loop_asks_unread;
+                        unnamed += held.unnamed;
                         let whole = run.judge.whole(&held.turn);
                         whole_turns += usize::from(whole);
-                        // **A stage a turn shows is `true`. One it does not
-                        // show is `false` only where the turn is whole**:
-                        // the lines a cut turn lost may have held the ask.
-                        let stage = |named: bool, shown: bool| {
-                            (named && kind_held && (shown || whole)).then_some(shown)
+                        // What a line of the turn could not be read to say,
+                        // of any stage and then of each.
+                        let any = apart || held.loop_asks_unread > 0 || held.unnamed > 0;
+                        let seen_unread = held.results.forms.unread > 0
+                            || held.results.without_column > 0
+                            || held.results.more > 0;
+                        let found_unread = held.docs.forms.unread > 0;
+                        let stage = |named: bool, shown: bool, unread: bool| {
+                            (named && (shown || (kind_held && whole && !any && !unread)))
+                                .then_some(shown)
                         };
                         let joined = verdict(&run.run, &held.turn);
                         TurnLine {
@@ -555,9 +630,11 @@ impl Stages {
                             turn: held.turn.clone(),
                             turn_kind: run.judge.apart(Some(&held.turn)),
                             whole,
-                            seen: stage(results, shown[0]),
-                            asked: stage(docs, shown[1]),
-                            found: stage(docs, shown[2]),
+                            loop_asks_unread: held.loop_asks_unread,
+                            unnamed: held.unnamed,
+                            seen: stage(results, held.results.failed > 0, seen_unread),
+                            asked: stage(docs, held.docs.forms.asks > 0, false),
+                            found: stage(docs, held.docs.with_rows > 0, found_unread),
                             task: joined.as_ref().map(|joined| joined.task.clone()),
                             used: joined.as_ref().and_then(|joined| joined.used),
                             flipped: joined.as_ref().and_then(|joined| joined.flipped),
@@ -577,14 +654,17 @@ impl Stages {
                     turns: turns.len(),
                     whole_turns,
                     loop_asks: run.loop_asks,
-                    loop_asks_unread: run.loop_asks_unread,
-                    seen: (results && kind_held).then_some(seen),
-                    asked: (docs && kind_held).then_some(asked),
-                    found: (docs && kind_held).then_some(found),
+                    loop_asks_unread: unread,
+                    seen: (results && kind_held)
+                        .then(|| Said::of(turns.iter().map(|turn| &turn.seen))),
+                    asked: (docs && kind_held)
+                        .then(|| Said::of(turns.iter().map(|turn| &turn.asked))),
+                    found: (docs && kind_held)
+                        .then(|| Said::of(turns.iter().map(|turn| &turn.found))),
                     results: results.then_some(sum_results),
                     docs: docs.then_some(sum_docs),
                     queries: run.queries,
-                    unnamed: run.unnamed,
+                    unnamed,
                     without_turn: run.without_turn,
                     unvouched: None,
                 };
@@ -595,11 +675,12 @@ impl Stages {
 }
 
 /// Count one ask under the form of its `value`, and answer the answer and
-/// its rows where it has them. An object holding a list at `rows` is an
-/// answer; one holding `refused` and no such list is a refusal; `null` is
-/// the member not answering; and anything else is read as nothing: an absent
-/// `value`, one in the digest form, one that does not read as a value, and
-/// one of another shape.
+/// its rows where it has them. An object holding a list of lists at `rows`
+/// is an answer; one holding `refused` and no list there is a refusal;
+/// `null` is the member not answering; and anything else is read as nothing:
+/// an absent `value`, one in the digest form, one that does not read as a
+/// value, one whose `rows` holds a row that is no list, and one of another
+/// shape.
 fn form<'a>(
     value: Option<&'a Value>,
     forms: &mut Forms,
@@ -607,17 +688,15 @@ fn form<'a>(
     forms.asks += 1;
     match value {
         Some(Value::Null) => forms.unanswered += 1,
-        Some(Value::Object(answer)) => {
-            if let Some(Value::Array(rows)) = answer.get("rows") {
+        Some(Value::Object(answer)) => match answer.get("rows") {
+            Some(Value::Array(rows)) if rows.iter().all(Value::is_array) => {
                 forms.answered += 1;
                 return Some((answer, rows));
             }
-            if answer.contains_key("refused") {
-                forms.refused += 1;
-            } else {
-                forms.unread += 1;
-            }
-        }
+            Some(Value::Array(_)) => forms.unread += 1,
+            _ if answer.contains_key("refused") => forms.refused += 1,
+            _ => forms.unread += 1,
+        },
         _ => forms.unread += 1,
     }
     None

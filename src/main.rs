@@ -297,7 +297,10 @@ fn run_stages(rest: &[String]) -> std::process::ExitCode {
     let [docs, query, column, value] = flags;
     let results = match (query, column, value) {
         (Some(query), Some(column), Some(value)) => {
-            Some(weaver_analysis::stages::Results::new(query, column, value))
+            match weaver_analysis::stages::Results::new(query, column, value) {
+                Ok(results) => Some(results),
+                Err(why) => return refuse(why),
+            }
         }
         (None, None, None) => None,
         _ => return refuse(USAGE.into()),

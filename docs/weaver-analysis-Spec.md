@@ -2118,11 +2118,17 @@ An earlier turn with the wind-down's shape is `unsettled` too, since no harness 
 one. Section 7 says what WeaverAgent would write to settle the first two.
 
 **Whether the copy holds a turn whole is given to a reader that asks it**, as
-`Turns::whole`, as of 2026-12-24: the turn's `turn.started` stands, every line of the
-run from there to its `turn.closed` follows the one before it, and that close landed.
-It is the second condition of the rule above with the close beside it, and no reading
-of this section changes by it. `stages` reads it, since it too reads what a turn does
-not hold (section 11).
+`Turns::whole`, as of 2026-12-24: the turn's `turn.started` is the first line that
+names it, its `turn.closed` landed, and no line of the run failed to follow the one
+before it while the turn's bracket was the open one. It is the second condition of the
+rule above with the close beside it, and no reading of this section changes by it.
+`stages` reads it, since it too reads what a turn does not hold (section 11). **The
+open bracket is the turn last started, until a close lands**, so a line lost is laid to
+that turn alone. The harness runs one turn at a time, and on its records that is every
+line from a turn's start to its close. A record that held two turns open at once is
+checked for the later one: a line lost after the second start does not clear the first,
+which may then read whole. No writer known writes such a record, and the check is not
+widened here.
 
 ```graph
 node: analysis-wind-down-turn-is-counted-apart
@@ -3061,7 +3067,8 @@ trace dependency, rather than through a new link from this crate.
     left off the total;
   - an ask is counted under one of four forms by its `value`, and Asked holds whatever
     the form, watched to fail when a `null` is an answer, when a refusal is unread, when
-    an unread ask is not counted, and when Asked asks for an answer;
+    an unread ask is not counted, when Asked asks for an answer, and when a row that is
+    no list is taken;
   - Seen reads every column of the name given, for a value equal as JSON values are, and
     an answer with no such column is counted, watched to fail when only the first column
     of the name is read, when a value is compared by its spelling, when `without_column`
@@ -3069,10 +3076,22 @@ trace dependency, rather than through a new link from this crate.
   - a query ask is told by its `ask` and its query by its `arguments`' `name`, each as
     the string it holds, watched to fail when `ask` is read by its spelling, when any
     ask naming the query is read, when an ask naming none is not counted, when a query
-    of another name counts for the docs search, and when the names are put in byte
-    order;
-  - a query ask that names no turn is given to none and counted, watched to fail when it
-    is given to the run's last turn and when it is not counted;
+    of another name counts for the docs search, when the names are put in byte order,
+    and when the turns' unnamed asks are left out of the total;
+  - a query ask that names no turn is given to none and counted, and no turn says
+    `false` beside it, watched to fail when it is given to the run's last turn, when it
+    is not counted, and when a turn of such a run says `false`;
+  - a stage is `false` only where every line that may have shown it was read to its
+    end, over thirteen turns that each hold one such line or a line that shows the
+    stage beside it, and over one mistyped column name, watched to fail when `false` is
+    said beside an ask that cannot be read, beside a query that names none, beside an
+    unread docs value, beside an unread results value, beside an answer without the
+    column, and beside a cut results answer, when nothing is said of a stage a line
+    shows, and when nothing is said beside a refusal;
+  - a total says of how many turns each stage is `true`, `false` and not said, the
+    three summing to the turns, watched to fail when a stage not said is counted
+    `false`, when the `true` alone is counted, and when one stage's counts are written
+    for another;
   - every run is read by itself, over one record, two inputs and standard input, a line
     with no `session` is read, and a record with no run refuses, watched to fail when
     the runs are read as one, when the reading stops at the second run, when a `session`
@@ -3097,20 +3116,24 @@ trace dependency, rather than through a new link from this crate.
     total, WeaverAgent's real two-load record among them, and a run that holds the kind
     in any ask says `false`, watched to fail when
     `false` is said in a run that holds none, when a stage is counted on such a run's
-    total, when only a query is the kind, and when only an ask in a turn is;
+    total, when only a query is the kind, when only an ask in a turn is, and when
+    `false` is said beside an ask that cannot be read and names no turn;
   - a value of another JSON type than the one given matches nothing and its rows are
     counted, a `null` apart, each row once, watched to fail when a `null` is counted,
     when a value of the type given that differs is counted, when each column is
-    counted, when a turn's count is left out of the total, and when `false` is read as
-    0;
+    counted, when a turn's count is left out of the total, when `false` is read as 0,
+    when an integer and a real number are one type, and when `null` is taken for a
+    value;
   - an answer cut at its bound is counted by its role, and a docs answer with no row
     and `more` is not Found, watched to fail when it is found, when every answer that
     holds `more` is counted, when every cut answer is counted as holding no row, when
-    the results' count is left out, and when a turn's counts are left out of the total;
+    the results' count is left out, when a turn's counts are left out of the total, and
+    when Seen is `false` beside a cut results answer;
   - a `loop.ask` whose ask cannot be read is counted, in a turn or in none, watched to
     fail when it is not counted, when only an absent payload is, when only the asks
-    that read are counted as `loop_asks`, and when it is counted as a query without a
-    turn;
+    that read are counted as `loop_asks`, when it is counted as a query without a turn,
+    when a turn's own count is left off its line, and when the turns' counts are left
+    out of the total;
   - a total counts turns and a tally counts answers, watched to fail when Found, Seen
     or Asked is summed over answers, when an answer's rows are counted, when an answer
     with no row is passed over where it lacks the column, and when a turn's count of
@@ -4223,21 +4246,51 @@ named as an integer: `1.0` is a real number, which no answer holds.
 such a column holds, and `--failed-value 0` is how its false is named. `true` and
 `false` stay JSON's own, since a `json` column may hold one. **Nothing is mapped in
 silence, and a value given in the wrong type shows**: `other_type` counts the rows whose
-column of the name holds a value of another JSON type than the one given (below).
+column of the name holds a value of another type than the one given (below). **An
+integer and a real number are two types there**: an integer never equals a real number,
+so `0.0` given against a column of integers matches nothing and every such row is
+counted. **`--failed-value null` refuses.** A `null` in a column is no value, so it
+says of no result that it failed, and every row that holds a value would be of another
+type.
 
-**A `false` is written only where the record can say no.** A stage is `true` of a turn
-where a line held shows it. A stage no line held shows is `false` only where the copy
-holds the turn whole and the run holds a `loop.ask`. Otherwise the stage has no member:
+**A `false` is written only where the record can say no. This is the one rule for every
+stage.** A stage is `true` of a turn where a line of the turn shows it. It is `false`
+only where all three of these hold, and otherwise it has no member:
+1. **the run holds a `loop.ask`**, of any ask, in a turn or in none;
+2. **the copy holds the turn whole**;
+3. **every line that may have shown the stage was read to its end.** A line was not
+   where it is:
+   - a `loop.ask` of the turn whose ask cannot be read, or a query ask of the turn that
+     names no query, its arguments in the digest form among them. Either may have been
+     the docs search or the results query, so it says nothing of all three stages;
+   - a `loop.ask` that names no turn and is a query ask or cannot be read. Which turn
+     asked it is not said, so no turn of the run says `false` of any stage;
+   - for Found, a query ask naming `--docs` whose value is unread. It is Asked, and
+     whether it held a row is not read;
+   - for Seen, a query ask naming `--results` whose value is unread, an answer whose
+     `columns` hold no column of the name given, and an answer whose `more` is `true`:
+     a row it does not carry may hold a failed result. So one mistyped column name
+     leaves every turn that read results unsaid, and makes none "not seen".
+
+**A refusal and a `null` are read to their end**: the member answered that it showed the
+loop nothing, so the stage is `false` beside one. **A docs answer with no row and `more`
+`true` is read to its end too**: the loop was shown no row, which is Found's `false`
+(the rules, below). A stage a line shows stays `true` whatever else the turn holds, and
+a turn's line carries what says why a stage is not said: `whole`, its own
+`loop_asks_unread` and `unnamed`, `unread` under `docs`, and `unread`, `without_column`
+and `more` under `results`. What the first two conditions mean:
 - **A turn the copy does not hold whole says so, `whole` `false`, and no stage of it is
   `false`.** A turn is whole by section 5's turn rule (`Turns::whole` in
-  `src/turns.rs`): its `turn.started` stands, every line of the run from there to its
-  `turn.closed` follows the one before it, and that close landed. A record cut off
-  inside a turn, a line lost inside one and a drain begun after a turn's start may each
-  have taken the ask, so of such a turn the reading says what it holds and no more. The
-  run's total counts the whole turns, `whole_turns`, and carries **what `runs` says of
-  the run, in its words**: `loaded`, `unloaded` and `whole`, read by `runs`' own reader
-  (`src/inventory.rs`) over the same lines, and `whole` `false` where the run's file is
-  not clean, as `runs` says it.
+  `src/turns.rs`): its `turn.started` is the first line that names it, its `turn.closed`
+  landed, and no line of the run failed to follow the one before it while the turn's
+  bracket was the open one. A record cut off inside a turn, a line lost inside one and
+  a drain begun after a turn's start may each have taken the ask, so of such a turn the
+  reading says what it holds and no more. A line lost is laid to the open bracket
+  alone, the turn last started, and section 5 says what that does not check: two turns
+  open at once. The run's total counts the whole turns, `whole_turns`, and carries
+  **what `runs` says of the run, in its words**: `loaded`, `unloaded` and `whole`, read
+  by `runs`' own reader (`src/inventory.rs`) over the same lines, and `whole` `false`
+  where the run's file is not clean, as `runs` says it.
 - **A serving run that holds no `loop.ask` says nothing of a stage.** A record from
   before the kind holds none in any turn, as section 5's turn rule reads it, so no ask
   is not evidence that no loop asked. The stage members are absent from each of its
@@ -4267,10 +4320,11 @@ not know the names finds them.
   whose `ask` is the string `query`. It **names** the query N where its `arguments` is
   an object whose `name` is the string N. Both are read as the strings they hold and
   not by their spelling, as section 5 reads a close.
-- **Its form** is one of four, by its `value`: **answered**, an object holding a list at
-  `rows`; **refused**, an object holding `refused` and no such list; **unanswered**,
-  `null`; and **unread**, anything else: no `value`, the digest form, a value that does
-  not read, or another shape. Nothing is read from an unread ask, and it is counted.
+- **Its form** is one of four, by its `value`: **answered**, an object holding at `rows`
+  a list whose every element is a list; **refused**, an object holding `refused` and no
+  list at `rows`; **unanswered**, `null`; and **unread**, anything else: no `value`, the
+  digest form, a value that does not read, a `rows` that holds a row that is no list, or
+  another shape. Nothing is read from an unread ask, and it is counted.
 - **Asked** is true of a turn that holds a query ask naming `--docs`, whatever its form:
   the loop asked, whether or not the member answered.
 - **Found** is true of a turn that holds an answered query ask naming `--docs` whose
@@ -4280,7 +4334,7 @@ not know the names finds them.
   row, and the loop was shown none. Found is what the loop was shown, so it is false,
   and the answer is counted apart, `more_and_no_row`.
 - **Seen** is true of a turn that holds an answered query ask naming `--results` in
-  which some row that is a list holds a value equal to `--failed-value` at a place where
+  which some row holds a value equal to `--failed-value` at a place where
   `columns` holds the string `--failed-column`. A column's name may repeat, and every
   column of the name is read.
 
@@ -4290,18 +4344,18 @@ reader counts any chain of them.
 
 **What an answer cannot say is counted and not guessed:**
 - an answered ask naming `--results` whose `columns` hold no column of the name given is
-  counted as `without_column`. Nothing in it says whether a result failed, and a column
-  named wrongly would otherwise read as no failure seen;
-- an answered ask naming `--results` may hold, in a column of the name given, a value
-  of another JSON type than `--failed-value`: an integer where a string was given, or
-  any value where `false` was. No such value can be equal to it. Each row that holds
-  one is counted as `other_type`, once, whatever the count of columns of the name. A
-  `null` is no value and is not counted. So a count there beside no `failed` says the
+  counted as `without_column`. Nothing in it says whether a result failed, so Seen is
+  not said beside one (the one rule, above);
+- an answered ask naming `--results` may hold, in a column of the name given, a value of
+  another type than `--failed-value`: an integer where a string or a real number was
+  given, or any value where `false` was. No such value can be equal to it. Each row that
+  holds one is counted as `other_type`, once, whatever the count of columns of the name.
+  A `null` is no value and is not counted. So a count there beside no `failed` says the
   value was given in the wrong type;
 - an answer whose `more` is `true` was cut at the answer's bound, and a failed result
-  may stand in a row it does not hold. Seen is read from the rows it holds. **The cut
-  answers are counted for each role**, `more` under `results` and under `docs`. A `more`
-  that is not `true` is not counted;
+  may stand in a row it does not hold. Seen is `true` where a row it holds shows one,
+  and is not said where none does. **The cut answers are counted for each role**, `more`
+  under `results` and under `docs`. A `more` that is not `true` is not counted;
 - **Seen is the loop's view, read from a query's answer.** The record also holds each
   tool's own events, `tool.call.completed` and `message.tool_result`. This verb does not
   read them: the stage is what the loop was shown, and the first of those kinds is one
@@ -4319,9 +4373,11 @@ are those of `runs`: one or more run files or a bare record, or `-`.
   `runs` counts them, whether or not it holds an ask.
 - **A turn that is not a loop's says so**, with `turn_kind` `wind_down` or `unsettled`,
   by the rule of section 5 (`src/turns.rs`). The unload's own turn holds no ask, so
-  every stage of it is false, and it is in the count of turns.
+  every stage of it is `false` where the one rule lets a `false` stand, and it is in
+  the count of turns.
 - **A query ask that names no turn is given to none.** It is counted on the run's total
-  as `without_turn` and stands in no other count. Section 5's turn rule gives such a
+  as `without_turn` and stands in no other count, and no turn of the run says `false`
+  beside it (the one rule). Section 5's turn rule gives such a
   line to the open bracket, because that rule reads what a turn does not hold. This one
   reads what a turn holds, the recorder writes no such line, and the bracket would be a
   guess at the turn a stage is counted for.
@@ -4337,24 +4393,34 @@ are those of `runs`: one or more run files or a bare record, or `-`.
 1. **`stages`**, the first line, which carries the header: `docs`, the name given, and
    `results`, its `query`, `column` and `value`, each absent where it was not given. So
    the lines say by which names they were counted.
-2. **`turn`**, one for each turn of a run: `run`, `turn`, `turn_kind` where the turn is
-   not a loop's, `whole`, and where their names were given and the record can say
-   `seen`, `asked` and `found`. Where their names were given it carries the counts
-   behind them, `results` and `docs`, whether or not a stage has a member. Each of those
-   two holds `asks`, `answered`, `refused`, `unanswered` and `unread`, the last four
-   summing to the first. `results` adds `without_column`, `failed`, the answers that
-   hold a failed result, `other_type`, a count of rows, and `more`. `docs` adds
-   `with_rows`, `more` and `more_and_no_row`.
+2. **`turn`**, one for each turn of a run: `run`, `turn`, `turn_kind` where the turn
+   is not a loop's, `whole`, `loop_asks_unread` and `unnamed`, the turn's own, and where
+   their names were given and the record can say `seen`, `asked` and `found`. Where
+   their names were given it carries the counts behind them, `results` and `docs`,
+   whether or not a stage has a member. Each of those two holds `asks`, `answered`,
+   `refused`, `unanswered` and `unread`, the last four summing to the first. `results`
+   adds `without_column`, `failed`, the answers that hold a failed result, `other_type`,
+   a count of rows, and `more`. `docs` adds `with_rows`, `more` and `more_and_no_row`.
 3. **`total`**, one for each run, after its turns: `run`, `loaded`, `unloaded`, `whole`,
-   `turns`, `whole_turns`, `loop_asks`, `loop_asks_unread`, the count of turns each
-   stage is true of as `seen`, `asked` and `found`, absent where the run holds no
-   `loop.ask`, `results` and `docs` summed over the turns, `queries`, each query name
+   `turns`, `whole_turns`, `loop_asks`, `loop_asks_unread`, the turns' own and those
+   that name no turn, `seen`, `asked` and `found`, each an object of three counts of
+   turns (below), absent where the run holds no `loop.ask`, `results` and `docs` summed
+   over the turns, `queries`, each query name
    the run's asks named with its `asks`, in the order first asked, `unnamed`, the query
    asks in a turn that name no query, `without_turn`, and `unvouched` where it holds.
 
-**A total counts turns and a tally counts answers.** `seen`, `asked` and `found` on a
-total are turns, so a turn that holds two answers with rows is one turn found. `failed`,
-`with_rows`, `more` and `without_column` are answers, and `other_type` alone is rows.
+**A total says of how many turns each stage is `true`, `false` and not said.** `seen`,
+`asked` and `found` on a total are each `{"true": n, "false": n, "unsaid": n}`: the
+turns whose line says the stage `true`, those whose line says it `false`, and those
+whose line carries no member for it. **The three sum to `turns`.** So a count of `true`
+has its denominator beside it, the turns that said anything, and is never read against
+`whole_turns`: a turn that is not whole may say `true`, and a whole turn may say
+nothing. The object is chosen over six more members on the line, and its names are the
+values a turn's line holds.
+
+**A total counts turns and a tally counts answers.** A turn that holds two answers with
+rows is one turn found. `failed`, `with_rows`, `more` and `without_column` are answers,
+and `other_type` alone is rows.
 
 **`queries` is not bounded.** A query's name is at most 64 bytes and one the schema
 declares (the loop contract's section 2.2), so the list is as long as the schema's
@@ -4380,5 +4446,5 @@ turn to a task. Whether the docs lookup's driver writes the same is not known he
 the join's input is not chosen in this act.
 
 **The status is 0 where the reading is written and 1 where the verb refuses.** It
-refuses its usage, an input it cannot read, a record that holds no run, and a record
-that holds a replay.
+refuses its usage, `--failed-value null`, an input it cannot read, a record that holds
+no run, and a record that holds a replay.

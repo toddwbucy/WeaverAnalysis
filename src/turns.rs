@@ -264,10 +264,14 @@ impl Turns {
         self.kind(turn?).filter(|kind| *kind != TurnKind::Loop)
     }
 
-    /// Whether the copy holds a turn whole: its `turn.started` stands, every
-    /// line of the run from there to its `turn.closed` follows the one
-    /// before it, and that close landed. It is the ground on which the rule
-    /// above reads an absence, given to a reader that reads one of its own.
+    /// Whether the copy holds a turn whole: its `turn.started` is the first
+    /// line that names it, its `turn.closed` landed, and no line of the run
+    /// failed to follow the one before it while the turn's bracket was the
+    /// open one. It is the ground on which the rule above reads an absence,
+    /// given to a reader that reads one of its own. **A line lost is laid to
+    /// the open bracket alone**, the turn last started, until a close lands:
+    /// of two turns open at once only the later is checked. The harness runs
+    /// one turn at a time, so no writer known leaves two open.
     pub fn whole(&self, turn: &str) -> bool {
         self.at.get(turn).is_some_and(|at| {
             let turn = &self.turns[*at];
