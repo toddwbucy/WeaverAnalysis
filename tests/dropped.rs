@@ -217,19 +217,32 @@ fn a_known_member_that_is_not_read_is_not_dropped() {
     }
 }
 
-/// **The line is bounded, however long the record and whatever its keys**: a
-/// map whose keys are data counts under `*`, and so do kinds past the bound
-/// and a key too long to be a name.
+/// The `(kind, path, count)` names a test expects, in the line's order.
+fn sorted(mut expected: Vec<(String, String, u64)>) -> Vec<String> {
+    expected.sort();
+    expected
+        .into_iter()
+        .map(|(kind, path, count)| format!("{kind} {path} {count}"))
+        .collect()
+}
+
+/// **The line is bounded, however long the record and whatever its keys, and
+/// a name once given is kept**: of a map whose keys are data the first 32 seen
+/// are named, each with what is beneath it, and only those past them count
+/// under `*`. So do the kinds past the bound, and a key too long to be a name
+/// counts under `*` wherever it lands.
 ///
-/// Perturbation: never fold a member's children and this fails, 500 keys
-/// named; name a key of any length and it fails. Each watched.
+/// Perturbations: fold every child once the bound is passed, as the walk did
+/// until 2026-12-24, and this fails, one name `*` for all 500; never bound a
+/// member's children and this fails, 500 keys named; name a key of any length
+/// and it fails. Each watched.
 #[test]
-fn keys_that_are_data_count_as_one_name() {
+fn keys_that_are_data_keep_their_first_names() {
     let scratch = Scratch::new("bounded");
     let flushes: Vec<String> = (0..500)
         .map(|at| {
             format!(
-                r#"{{"by_digest":{{"k{at}":{{"n":1}}}},"resident_before":3,"resident_after":0}}"#
+                r#"{{"by_digest":{{"k{at:03}":{{"n":1}}}},"resident_before":3,"resident_after":0}}"#
             )
         })
         .collect();
@@ -237,19 +250,245 @@ fn keys_that_are_data_count_as_one_name() {
     let load = LOAD.replacen('{', &format!(r#"{{"{}":1,"#, "x".repeat(65)), 1);
     let mut text = record(&load, "", &flushes);
     for at in 0..100 {
-        text.push_str(&event(600 + at, "", &format!("kind.{at}"), "", "{}"));
+        text.push_str(&event(600 + at, "", &format!("kind.{at:03}"), "", "{}"));
     }
     let path = scratch.write("record.ndjson", &text);
     let lines = said(&verb(&["runs", &path]));
     assert_eq!(lines.len(), 1);
+    let flush = |path: &str, count| {
+        (
+            "flush".to_owned(),
+            format!("payload.by_digest{path}"),
+            count,
+        )
+    };
+    let mut expected = vec![
+        ("*".to_owned(), "(line)".to_owned(), 68),
+        flush("", 500),
+        flush(".*", 468),
+        flush(".*.n", 468),
+        ("load".to_owned(), "payload.*".to_owned(), 1),
+    ];
+    for at in 0..32 {
+        expected.push((format!("kind.{at:03}"), "(line)".to_owned(), 1));
+        expected.push(flush(&format!(".k{at:03}"), 1));
+        expected.push(flush(&format!(".k{at:03}.n"), 1));
+    }
+    assert_eq!(names(&lines[0]), sorted(expected));
+}
+
+/// **The names kept are the first seen, in the order the lines are read**,
+/// and never the first in the line's own order: 40 keys of one member, and 40
+/// kinds, land last in byte order first, so the 32 kept are the last 32 by
+/// name. A name kept still counts under itself past the bound, and one that
+/// was not kept counts under `*` again. **Over several inputs the order is the
+/// inputs' and then each input's own**, and the line is the same for one
+/// input however often it is read.
+///
+/// Perturbations: fold every child once the bound is passed, as the walk did
+/// until 2026-12-24, and this fails, one name `*`; count a name kept under
+/// `*` once the bound is met and it fails, `k39` counted once; join a later
+/// input's names in byte order and the second half fails, `k00` named. Each
+/// watched.
+#[test]
+fn the_names_kept_are_the_first_seen() {
+    let scratch = Scratch::new("first-seen");
+    let flush = |key: usize| {
+        format!(r#"{{"map":{{"k{key:02}":1}},"resident_before":3,"resident_after":0}}"#)
+    };
+    // The keys from `k39` down to `k00`, then the first and the last again.
+    let order: Vec<usize> = (0..40).rev().chain([39, 0]).collect();
+    let flushes: Vec<String> = order.iter().map(|key| flush(*key)).collect();
+    let flushes: Vec<&str> = flushes.iter().map(String::as_str).collect();
+    let mut text = record(LOAD, "", &flushes);
+    for (at, kind) in order.iter().enumerate() {
+        text.push_str(&event(600 + at, "", &format!("kind.{kind:02}"), "", "{}"));
+    }
+    let path = scratch.write("record.ndjson", &text);
+    let lines = said(&verb(&["runs", &path]));
+    assert_eq!(lines.len(), 1);
+    let mut expected = vec![
+        ("*".to_owned(), "(line)".to_owned(), 9),
+        ("flush".to_owned(), "payload.map".to_owned(), 42),
+        ("flush".to_owned(), "payload.map.*".to_owned(), 9),
+    ];
+    for key in 8..40 {
+        let count = if key == 39 { 2 } else { 1 };
+        expected.push((format!("kind.{key:02}"), "(line)".to_owned(), count));
+        expected.push(("flush".to_owned(), format!("payload.map.k{key:02}"), count));
+    }
+    assert_eq!(names(&lines[0]), sorted(expected));
+    assert_eq!(said(&verb(&["runs", &path])), lines, "one input, one line");
+
+    // Two inputs: 20 keys in the first, and in the second 20 more, last in
+    // byte order first, of which the first 12 seen are kept.
+    let run = |name: &str, keys: &mut dyn Iterator<Item = usize>| {
+        let flushes: Vec<String> = keys.map(flush).collect();
+        let flushes: Vec<&str> = flushes.iter().map(String::as_str).collect();
+        record(LOAD, "", &flushes).replace(r#""run":"r""#, &format!(r#""run":"{name}""#))
+    };
+    let first = scratch.write("first.ndjson", &run("r-1", &mut (40..60)));
+    let second = scratch.write("second.ndjson", &run("r-2", &mut (0..20).rev()));
+    let lines = said(&verb(&["runs", &first, &second]));
+    assert_eq!(lines.len(), 1);
+    let mut expected = vec![
+        ("flush".to_owned(), "payload.map".to_owned(), 40),
+        ("flush".to_owned(), "payload.map.*".to_owned(), 8),
+    ];
+    for key in (8..20).chain(40..60) {
+        expected.push(("flush".to_owned(), format!("payload.map.k{key:02}"), 1));
+    }
+    assert_eq!(names(&lines[0]), sorted(expected));
+}
+
+/// **The names in all are bounded too, and the first seen are kept**: nine
+/// members of 30 keys each are 280 names with the `payload` they stand under,
+/// so the first 256 are named and each one past them counts under the `*` of
+/// the member it stands in. A name kept still counts under itself.
+///
+/// Perturbation: take a name past the total and this fails, 280 named.
+/// Watched. The walk of before 2026-12-24 failed it too, two names short: it
+/// counted each `*` as a name where one input's counts were joined.
+#[test]
+fn names_past_the_total_count_under_a_star() {
+    let scratch = Scratch::new("total");
+    let members: Vec<String> = (0..9)
+        .map(|member| {
+            let keys: Vec<String> = (0..30).map(|key| format!(r#""k{key:02}":1"#)).collect();
+            format!(r#""m{member}":{{{}}}"#, keys.join(","))
+        })
+        .collect();
+    let all = format!(
+        r#"{{{},"resident_before":3,"resident_after":0}}"#,
+        members.join(",")
+    );
+    let later = r#"{"m9":1,"m0":{"k00":1},"m8":{"k29":1},"resident_before":3,"resident_after":0}"#;
+    let path = scratch.write("record.ndjson", &record(LOAD, "", &[&all, later]));
+    let lines = said(&verb(&["runs", &path]));
+    assert_eq!(lines.len(), 1);
+    let flush = |path: String, count| ("flush".to_owned(), path, count);
+    // `payload` is the first name, each member one, and each key one.
+    let mut expected = vec![
+        flush("payload.*".to_owned(), 1),
+        flush("payload.m8.*".to_owned(), 25),
+    ];
+    for member in 0..9 {
+        let again = u64::from(member == 0 || member == 8);
+        expected.push(flush(format!("payload.m{member}"), 1 + again));
+        for key in 0..30 {
+            if member == 8 && key >= 6 {
+                continue;
+            }
+            let again = u64::from(member == 0 && key == 0);
+            expected.push(flush(format!("payload.m{member}.k{key:02}"), 1 + again));
+        }
+    }
+    assert_eq!(expected.len(), 255 + 2, "256 names, `payload` unsaid");
+    assert_eq!(names(&lines[0]), sorted(expected));
+}
+
+/// **A member the crate knows by a path beneath it, and that is no object, is
+/// named `(shape)`**: a `model.request` whose `stop` is a number, and a
+/// `model.measurement` whose `timings` is a number and whose `adapter` is a
+/// string. The crate reads `stop.max_tokens` and finds none, so what stands
+/// there was passed over, and every verb that wrote a reading says so.
+///
+/// Perturbation: walk such a member as an object, which names nothing of a
+/// value that holds no member, and this fails, nothing said. Watched.
+#[test]
+fn a_member_known_beneath_and_of_another_shape_is_named() {
+    let scratch = Scratch::new("shape");
+    let text = record(LOAD, "", &[CUT])
+        .replace(r#""stop":{"max_tokens":8}"#, r#""stop":5"#)
+        .replace(
+            r#""surprisals":[0.5]"#,
+            r#""surprisals":[0.5],"timings":7,"adapter":"x""#,
+        );
+    let path = scratch.write("record.ndjson", &text);
+    for arguments in verbs(&path) {
+        // `derive` refuses a request that names no token bound.
+        if arguments[0] == "derive" {
+            continue;
+        }
+        let out = verb(&arguments);
+        let lines = said(&out);
+        assert!(out.status.success(), "{arguments:?}: {lines:?}");
+        let more = usize::from(matches!(arguments[0], "signals" | "preload"));
+        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        assert_eq!(
+            names(&lines[more]),
+            [
+                "model.measurement payload.adapter(shape) 1",
+                "model.measurement payload.timings(shape) 1",
+                "model.request payload.stop(shape) 1",
+            ],
+            "{arguments:?}"
+        );
+    }
+}
+
+/// **A payload that is no object is named `payload(shape)`**, of a kind
+/// known by its members and of one known whole: a `flush` whose payload is a
+/// number, a string and an array, and a `loop.ask` whose payload is a number.
+/// A `null` payload holds nothing and names nothing, as an absent one does.
+///
+/// Perturbation: walk such a payload as an object and this fails, nothing
+/// said; pass over the payload of a kind known whole and the `loop.ask` is
+/// not named. Each watched.
+#[test]
+fn a_payload_that_is_no_object_is_named() {
+    let scratch = Scratch::new("payload-shape");
+    let mut text = record(LOAD, "", &[CUT, "5", r#""text""#, "[1,{\"a\":2}]", "null"]);
+    // Two more before the run's last line, the second with no payload.
+    let bare = event(701, "", "flush", "", "0").replace(r#","payload":0"#, "");
+    assert!(!bare.contains("payload"), "a line with no payload");
+    let last = text.trim_end().rfind('\n').unwrap() + 1;
+    text.insert_str(last, &(event(700, "", "loop.ask", "", "7") + &bare));
+    let path = scratch.write("record.ndjson", &text);
+    for arguments in verbs(&path) {
+        let out = verb(&arguments);
+        let lines = said(&out);
+        assert!(out.status.success(), "{arguments:?}: {lines:?}");
+        let more = usize::from(matches!(arguments[0], "signals" | "preload"));
+        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        assert_eq!(
+            names(&lines[more]),
+            ["flush payload(shape) 3", "loop.ask payload(shape) 1"],
+            "{arguments:?}"
+        );
+    }
+}
+
+/// **A preload names a payload that is no object wherever it did not cross**,
+/// which is everywhere: the projection reads a payload by its members, so of
+/// such an event the envelope alone goes, where it goes at all. One of a kind
+/// that crosses whole does not cross, one elected by a path crosses as its
+/// envelope, and so does one of a kind not known under an election of every
+/// kind, which is then not `(line)`.
+///
+/// Perturbation: name a payload of another shape only where its event did
+/// not cross and this fails, the two that crossed as envelopes unnamed.
+/// Watched.
+#[test]
+fn a_preload_names_a_payload_that_is_no_object() {
+    let scratch = Scratch::new("preload-shape");
+    let load = load_electing(true, &[("flush", &["resident_before"])]);
+    let text = lines(&[
+        ("", "load", &load),
+        ("", "message.restored", "5"),
+        ("", "flush", "6"),
+        ("", "kind.of_tomorrow", "[7]"),
+        ("", "unload", "{}"),
+    ]);
+    let (stream, named) = preloaded(&scratch, &text, &[]);
+    assert!(!stream.contains("message.restored"), "{stream}");
+    assert_eq!(stream.matches(r#""pairs":{}"#).count(), 4, "{stream}");
     assert_eq!(
-        names(&lines[0]),
+        named,
         [
-            "* (line) 100",
-            "flush payload.by_digest 500",
-            "flush payload.by_digest.* 500",
-            "flush payload.by_digest.*.n 500",
-            "load payload.* 1",
+            "flush payload(shape) 1",
+            "kind.of_tomorrow payload(shape) 1",
+            "message.restored payload(shape) 1",
         ]
     );
 }

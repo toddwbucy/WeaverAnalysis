@@ -107,6 +107,15 @@ stream to standard output for Weaver Web to carry, and **this crate dials nothin
 listens nowhere**. The admin crossing that would carry the stream on to the state
 member's door does not exist yet and is WeaverAgent's (section 4).
 
+**Standard error may hold more than one line, and the first line keeps its meaning**, on
+the planning seat's ruling of 2026-12-24. This holds for every verb. A verb's reading
+goes to standard output. What a verb said on standard error before that date is still
+the first line there: a refusal's typed line, `preload`'s report (section 4) and
+`signals`' spikes (section 5) among them. A line added since comes after it, one JSON
+object on a line of its own, told by its member, as the `dropped` line of section 2 is.
+So a caller that reads the first line reads what it read before, and a caller that reads
+the whole stream reads each line by its member and passes over one it does not know.
+
 **The trace reaches this crate from Weaver Web's store, as of 2026-12-21.** Since version
 11 of `weaver-admin-operator-contract` (section 8.5, the operator's approval of
 2026-12-17), the agent's trace is no file on the agent's machine. The admin service
@@ -345,6 +354,53 @@ the lines the reading drained, whichever run they are of. **The members of a run
 file's own envelope are not covered**: `feeds.unknown` counts its bodies of a kind not
 known, and a member added to a known body is not said.
 
+**The kinds named `(line)` stay named, and none is left unread on purpose today**, on the
+planning seat's ruling of 2026-12-24. An event of a kind `KNOWN` lacks is said each time
+one lands, so a reader of the line sees what the record holds and no verb reads. The
+kinds the trace contract names and this crate does not read yet, read from
+`toddwbucy/WeaverAgent` at commit `daa11927ede4506c7cd626cbcc6220df42b08b8c`:
+- of the 36 kinds `weaver-trace-Spec` section 3 lists in `Kind`, eight:
+  `session.closed`, `refusal`, `tool.call.started`, `tool.call.completed`,
+  `classify.request`, `classify.output`, `model.unrecovered_call` and `state.filtered`.
+  The crate's own `Kind` (`crates/weaver-trace/src/event.rs`) holds 35 of the 36 at that
+  commit, all but `state.filtered`;
+- of the serving vocabulary that crate keeps apart until its cutover
+  (`crates/weaver-trace/src/serving/registry.rs`, the registry `state-copy/1`), fourteen
+  more, none of which `weaver-trace-Spec` names at that commit: `loop.instruction`,
+  `sort.decision`, `state.sort.measurement`, `step.outcome`, `plan.event`, `plan.break`,
+  `state.plan.measurement`, `state.mark`, `state.mark.position`, `state.placement`,
+  `input.offered`, `state.flow`, `state.store.measurement` and `ste100.result`.
+
+`KNOWN` holds the other 28 of the 36, and four that list lacks: `replay.opened`,
+`replay.closed` and `residual.column`, which are the diagnostic record's, and
+`tool.return_rejected`, which the serving vocabulary holds. A kind joins `KNOWN` in the
+act that begins to read it, or that decides not to.
+
+**A member in a shape that is not the one known is named `(shape)`, as of 2026-12-24.**
+The crate knows every payload as an object, and knows some members only by a path
+beneath them: `stop.max_tokens` of a `model.request`, and `adapter.scale` and the two
+`timings` of a `model.measurement`. A payload that is no object, or such a member that is
+no object, holds none of what the crate reads there, so the value was passed over
+whole. Until that date the walk named nothing of it. It is named by its own path as
+spelled, closed by the mark with no `.` before it, as `[]` closes an element's:
+`payload(shape)` and `payload.stop(shape)`. Each choice, with its reason:
+- **The path is the member's own, and the mark says why it is named.** The bare path is
+  the name of a member that is not known. This member is known, and what is not known is
+  the shape this record gave it.
+- **One mark, whatever the shape**: a number, a string, a boolean and a list alike. The
+  line holds names and counts and no value, and a reader finds the shape at the path.
+- **Nothing beneath it is named.** What stands there is a value and no member, and a
+  list's elements are data.
+- **A `null` is not marked.** It holds nothing that was passed over and reads as the
+  member absent, which is how the record writes one: a measurement's `adapter` is `null`
+  for a base-only load (`weaver-trace-Spec` section 3). An empty object is of the shape
+  known and names nothing either.
+- **A kind known whole is known as an object too**, since the whole of a payload is its
+  members: a `loop.ask` whose payload is a number is `payload(shape)`. The projection
+  reads a payload by its members as well (section 3), so a payload that is no object
+  never crosses a preload, and it is named of an event that crossed as its envelope, one
+  of a kind not known among them.
+
 **A line is counted where it is a record's event**: one object whose `sequence`, `run`
 and `kind` are strings, each given once. That is the form a bare line is read by
 (`src/feed.rs`) and the part every reader's envelope shares, so a line some reading
@@ -359,11 +415,33 @@ passes it over whole.
 
 **It is bounded however long the record is**: one line, at most 32 names under one member
 and about 256 in all, and a key past either, or longer than 64 bytes, is counted under
-`*`. So a map whose keys are data is one name. The names and their counts are all that is
-held.
+`*` in the member it stands in. So a map whose keys are data is 32 names and one `*`. The
+names and their counts are all that is held. The two marks, `*` and `(shape)`, are no
+key's name and stand under neither bound, a member holding at most one of each, which is
+why the total is about 256.
 
-**A preload names a member if and only if it did not cross.** A member that crossed
-went as the record spelled it, known here or not (below), so it was not dropped. **What
+**The names kept are the first seen, and a name once given is kept**, as of 2026-12-24.
+Under one member the first 32 keys the lines hold, in the order the lines are read, stay
+named with what is beneath them, and only the keys past them count under `*`. Until that
+date the 33rd key folded all of them into `*`, the first 32 included, so 40 kinds not
+known read as one row that named none. The total keeps its first names the same way.
+First seen is chosen over the first in byte order, which is the line's own order, for
+three reasons:
+- a count that began under a name stays under it, so a reading of more of one record
+  takes back no name a shorter reading gave;
+- one rule serves both bounds, the total having no order but the order of reading;
+- nothing is moved when a bound is met, so a line costs the same on either side of it.
+
+**One input gives one line.** Its lines are read in one order, so the same names are kept
+each time it is read. Over several inputs each is counted by itself, to its own bounds,
+and the counts are joined in the order the inputs were given, a later input's names in
+the order it first held them and kind by kind. So the names kept are the first seen over
+the inputs in their order, and a key past a later input's own bound counts under `*`
+though an earlier input named it.
+
+**A preload names a member only if it did not cross.** A member that crossed went as the
+record spelled it, known here or not (below), so it was not dropped, and a member that
+is known is named nowhere, crossed or not. **What
 crossed is the projection's own account, event by event**: each distillate says what of
 its event's payload its pairs hold (`Carried` in `src/project.rs`), and `preload` counts
 each line beside its own event's. No second reading of the election stands in
@@ -391,9 +469,9 @@ is read and then again, so the count costs a preload what it cost before. The st
 the bytes it was.
 
 **A refusal names none**, its typed line standing alone, and a divergence, which is a
-reading, names them. `preload`'s report and `signals`' spikes stay the first line of
-standard error, so a caller that reads either reads that line and not the whole stream.
-`bar` reads no record and says none.
+reading, names them. The line comes after any other a verb writes on standard error, by
+section 1's rule for every verb, so `preload`'s report and `signals`' spikes stay the
+first line there. `bar` reads no record and says none.
 
 ```graph
 node: analysis-dropped-members-are-named
@@ -1353,7 +1431,11 @@ loop is a file, by the file's sha256, and whether the state member stood, both a
 as of 2026-12-24, not compared (the loop-file rule below). Two records naming
 different composers, or one standing the member and one not, refuse as incomparable
 with the differing fact named, and a record whose `load` names neither refuses as
-one whose loop cannot be known. The refusal stands ahead of the token-path check,
+one whose loop cannot be known: a `load` with no composer, or one with no `binary` or an
+empty one, or one that does not say whether the member stood. **That refusal calls the
+record older than the fact, and is said of no other.** A composer that names its loop
+file and not the file's bytes is a current record, and refuses in the loop-file rule's
+own words (below). The refusal stands ahead of the token-path check,
 because a prompt assembled by another loop diverges at the first token and the
 token-path refusal would report that as two runs rather than as two loops. **The
 instrument is perturbation**: drop the composer check and two records naming
@@ -1794,19 +1876,41 @@ The rule, each choice with its reason:
   none is set aside on a guess. `compare` reads the composer in that Spec's shape,
   `binary`, `file` and `sha256`, and no other member, as before.
 - **The sums compare as the records spelled them.** A sum is a `sha256` that is a string
-  and not empty, in both verbs. An empty one names no bytes, so a `file` beside it is a
-  file with no sum, and two empty ones are never matched as one loop. An empty `file`
-  is a path as spelled: it decides nothing, so beside a sum the pair is matched by the
-  sum, and beside none it refuses as any file with no sum does. This crate holds no loop
-  file and computes no sum.
+  of 64 characters, each of `0-9a-f`, in both verbs, which read the member by one reading
+  (`Sum` in `src/capture.rs`). That is the digest as WeaverAgent's admin renders it, in
+  lower-case hexadecimal (`hex_digest` in `crates/weaver-admin/src/loop_folder.rs` at
+  commit `daa11927ede4506c7cd626cbcc6220df42b08b8c`), and the composer's `sha256` is the
+  digest admin read (`weaver-trace-Spec` section 3). This crate holds no loop file and
+  computes no sum.
+- **An empty `sha256`, a `null` and an absent one name no sum.** None names bytes, so a
+  `file` beside it is a file with no sum, and two empty ones are never matched as one
+  loop. An empty `file` is a path as spelled: it decides nothing, so beside a sum the
+  pair is matched by the sum, and beside none it refuses as any file with no sum does.
+- **A `sha256` of any other shape is no sum, and the pair refuses naming it** as the
+  record spelled it, as of 2026-12-24: a string of another length, one holding a
+  character past `0-9a-f`, and a value that is no string, with a `file` beside it or
+  none, on either side. Until that date any string that was not empty was a sum, so two
+  composers naming `"abc"` were matched as one loop file on bytes nothing named. It is
+  not read as no sum named either, which would let two such composers compare whole: the
+  composer says a sum and the crate cannot read one, and that is said.
+- **The case is not folded.** An upper-case spelling is one of the other shapes, so it
+  refuses, named. Folding it would be this crate's reading of a spelling no writer it
+  knows makes. Comparing it as spelled would call one file two loops beside its
+  lower-case twin, which is false of the bytes.
 - **A `file` with no sum beside it refuses, on either side**, though both sides name one
-  path: the bytes are not named, and a path does not stand for them. `compare-runs`
-  names the run, the file and the missing sum. `compare` has refused that shape since
-  2026-09-07 as a loop that cannot be known, and still does. No older rule is kept for
+  path: the bytes are not named, and a path does not stand for them. Both verbs name the
+  side, the file and the missing sum, in one sentence: `compare-runs` the run, and
+  `compare` the left or the right record. Until 2026-12-24 `compare` called that shape a
+  record older than the fact, which was false of a current composer, and that sentence
+  now stands only for a `load` that names no composer (above). No older rule is kept for
   such a record: `weaver-trace-Spec` section 3 has written the file with its digest
   since the `load` first named a composer, on 2026-09-03, so no vintage of record holds
   the one without the other, and no fixture here does. Under `compare-runs` two such
   composers equal member for member compared until this date, and refuse now.
+- **A sum with no `file` beside it is matched by the sum, in both verbs.** Matching by
+  the sum alone is the rule the operator approved on 2026-12-24, and the path decides
+  nothing, named or not. `compare` read that shape as no loop named until that date and
+  refused it, and matches it now as `compare-runs` does.
 - **A pair that does not name a sum on both sides is matched as before**: two compiled
   loops, a compiled loop beside a file loop, and in `compare-runs` a composer that is
   not an object. `compare-runs` matches them whole and `compare` by binary and sum. A
@@ -1814,16 +1918,24 @@ The rule, each choice with its reason:
 
 **A refusal says what parted, and says two loops only where the bytes do.** Each keeps
 its `incomparable` line on the standard error and its status 1:
-- sums that differ are two loops', with both sums whole and each side's path;
+- a `sha256` that is no sum names the side and the member as spelled;
+- a `file` with no sum names the side and the file;
+- sums that differ are two loops', with both sums whole and each side's path, or that it
+  names none;
 - one sum under composers that differ elsewhere is two composers' over one loop file,
   with the member, which in `compare` is the binary, and both spellings;
 - a pair that names no sum on both sides keeps the sentence each verb wrote before.
 
+**A path is spelled as JSON, quoted, in both verbs' refusals**, as of 2026-12-24.
+`compare-runs` splices the member as its record spelled it, and `compare` wrote the path
+bare until that date, so an empty path, or one holding a space, did not read as one.
+
 **A verdict over one loop file kept at two paths says so.** The verdict line of either
 verb, identical or diverged, carries `loop_file`: the `sha256` both sides name, and
-`left` and `right`, each side's `file` as its record spelled it. It rides the verdict
-line and not the header, whose `facts` are each run's own and stand on every reading's
-first line. **It is absent where the two sides name one path or no loop file**, and from
+`left` and `right`, each side's `file` as its record spelled it, a side that names no
+path having no member. It rides the verdict line and not the header, whose `facts` are
+each run's own and stand on every reading's first line. **It is absent where the two
+sides name one path, or neither names a path, or no loop file**, and from
 an emitter older than this date, so the standard output of every pair that compared
 before and still does is the bytes it was (`weaver-analysis-web-contract` section 7).
 
@@ -1868,12 +1980,12 @@ asked for it. Three readings say which turn it is:
   meaning because a member is never repurposed (`weaver-analysis-web-contract` section
   7). `generations` still counts every entry `signals` writes, the wind-down's too, since
   the transcript joins the series on that index.
-- `transcript` writes `turn_kind`, `wind_down` or `unsettled`, on every line of such a
-  turn, and `signals` writes it on the entry of such a turn's generation. **It is absent
-  on a loop's turn**, and in a replay, whose turns are another run's: a replay carries
-  none of the three counts either. **The mark is of the turn a line names**, so a line
-  that names no turn carries none, though it counted for its bracket (below). The points
-  and the spikes are as before.
+- `transcript` writes `turn_kind`, `wind_down` or `unsettled`, on every line that names
+  such a turn, and `signals` writes it on the entry of such a turn's generation. **It is
+  absent on a loop's turn**, and in a replay, whose turns are another run's: a replay
+  carries none of the three counts either. **The mark is of the turn a line names**, so
+  a line that names no turn carries none, though it counted for its bracket (below). The
+  points and the spikes are as before.
 
 No other reader counts turns. `compare-runs` pairs generations, and the wind-down's is
 compared as any other is: two loads of one seat run it alike.
@@ -2270,9 +2382,20 @@ crate depending on this one, read from cargo's declared dependencies of every me
     twice is taken;
   - a member known and not read is not named, watched to fail when one leaves the list,
     and nothing is said where nothing is dropped;
-  - a map whose keys are data is one name, watched to fail when its keys are not folded
-    and when a long key is named;
-  - a preload names a member if and only if it did not cross: a path of a later entry
+  - a map whose keys are data keeps its first 32 names and counts the rest under `*`,
+    watched to fail when the 33rd key folds them all, when a member's keys are not
+    bounded and when a long key is named;
+  - the names kept are the first seen, over one input and over two, watched to fail when
+    all are folded, when a name kept counts under `*` once the bound is met, and when a
+    later input's names join in byte order; the names in all are bounded the same way,
+    watched to fail when a name past the total is taken;
+  - a member in a shape not known is named `(shape)`: a member known only beneath it, a
+    payload of a kind known by its members and of one known whole, and in a preload a
+    payload of an event that crossed as its envelope. Watched to fail when such a value
+    is walked as an object, when the payload of a kind known whole is passed over, when
+    a preload names it only where its event did not cross, and (`src/dropped.rs`) when
+    what is beneath it is walked and when a `null` is marked;
+  - a preload names a member only if it did not cross: a path of a later entry
     of the kind, a `turn.path` and a `match`, a payload that crossed whole beside one of
     its kind that did not, a member under an elected path, an event that did not cross
     with one after a cut, one off the rebuild's chain and one of a kind not known, and
@@ -2281,8 +2404,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
     when a crossed event of a kind not known is `(line)` or is not named;
   - each event's account is its own distillate's (`src/project.rs`), watched to fail
     when an event is found by what it says, when a plan out of order loses a place, and
-    when a payload taken whole says paths; a key holding a `.` stands on no carried path
-    (`src/dropped.rs`), watched to fail when it is matched;
+    when a payload taken whole says paths; a planned event the record does not hold stops
+    a build that checks, watched to fail when the assertion is dropped; a key holding a
+    `.` stands on no carried path (`src/dropped.rs`), watched to fail when it is matched;
   - a refusal stands alone and a divergence names them, each watched to fail under its
     own change;
   - every elected path and every member the transcript shows from a table is on the list
@@ -2383,11 +2507,20 @@ crate depending on this one, read from cargo's declared dependencies of every me
     a divergence leaves it off;
   - two sums refuse naming both whole, at two paths and at one, watched to fail when
     the sha256 is set aside as the path is, when one sum is left out of the sentence,
-    and when each is cut to its first characters;
-  - a `file` with no sum refuses, a `null` and an empty sum among them, watched to fail
-    when such a pair is matched whole, when either is taken for a sum, in `compare` the
-    empty one too (`tests/lens.rs` and `src/capture.rs`), and, in `compare`, when a file
-    is accepted without its digest;
+    when each is cut to its first characters, and, in `compare`, when a path is written
+    bare;
+  - a `file` with no sum refuses in both verbs naming the side and the file, a `null`
+    and an empty sum among them, watched to fail when such a pair is matched whole, when
+    the empty one is taken for a sum, when a `null` is read as a `sha256` of another
+    shape, and, in `compare`, when the shape is read as no composer, whose sentence is
+    kept for a `load` that names none;
+  - a sum with no `file` is matched by the sum in both verbs, watched to fail when a
+    `file` is asked beside the sum, in `compare` when the shape is read as no composer,
+    and when `loop_file` is left off a pair one side of which names a path;
+  - a `sha256` that is not 64 lower-case hexadecimal characters is no sum and refuses,
+    named, in both verbs, watched to fail when any string is a sum, when the case is
+    folded and when it is read as none named; the provenance holds each shape as spelled
+    (`src/capture.rs`), watched to fail under the same changes;
   - the rest of the composer still agrees, watched to fail when the sums alone decide;
     two compiled loops and two composers that are not objects are matched whole, watched
     to fail when a composer that is not an object is passed over.

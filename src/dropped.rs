@@ -34,7 +34,15 @@
 //! per name, at most [`CHILDREN`] names under one member and [`NAMES`] in
 //! all, a name of at most [`KEY`] bytes, and [`DEPTH`] levels under a member
 //! that is not known. A member whose own keys are data, as a map from a
-//! digest is, passes the first of these and is counted under `*`.
+//! digest is, keeps the first [`CHILDREN`] of them and counts the rest under
+//! `*`.
+//!
+//! **A name once given is kept, and a bound refuses only a new one**, as of
+//! 2026-12-24. The names kept are the first seen, in the order the lines are
+//! read, under one member and in all alike: a count that began under a name
+//! stays under it, so a reading of more of one record takes back no name a
+//! shorter reading gave, and nothing is moved when a bound is met. The lines
+//! of one input are read in one order, so its line is one line.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -45,10 +53,12 @@ use serde_json::value::RawValue;
 
 use crate::project::Carried;
 
-/// The names one member's children take before all of them count as `*`.
+/// The names one member's children take before a new one counts as `*`.
 const CHILDREN: usize = 32;
 /// The names one reading takes in all before a new one counts as `*`.
 const NAMES: usize = 256;
+/// The name every key past a bound counts under, in the member it stands in.
+const REST: &str = "*";
 /// The longest key that is a name.
 const KEY: usize = 64;
 /// The levels named from a member that is not known down.
@@ -251,50 +261,49 @@ fn place(known: &[&str], path: &str) -> Place {
 struct Node {
     count: u64,
     beneath: BTreeMap<String, Node>,
-    /// Its children passed [`CHILDREN`], and each is counted under `*`.
-    folded: bool,
+    /// Its place among its member's names, in the order each was first seen.
+    seen: usize,
 }
 
 impl Node {
     /// The child of this name, where the bounds allow one more, else `*`.
+    ///
+    /// **A name once given is kept**: a bound refuses a new name and takes
+    /// none back, so the first [`CHILDREN`] seen under a member stay named
+    /// and only the keys past them count under `*`. The two marks, `*` and
+    /// [`SHAPE`], are no key's name and stand under no bound: a member holds
+    /// at most one of each.
     fn child(&mut self, key: &str, names: &mut usize) -> &mut Node {
-        if !self.folded && !self.beneath.contains_key(key) {
-            if self.beneath.len() >= CHILDREN {
-                self.fold(names);
-            } else if key.len() > KEY || *names >= NAMES {
-                return self.beneath.entry("*".into()).or_default();
-            } else {
-                *names += 1;
+        if key != REST && key != SHAPE && !self.beneath.contains_key(key) {
+            let named = self
+                .beneath
+                .keys()
+                .filter(|held| *held != REST && *held != SHAPE)
+                .count();
+            if named >= CHILDREN || key.len() > KEY || *names >= NAMES {
+                return self.beneath.entry(REST.into()).or_default();
             }
+            *names += 1;
+            self.beneath.insert(
+                key.to_owned(),
+                Node {
+                    seen: named,
+                    ..Node::default()
+                },
+            );
         }
-        let key = if self.folded { "*" } else { key };
         self.beneath.entry(key.to_owned()).or_default()
     }
 
-    /// Every child from here on is one, `*`, and those named so far go to it.
-    fn fold(&mut self, names: &mut usize) {
-        self.folded = true;
-        let named = std::mem::take(&mut self.beneath);
-        *names -= named.values().map(Node::held).sum::<usize>().min(*names);
-        let mut all = Node::default();
-        for child in named.into_values() {
-            all.take(child, names);
-        }
-        self.beneath.insert("*".into(), all);
-    }
-
-    /// The names held here and beneath.
-    fn held(&self) -> usize {
-        1 + self.beneath.values().map(Node::held).sum::<usize>()
-    }
-
-    /// Another's counts added to this one's, within the same bounds.
+    /// Another's counts added to this one's, within the same bounds. **Its
+    /// names join in the order it first saw them**, and what it counted
+    /// under `*` last, so the names kept over several inputs are the first
+    /// seen over the inputs in their order.
     fn take(&mut self, other: Node, names: &mut usize) {
         self.count += other.count;
-        if other.folded && !self.folded {
-            self.fold(names);
-        }
-        for (key, child) in other.beneath {
+        let mut beneath: Vec<(String, Node)> = other.beneath.into_iter().collect();
+        beneath.sort_by_key(|(key, child)| (key == REST, child.seen));
+        for (key, child) in beneath {
             self.child(&key, names).take(child, names);
         }
     }
@@ -311,6 +320,7 @@ impl Node {
             let path = match (path, key.as_str()) {
                 ("", key) => key.to_owned(),
                 (path, "[]") => format!("{path}[]"),
+                (path, SHAPE) => format!("{path}{SHAPE}"),
                 (path, key) => format!("{path}.{key}"),
             };
             child.list(kind, &path, names);
@@ -323,8 +333,9 @@ impl Node {
 pub struct Name {
     pub kind: String,
     /// The key path from the event's own members, `[]` an element that is an
-    /// object or an array, `*` the names past a bound, and [`LINE`] the whole
-    /// event, of a kind that is not known.
+    /// object or an array, `*` the names past a bound, [`SHAPE`] closing the
+    /// path of a member that is not of the shape known, and [`LINE`] the
+    /// whole event, of a kind that is not known.
     pub path: String,
     pub count: u64,
 }
@@ -332,6 +343,18 @@ pub struct Name {
 /// The path of an event whose kind is not known. Its members are not named:
 /// they are none of them known, and the kind says so.
 pub const LINE: &str = "(line)";
+
+/// What closes the path of a member that stands in a shape the crate does
+/// not know, per `weaver-analysis-Spec` section 2 as of 2026-12-24: a payload
+/// that is no object, `payload(shape)`, and a member known only by a path
+/// beneath it that is no object, as `payload.stop(shape)` where the crate
+/// knows `stop.max_tokens`. **The path is the member's own, as spelled, and
+/// the mark says why it is named**: the member is known and this value of it
+/// was passed over, which the bare path, that of a member not known, would
+/// not say. **Nothing beneath it is named**, since what stands there is a
+/// value and no member: a number, a string or a list, which is data. A
+/// `null` is not marked: it holds nothing, and reads as the member absent.
+pub const SHAPE: &str = "(shape)";
 
 /// What the drained lines held and the crate does not know.
 #[derive(Debug, Clone, Default)]
@@ -353,7 +376,8 @@ impl Dropped {
 
     /// Count one line of a preload's input beside what its event carried
     /// across: `None` where the event did not cross, else the distillate's
-    /// own account. **A member is named if and only if it did not cross**:
+    /// own account. **A member is named only if it did not cross**, and one
+    /// that is known is named nowhere:
     /// - an event that did not cross is counted as any verb counts it;
     /// - the envelope crosses as its five walked members and no other, so a
     ///   member of it that is not known is named whatever crossed;
@@ -387,14 +411,7 @@ impl Dropped {
                 root.child(key, &mut names).count += 1;
             }
             if let Some(payload) = payload {
-                known_walk(
-                    &[],
-                    payload,
-                    &mut String::new(),
-                    &mut root,
-                    &mut names,
-                    carried,
-                );
+                payload_walk(&[], payload, &mut root, &mut names, carried);
             }
             if !root.beneath.is_empty() {
                 let held = self.kinds.child(&event.kind, &mut self.names);
@@ -407,12 +424,8 @@ impl Dropped {
             node.child(key, &mut self.names).count += 1;
         }
         let Some(payload) = payload else { return };
-        if known.contains(&"*") {
-            return;
-        }
         let root = self.members.entry(kind).or_default();
-        let names = &mut self.names;
-        known_walk(known, payload, &mut String::new(), root, names, carried);
+        payload_walk(known, payload, root, &mut self.names, carried);
     }
 
     /// Another input's counts added.
@@ -568,6 +581,45 @@ fn beneath<'c>(carried: &'c [String], key: &str) -> &'c [String] {
     if key.contains('.') { &[] } else { carried }
 }
 
+/// What a value is, for a walk that reads an object's members.
+enum Shape {
+    Object,
+    /// Nothing: it reads as the member absent.
+    Null,
+    /// A number, a string, a boolean or a list.
+    Other,
+}
+
+impl Shape {
+    fn of(value: &RawValue) -> Self {
+        match value.get() {
+            "null" => Self::Null,
+            text if text.starts_with('{') => Self::Object,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// The walk of a payload against the members known of its kind, `*` the
+/// whole of it. **Every kind's payload is known as an object**, a kind known
+/// whole among them: `*` knows every member, and a payload that is no object
+/// holds none, so it is named [`SHAPE`] and not walked. The projection reads
+/// a payload by its members too, so such a payload never crossed.
+fn payload_walk(
+    known: &[&str],
+    payload: &RawValue,
+    root: &mut Node,
+    names: &mut usize,
+    carried: &[String],
+) {
+    match Shape::of(payload) {
+        Shape::Object if known.contains(&"*") => {}
+        Shape::Object => known_walk(known, payload, &mut String::new(), root, names, carried),
+        Shape::Null => {}
+        Shape::Other => at(root, "", names).child(SHAPE, names).count += 1,
+    }
+}
+
 /// The walk of an object at `path` some of whose members are known. What is
 /// known is passed over, and nothing of it is held. So is what stands at one
 /// of `carried`, the key paths a preload's distillate took from this payload:
@@ -590,7 +642,14 @@ fn known_walk(
         match place(known, path) {
             Place::Known => {}
             _ if carried.iter().any(|crossed| crossed == path) => {}
-            Place::Within => known_walk(known, value, path, root, names, carried),
+            // **A member known only beneath it is known as an object**: of
+            // another shape it holds none of the paths known, so the value
+            // was passed over whole and is named [`SHAPE`].
+            Place::Within => match Shape::of(value) {
+                Shape::Object => known_walk(known, value, path, root, names, carried),
+                Shape::Null => {}
+                Shape::Other => at(root, path, names).child(SHAPE, names).count += 1,
+            },
             Place::Unknown => {
                 let node = at(root, &path[..held], names).child(&key, names);
                 unknown_walk(value, node, names, 1, path, carried);
@@ -695,6 +754,56 @@ mod tests {
             "where nothing crossed, the two members of one spelling"
         );
         assert!(named(Some(&Carried::Whole)).is_empty());
+    }
+
+    /// **A value in a shape not known is named once, by its own path, and
+    /// nothing beneath it**: a number, a string, a boolean and a list, as a
+    /// payload and as a member known only by a path beneath it. A list's
+    /// elements are data and are not walked, though one is an object. **A
+    /// `null` and an empty object name nothing**: neither holds anything
+    /// that was passed over. A member of the shape known still names the
+    /// members beneath it that are not known, beside the mark.
+    ///
+    /// Perturbations: walk a value of another shape as a member not known
+    /// and the list names its element; mark a `null` and the first of the
+    /// two that name nothing fails. Each watched.
+    #[test]
+    fn a_shape_not_known_is_named_and_nothing_beneath_it() {
+        let named = |payloads: &[&str]| -> Vec<String> {
+            let mut dropped = Dropped::default();
+            for payload in payloads {
+                dropped.line(&format!(
+                    r#"{{"run":"r","sequence":"1","kind":"model.request","payload":{payload}}}"#
+                ));
+            }
+            let names = dropped.names().into_iter();
+            names.map(|n| format!("{} {}", n.path, n.count)).collect()
+        };
+        for shape in ["5", r#""x""#, "true", r#"[{"max_tokens":8},[1]]"#] {
+            assert_eq!(named(&[shape]), ["payload(shape) 1"], "{shape}");
+            assert_eq!(
+                named(&[&format!(r#"{{"stop":{shape}}}"#)]),
+                ["payload.stop(shape) 1"],
+                "{shape}"
+            );
+        }
+        for nothing in ["null", "{}", " null ", " { } "] {
+            assert!(named(&[nothing]).is_empty(), "{nothing}");
+            let stop = format!(r#"{{"stop":{nothing}}}"#);
+            assert!(named(&[&stop]).is_empty(), "{stop}");
+        }
+        assert_eq!(
+            named(&[r#" { "stop" : [ 1 ] } "#]),
+            ["payload.stop(shape) 1"]
+        );
+        assert_eq!(
+            named(&[
+                r#"{"stop":5}"#,
+                r#"{"stop":{"max_tokens":8,"other":1}}"#,
+                r#"{"stop":"x"}"#
+            ]),
+            ["payload.stop(shape) 2", "payload.stop.other 1"]
+        );
     }
 
     /// **What this crate elects or shows, it knows**: every path of the

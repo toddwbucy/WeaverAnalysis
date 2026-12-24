@@ -58,8 +58,9 @@ pub struct Line {
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<String>,
-    /// On every line of a turn that is not a loop's, or not known to be:
-    /// `wind_down` or `unsettled`, per `turns.rs`.
+    /// On every line that names a turn that is not a loop's, or not known
+    /// to be: `wind_down` or `unsettled`, per `turns.rs`. A line that names
+    /// no turn carries none, though it counted for an open bracket.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_kind: Option<TurnKind>,
     /// The envelope's sequence: every line's but a break's, which stands

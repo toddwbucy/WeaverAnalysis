@@ -32,6 +32,49 @@ use crate::record::{Event, value_at};
 /// a record holds several brackets and positions repeat across them.
 pub type Key = (Option<String>, u64);
 
+/// What a composer's `sha256` says of its loop file's bytes, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24. `compare` and
+/// `compare-runs` both read the member by this and by nothing else, so the
+/// two cannot part on what a sum is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sum<'a> {
+    /// No sum is named: the member is absent, `null`, or the empty string,
+    /// which names no bytes.
+    None,
+    /// A sha256 as the agent's admin writes one, 64 characters of `0-9a-f`,
+    /// as the record spelled it.
+    Named(&'a str),
+    /// A `sha256` of any other shape, as the record spelled it: it is not a
+    /// sum, and it is not no sum either, so the pair refuses naming it.
+    Other(String),
+}
+
+impl<'a> Sum<'a> {
+    /// The reading of a composer's `sha256` member.
+    ///
+    /// **A sum is 64 lower-case hexadecimal characters and nothing else.**
+    /// WeaverAgent's admin writes the digest so and refuses another spelling
+    /// where it reads one, so a string of another length, one holding a
+    /// character past `0-9a-f`, an upper-case one among them, or a value
+    /// that is no string was written by nothing this crate knows. **The case
+    /// is not folded**: sums compare as the records spelled them, and an
+    /// upper-case spelling is refused as no sum and never matched to its
+    /// lower-case twin on a reading of this crate's.
+    pub fn of(member: Option<&'a serde_json::Value>) -> Self {
+        match member {
+            None | Some(serde_json::Value::Null) => Sum::None,
+            Some(serde_json::Value::String(text)) if text.is_empty() => Sum::None,
+            Some(serde_json::Value::String(text))
+                if text.len() == 64
+                    && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                Sum::Named(text)
+            }
+            Some(other) => Sum::Other(other.to_string()),
+        }
+    }
+}
+
 /// What a record's `load` event says about who composed the run and
 /// whether the state member stood, per `weaver-trace-Spec` section 3 as of
 /// 2026-09-03: the two facts that decide whether two records are two
@@ -39,42 +82,56 @@ pub type Key = (Option<String>, u64);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
     pub binary: String,
+    /// The loop file's path, as the record spelled it.
     pub file: Option<String>,
+    /// The loop file's sum, where the composer names one ([`Sum::Named`]).
     pub sha256: Option<String>,
+    /// A `sha256` the composer spells that is no sum ([`Sum::Other`]), as
+    /// JSON text, which [`compare`] refuses naming it.
+    pub not_a_sum: Option<String>,
     pub state_member: bool,
 }
 
 impl Provenance {
     /// The composer as a reader names it: the binary, and the file with its
-    /// digest where the loop is a file.
+    /// digest where the loop is a file. The path is spelled as JSON, quoted,
+    /// as `compare-runs` spells it, so a path that holds a space or is empty
+    /// reads as one.
     pub fn composer(&self) -> String {
+        let quoted = |file: &String| serde_json::json!(file).to_string();
+        let short = |digest: &String| digest[..digest.len().min(12)].to_string();
         match (&self.file, &self.sha256) {
             (Some(file), Some(digest)) => {
                 format!(
-                    "{} reading {file} ({})",
+                    "{} reading {} ({})",
                     self.binary,
-                    &digest[..digest.len().min(12)]
+                    quoted(file),
+                    short(digest)
                 )
             }
-            (Some(file), None) => format!("{} reading {file}", self.binary),
-            _ => self.binary.clone(),
+            (Some(file), None) => format!("{} reading {}", self.binary, quoted(file)),
+            (None, Some(digest)) => format!(
+                "{} reading a loop file with no path named ({})",
+                self.binary,
+                short(digest)
+            ),
+            (None, None) => self.binary.clone(),
         }
     }
 
-    /// The provenance a `load` event's `composer` names, or none where the
-    /// shape is not the one `weaver-trace-Spec` section 3 spells: a binary
-    /// that names nothing, or a file without its digest or a digest without
-    /// its file, is a loop that cannot be known and reads as no loop named.
+    /// The provenance a `load` event's `composer` names, or none where it
+    /// names no composer: no `binary`, or an empty one. **What the composer
+    /// says of its loop file is kept as the record spelled it and judged in
+    /// [`compare`]**, as of 2026-12-24, so a refusal says what the record
+    /// holds: until that date a `file` with no sum, and a sum with no `file`,
+    /// read here as no loop named, and the refusal called a current record
+    /// one older than the fact, which was false of it.
     ///
     /// **An empty `sha256` is no sum**, per `weaver-analysis-Spec` section 5
-    /// as of 2026-12-24, as it is none in `compare-runs` (`runs::sum_of`): it
-    /// names no bytes, so a `file` beside it is a file without its digest.
-    /// Kept as a sum it would match another empty one, and the path, which
-    /// parted such a pair until that date, no longer decides. **An empty
-    /// `file` stays as spelled**: the path decides nothing, so beside a sum
-    /// the bytes are named and the pair is matched by them, and beside none
-    /// it refuses as any file without its digest does. Both verbs read the
-    /// two members alike in this.
+    /// as of 2026-12-24, as it is none in `compare-runs`: it names no bytes,
+    /// so a `file` beside it is a file with no sum. **An empty `file` stays
+    /// as spelled**: the path decides nothing. Both verbs read the two
+    /// members alike in this, the `sha256` by [`Sum::of`].
     pub fn of(composer: &serde_json::Value, state_member: bool) -> Option<Provenance> {
         let binary = composer.get("binary").and_then(|b| b.as_str())?;
         if binary.is_empty() {
@@ -84,18 +141,16 @@ impl Provenance {
             .get("file")
             .and_then(|f| f.as_str())
             .map(str::to_string);
-        let sha256 = composer
-            .get("sha256")
-            .and_then(|d| d.as_str())
-            .filter(|sum| !sum.is_empty())
-            .map(str::to_string);
-        if file.is_some() != sha256.is_some() {
-            return None;
-        }
+        let (sha256, not_a_sum) = match Sum::of(composer.get("sha256")) {
+            Sum::None => (None, None),
+            Sum::Named(sum) => (Some(sum.to_string()), None),
+            Sum::Other(spelled) => (None, Some(spelled)),
+        };
         Some(Provenance {
             binary: binary.to_string(),
             file,
             sha256,
+            not_a_sum,
             state_member,
         })
     }
@@ -104,7 +159,7 @@ impl Provenance {
     /// `weaver-analysis-Spec` section 5 as of 2026-12-24: same bytes is the
     /// stronger test, and two agents of one loop each keep it under their own
     /// folder. The binary has to agree as before. A file is never without its
-    /// sum here, since [`Provenance::of`] reads that shape as no loop named.
+    /// sum here, since [`compare`] refuses that shape before it asks.
     fn same_composer(&self, other: &Provenance) -> bool {
         self.binary == other.binary && self.sha256 == other.sha256
     }
@@ -248,14 +303,40 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
             };
         }
     };
+    // **A composer that names its loop file and not the file's bytes
+    // refuses, saying which**, as of 2026-12-24, in the words `compare-runs`
+    // says it in (`runs::same_loop`) and in its order, the left side first:
+    // a `sha256` that is no sum, then a `file` with no sum beside it. Neither
+    // is a record older than the fact, and the refusal no longer says so.
+    for (side, composer) in [("left", a), ("right", b)] {
+        if let Some(spelled) = &composer.not_a_sum {
+            return Comparison::Incomparable {
+                detail: format!(
+                    "the {side} record's composer names the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named"
+                ),
+            };
+        }
+        if let (Some(file), None) = (&composer.file, &composer.sha256) {
+            return Comparison::Incomparable {
+                detail: format!(
+                    "the {side} record's composer names the file {} and no sha256, so the bytes of its loop are not named and a path does not stand for them",
+                    serde_json::json!(file)
+                ),
+            };
+        }
+    }
     // **Where the bytes differ, both sums are said in full**, as of
     // 2026-12-24, and where they agree under two binaries the refusal does
-    // not call one file two loops.
+    // not call one file two loops. **A sum decides with no path beside it**,
+    // on either side: the rule the operator approved on that date matches a
+    // loop file by its sum alone, in this verb as in `compare-runs`. The
+    // path is spelled as JSON, quoted, as that verb spells it.
     if let (Some(left_sum), Some(right_sum)) = (&a.sha256, &b.sha256) {
         let at = |p: &Provenance| {
-            p.file
-                .as_ref()
-                .map_or_else(|| "with no path named".to_string(), |f| format!("at {f}"))
+            p.file.as_ref().map_or_else(
+                || "with no path named".to_string(),
+                |f| format!("at {}", serde_json::json!(f)),
+            )
         };
         if left_sum != right_sum {
             return Comparison::Incomparable {
@@ -373,9 +454,10 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
 
 /// The two paths one loop file's bytes stood at, for the verdict line of a
 /// pair `compare` did not refuse, per `weaver-analysis-Spec` section 5 as of
-/// 2026-12-24: the sum both records name and each side's path. None where
-/// the two name one path, or no loop file, so a reading of two captures of
-/// one folder is as it was before that date.
+/// 2026-12-24: the sum both records name and the path of each side that
+/// names one. None where the two name one path, or neither names a path, or
+/// no loop file, so a reading of two captures of one folder is as it was
+/// before that date.
 pub fn loop_file(left: &Capture, right: &Capture) -> Option<serde_json::Value> {
     let (a, b) = (left.provenance.as_ref()?, right.provenance.as_ref()?);
     let sum = a
@@ -616,22 +698,31 @@ mod tests {
         )
     }
 
-    /// **The provenance is the load's composer in the Spec's shape and
-    /// nothing looser**, per `weaver-trace-Spec` section 3: a compiled loop
-    /// is a binary alone, a file loop is a file with its digest, and an
-    /// empty binary or an unpaired file or digest is a loop that cannot be
-    /// known, read as no loop named so the comparison refuses it.
+    /// **The provenance holds what the load's composer says, as spelled**,
+    /// per `weaver-trace-Spec` section 3: a compiled loop is a binary alone
+    /// and a file loop a file with its sum. A composer with no binary, or an
+    /// empty one, names no composer, and so does a load that does not say
+    /// whether the member stood. **A `file` with no sum and a sum with no
+    /// `file` are each kept**, since `compare` says which it met.
     ///
-    /// **An empty `sha256` is no sum**: beside a `file` it is a file without
-    /// its digest, an empty `file` among them, and beside none it is a
-    /// compiled loop's composer, as a `sha256` that is no string is.
+    /// **A sum is 64 lower-case hexadecimal characters.** An empty `sha256`
+    /// and a `null` are no sum, and any other spelling is kept as what it
+    /// is, no sum and not nothing: a short one, a long one, an upper-case
+    /// one, and one that is no string.
     ///
-    /// Perturbations: accept a file without its digest and the second loose
-    /// case carries a provenance; take the empty string for a sum and the
-    /// third and the fourth carry one. Each watched under exactly that
-    /// change.
+    /// Perturbations: read a file with no sum as no composer again and the
+    /// second case carries no provenance; take the empty string, or any
+    /// string, for a sum and the third or the short one carries one; fold
+    /// the case and the upper-case one is a sum. Each watched.
     #[test]
-    fn the_provenance_takes_the_specs_shape_and_nothing_looser() {
+    fn the_provenance_holds_what_the_composer_says() {
+        const SUM: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
+        let read = |composer: &str| {
+            Capture::of(&parse_record(&load(composer, "false")))
+                .provenance
+                .map(|p| (p.file, p.sha256, p.not_a_sum))
+        };
+        let text = |text: &str| Some(text.to_string());
         let compiled = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "false")));
         assert_eq!(
             compiled.provenance,
@@ -639,41 +730,60 @@ mod tests {
                 binary: "worker".into(),
                 file: None,
                 sha256: None,
+                not_a_sum: None,
                 state_member: false
             })
         );
         let file = Capture::of(&parse_record(&load(
-            r#"{"binary":"pyworker","file":"/l/a.py","sha256":"ab"}"#,
+            &format!(r#"{{"binary":"pyworker","file":"/l/a.py","sha256":"{SUM}"}}"#),
             "true",
         )));
         assert_eq!(file.provenance.as_ref().map(|p| p.state_member), Some(true));
         assert_eq!(
             file.provenance.as_ref().unwrap().composer(),
-            "pyworker reading /l/a.py (ab)"
+            r#"pyworker reading "/l/a.py" (e5e5e5e5e5e5)"#
         );
-        for loose in [
-            r#"{"binary":""}"#,
-            r#"{"binary":"pyworker","file":"/l/a.py"}"#,
-            r#"{"binary":"pyworker","file":"/l/a.py","sha256":""}"#,
-            r#"{"binary":"pyworker","file":"","sha256":""}"#,
-            r#"{"binary":"pyworker","sha256":"ab"}"#,
-            r#"{}"#,
+        for none in [r#"{"binary":""}"#, r#"{}"#, r#"{"file":"/l/a.py"}"#] {
+            assert_eq!(read(none), None, "{none} names no composer");
+        }
+        for (composer, file, sum) in [
+            (r#"{"binary":"w","file":"/l/a.py"}"#, text("/l/a.py"), None),
+            (
+                r#"{"binary":"w","file":"/l/a.py","sha256":""}"#,
+                text("/l/a.py"),
+                None,
+            ),
+            (
+                r#"{"binary":"w","file":"/l/a.py","sha256":null}"#,
+                text("/l/a.py"),
+                None,
+            ),
+            (r#"{"binary":"w","file":"","sha256":""}"#, text(""), None),
+            (r#"{"binary":"w","sha256":""}"#, None, None),
+            (
+                &format!(r#"{{"binary":"w","sha256":"{SUM}"}}"#),
+                None,
+                text(SUM),
+            ),
         ] {
-            let capture = Capture::of(&parse_record(&load(loose, "false")));
-            assert!(
-                capture.provenance.is_none(),
-                "{loose} names no loop that can be known"
+            assert_eq!(read(composer), Some((file, sum, None)), "{composer}");
+        }
+        let upper = SUM.to_uppercase();
+        for other in [
+            r#""ab""#.to_string(),
+            format!(r#""{}""#, &SUM[1..]),
+            format!(r#""{SUM}0""#),
+            format!(r#""{upper}""#),
+            format!(r#""{}g""#, &SUM[1..]),
+            "12".to_string(),
+            format!(r#"["{SUM}"]"#),
+        ] {
+            assert_eq!(
+                read(&format!(r#"{{"binary":"w","sha256":{other}}}"#)),
+                Some((None, None, Some(other.clone()))),
+                "{other} is no sum, and is kept as spelled"
             );
         }
-        let empty = Capture::of(&parse_record(&load(
-            r#"{"binary":"worker","sha256":""}"#,
-            "false",
-        )));
-        assert_eq!(
-            empty.provenance.map(|p| (p.file, p.sha256)),
-            Some((None, None)),
-            "an empty sum beside no file is no sum, and the loop a compiled one"
-        );
         let unnamed = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "null")));
         assert!(
             unnamed.provenance.is_none(),

@@ -295,6 +295,10 @@ pub fn project_beside<'p>(
             .position(stands)
             .map(|at| next + at)
             .or_else(|| events.iter().position(stands));
+        // A plan borrows its events from the record, so each is found. One
+        // that is not would be said to have carried nothing while its
+        // distillate crossed, so a build that checks stops on it.
+        debug_assert!(at.is_some(), "a planned event is one of the record's");
         if let Some(at) = at {
             projection.of[at] = Some(projection.distillates.len());
             next = at + 1;
@@ -538,6 +542,23 @@ mod tests {
         assert_eq!(projection.carried(1), Some(&Carried::Whole));
         assert_eq!(projection.carried(2), None);
         assert!(projection.carried(3).is_some());
+    }
+
+    /// **A planned event the record does not hold stops a build that
+    /// checks**: a plan borrows its events from the record, and one that did
+    /// not would cross with no event to stand beside, so the account would
+    /// say less than the stream held.
+    ///
+    /// Perturbation: drop the assertion and this fails, the projection
+    /// returned. Watched.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "a planned event is one of the record's")]
+    fn a_planned_event_the_record_does_not_hold_stops_a_checked_build() {
+        let events = parse_record(&record());
+        let others = parse_record(&record());
+        let election = Election::diagnostic();
+        project_beside(&events, [&others[0]], None, &election, Mode::Diagnostic);
     }
 
     /// **The cut is the named turn's last event in landing order**, per

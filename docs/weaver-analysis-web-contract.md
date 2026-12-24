@@ -233,13 +233,13 @@ series by joining on the run and that index, with no alignment of tokens to char
 As of 2026-12-22 a generation line also carries its measurement's `input_count`,
 `prefill_ns` and `decode_ns`, and the context's `resident`, `resident_before` and
 `residual`, printed and never judged (`weaver-analysis-Spec` section 5). The summary's
-entries do not move. As of 2026-12-24 every line of a turn that is not a loop's carries
-`turn_kind`: `wind_down` for the turn the harness runs for itself at an unload, and
-`unsettled` where the record does not say which a run's last turn is
+entries do not move. As of 2026-12-24 every line that names a turn that is not a loop's
+carries `turn_kind`: `wind_down` for the turn the harness runs for itself at an unload,
+and `unsettled` where the record does not say which a run's last turn is
 (`weaver-analysis-Spec` section 5). **Its absence means a loop's turn, or a replay's, or
-an emitter older than this clause.** The `runs` reading tells the last apart: an entry
-of a serving run carries `loop_turns`, `wind_down_turns` and `unsettled_turns` beside
-`turns`, always all three, and they sum to it.
+a line that names no turn, or an emitter older than this clause.** The `runs` reading
+tells the last apart: an entry of a serving run carries `loop_turns`, `wind_down_turns`
+and `unsettled_turns` beside `turns`, always all three, and they sum to it.
 The record carries the drawn tokens as identifiers and each generation's text whole, and
 no per-token text, so no reading derives one.
 
@@ -694,9 +694,9 @@ beside every member the line already carried, never in place of one, and so is i
 of 2026-12-21, the closing line that carries `feeds` where the header cannot, and the
 `transcript` line that carries a `break` (section 2.1). So is `loop_file` on the verdict
 line of `compare-runs` and of `compare`, as of 2026-12-24: the sha256 two sides' loop
-files share and the path each side kept it at (`weaver-analysis-Spec` section 5). **Its
-absence means the two sides name one path or no loop file, or an emitter older than
-that date.**
+files share and the path each side kept it at, a side that names no path carrying none
+(`weaver-analysis-Spec` section 5). **Its absence means the two sides name one path, or
+neither names a path, or no loop file, or an emitter older than that date.**
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction

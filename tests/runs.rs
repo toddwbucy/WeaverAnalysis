@@ -171,7 +171,7 @@ fn each_input_difference_refuses_naming_it() {
         (
             "load",
             r#""composer":{"binary":"worker"}"#,
-            r#""composer":{"binary":"worker","file":"wires.py","sha256":"other"}"#,
+            r#""composer":{"binary":"worker","file":"wires.py","sha256":"f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"}"#,
             "the composers differ",
         ),
         (
@@ -533,8 +533,9 @@ fn one_path_does_not_vouch_for_other_bytes() {
 ///
 /// Perturbations: drop the check, so a pair naming no sum is matched whole as
 /// two compiled loops are, and the first case refuses in the sentence of
-/// 2026-12-02 while the other three are identical; take a `null` or an empty
-/// string for a sum and its case is identical. Watched under each.
+/// 2026-12-02 while the other three are identical; take an empty string for a
+/// sum and its case is identical; read a `null` as a `sha256` of another
+/// shape and its case refuses in that shape's sentence. Watched under each.
 #[test]
 fn a_loop_file_with_no_sum_refuses() {
     let no_sum = format!(r#"{{"binary":"worker","file":"{PATH_ONE}"}}"#);
@@ -560,6 +561,105 @@ fn a_loop_file_with_no_sum_refuses() {
             "{stderr}"
         );
     }
+}
+
+/// **A sum with no `file` beside it is matched by the sum**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24, as `compare` matches
+/// it: the operator approved matching by the sum alone. Two runs naming one
+/// sum and no path compare, with no `loop_file`, there being no two paths to
+/// say. One naming a path beside one naming none compares, and the verdict
+/// carries the sum and the one path. Two sums with no path refuse as two
+/// loops', each `with no path named`.
+///
+/// Perturbations: ask a `file` beside each sum and the first two refuse;
+/// leave `loop_file` off where one side names no path and the second fails.
+/// Each watched.
+#[test]
+fn a_sum_with_no_file_is_matched_by_the_sum() {
+    let sum_alone = |sum: &str| format!(r#"{{"binary":"worker","sha256":"{sum}"}}"#);
+    let out = composed_pair(&sum_alone(SUM_ONE), &sum_alone(SUM_ONE));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v = verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert!(v.get("loop_file").is_none(), "no path, no member: {v}");
+
+    let out = composed_pair(&file_loop(PATH_ONE, SUM_ONE), &sum_alone(SUM_ONE));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v = verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert_eq!(
+        v["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "left": PATH_ONE})
+    );
+
+    let stderr = refusal(&composed_pair(&sum_alone(SUM_ONE), &sum_alone(SUM_TWO)));
+    assert!(
+        stderr.contains(&format!(
+            "the loops differ: sha256 {SUM_ONE} names the left run's loop file with no path named and sha256 {SUM_TWO} the right's with no path named"
+        )),
+        "{stderr}"
+    );
+}
+
+/// **A `sha256` that is not 64 lower-case hexadecimal characters is no sum,
+/// and the pair refuses naming it**, per `weaver-analysis-Spec` section 5 as
+/// of 2026-12-24: a short one, one a character long or short of 64, an
+/// upper-case one and one that is no string, each on both sides in one
+/// spelling, with a `file` beside it and with none. Two of one spelling are
+/// not matched on it, and two such composers equal member for member
+/// compared until that date. **The case is not folded**: an upper-case
+/// spelling beside its lower-case twin refuses as no sum, and is never
+/// called another loop's.
+///
+/// Perturbations: take any string that is not empty for a sum, as until
+/// that date, and every string here compares; fold the case and the
+/// upper-case pair compares; read a `sha256` of another shape as none named
+/// and the pairs with no `file` compare whole. Each watched.
+#[test]
+fn a_sha256_of_another_shape_is_no_sum() {
+    let upper = SUM_ONE.to_uppercase();
+    for other in [
+        r#""a1a1""#.to_string(),
+        format!(r#""{}""#, &SUM_ONE[1..]),
+        format!(r#""{SUM_ONE}a""#),
+        format!(r#""{upper}""#),
+        format!(r#""{}g""#, &SUM_ONE[1..]),
+        "7".to_string(),
+    ] {
+        let escaped = other.replace('"', r#"\""#);
+        for composer in [
+            format!(r#"{{"binary":"worker","file":"{PATH_ONE}","sha256":{other}}}"#),
+            format!(r#"{{"binary":"worker","sha256":{other}}}"#),
+        ] {
+            let stderr = refusal(&composed_pair(&composer, &composer));
+            assert!(stderr.contains("incomparable"), "{stderr}");
+            assert!(
+                stderr.contains(&format!(
+                    "run a's composer names the sha256 {escaped}, which is not 64 lowercase hexadecimal characters"
+                )),
+                "{composer}: {stderr}"
+            );
+        }
+    }
+    let stderr = refusal(&composed_pair(
+        &file_loop(PATH_ONE, SUM_ONE),
+        &file_loop(PATH_ONE, &upper),
+    ));
+    assert!(
+        stderr.contains(&format!(r#"run b's composer names the sha256 \"{upper}\""#)),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("two loops'"), "{stderr}");
 }
 
 /// **Every member but the path still has to agree, and a pair naming no sum

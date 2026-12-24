@@ -17,9 +17,12 @@
 //! 2026-12-24 on the operator's approval of that date. Same bytes is the
 //! stronger test, and two agents of one loop each keep it under their own
 //! folder. So where both composers name a sum the `file` is set aside and
-//! every other member has to agree; a `file` with no sum beside it refuses,
-//! since a path does not stand for bytes that are not named; and a pair
-//! that does not name a sum on both sides compares whole, as before.
+//! every other member has to agree, whether a `file` stands beside the sum
+//! or none does; a `file` with no sum beside it refuses, since a path does
+//! not stand for bytes that are not named; a `sha256` that is no sum
+//! refuses, named; and a pair that does not name a sum on both sides
+//! compares whole, as before. `capture::compare` holds the same rule, and
+//! both read the member by `capture::Sum`.
 //!
 //! **The entropies compare as the record spelled them.** Each value is
 //! held as its own JSON text, never parsed to a float, so two spellings are
@@ -37,6 +40,7 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
+use crate::capture::Sum;
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -229,12 +233,12 @@ fn composer_of(held: &Held) -> Option<serde_json::Value> {
 type Composer = serde_json::Map<String, serde_json::Value>;
 
 /// The bytes a composer names for its loop file: its `sha256`, where that
-/// is a string and not empty. Anything else names no bytes.
+/// is a sum as [`Sum::of`] reads one. Anything else names no bytes.
 fn sum_of(composer: &Composer) -> Option<&str> {
-    composer
-        .get("sha256")
-        .and_then(serde_json::Value::as_str)
-        .filter(|sum| !sum.is_empty())
+    match Sum::of(composer.get("sha256")) {
+        Sum::Named(sum) => Some(sum),
+        Sum::None | Sum::Other(_) => None,
+    }
 }
 
 /// The path a composer names for its loop file, as the record spelled it.
@@ -249,11 +253,15 @@ fn file_of(composer: &Composer) -> Option<&serde_json::Value> {
 /// both composers name a sum, the sums have to agree and so has every
 /// member but `file`, `binary` and any member this crate does not know
 /// among them: the path is where an agent keeps the loop, and nothing else
-/// in a composer is known to be that. **A path never stands for bytes that
-/// are not named**: a composer naming a `file` and no sum refuses, on
-/// either side, though the other names the same path. A pair that does not
-/// name a sum on both sides, two compiled loops or a composer that is not
-/// an object, compares whole as it did before that date.
+/// in a composer is known to be that. A sum decides with no `file` beside
+/// it, as it does in `capture::compare`. **A path never stands for bytes
+/// that are not named**: a composer naming a `file` and no sum refuses, on
+/// either side, though the other names the same path. **A `sha256` that is
+/// no sum refuses too, named as spelled**, with a `file` beside it or none:
+/// it is not 64 lower-case hexadecimal characters, so nothing this crate
+/// knows wrote it, and two of one spelling are not matched on it. A pair
+/// that does not name a sum on both sides, two compiled loops or a composer
+/// that is not an object, compares whole as it did before that date.
 fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     fn raw(held: &Held) -> &str {
         held.composer.as_ref().map_or("", |raw| raw.get())
@@ -275,6 +283,12 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
         return if a == b { Ok(()) } else { Err(whole()) };
     };
     for (held, composer) in [(left, l), (right, r)] {
+        if let Sum::Other(spelled) = Sum::of(composer.get("sha256")) {
+            return Err(format!(
+                "run {}'s composer names the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named",
+                held.run
+            ));
+        }
         if let Some(file) = file_of(composer)
             && sum_of(composer).is_none()
         {
@@ -315,10 +329,10 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
 }
 
 /// The two paths one loop file's bytes stood at, for the verdict line of a
-/// pair `compare_runs` did not refuse: the sum both composers name, and
-/// each side's `file` as its record spelled it. None where the two name one
-/// path, or no sum, so a reading of two runs of one folder is as it was
-/// before 2026-12-24.
+/// pair `compare_runs` did not refuse: the sum both composers name, and the
+/// `file` of each side that names one, as its record spelled it. None where
+/// the two name one path, or neither names a path, or no sum, so a reading
+/// of two runs of one folder is as it was before 2026-12-24.
 pub fn loop_file(left: &Held, right: &Held) -> Option<serde_json::Value> {
     let (a, b) = (composer_of(left)?, composer_of(right)?);
     let (l, r) = (a.as_object()?, b.as_object()?);
