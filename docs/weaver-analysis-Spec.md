@@ -345,9 +345,14 @@ unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
 known with all beneath it. **A load's `loops` joined the list on 2026-12-24, whole**, in
-the act that began to compare it (section 5, the laid-loop rule): every member of an
-entry is compared or said there, a member not known among them, so none beneath it is
-dropped. Until that date the line named it, `payload.loops` and each member beneath.
+the act that began to compare it (section 5, the laid-loop rule). `compare-runs` and
+`compare` read every member of an entry: each is compared or said there, a member not
+known among them. No other verb reads the member. **So a member the writer adds beneath
+an entry is named by no verb's line**, where until that date the line named
+`payload.loops` and each member beneath it, such a one among them. A load's `composer`
+is known whole the same way. The list holds a member with all beneath it, or by a path
+of keys, and has no step for the elements of a list, so it cannot hold four members of
+an entry and leave a fifth to be named.
 
 **A key that holds a `.` is not known, as of 2026-12-24.** A known path steps by `.` from
 one object's key to the next, as every key path this crate reads does (`value_at` in
@@ -2109,9 +2114,21 @@ the fifth and the sixth choices answer them:
 - **A `loops` of any other shape refuses, said as the record spelled it**: one that is
   no list, an entry that is no object, and an entry whose `name` is absent, `null` or no
   string. It is not read as no loop named, which would compare such a load as though it
-  had said nothing. **So does a `loops` this crate cannot read as a value**, one holding
-  a number past any it holds, such as `1e999`: it is JSON a record can spell, and it is
-  not passed over as no member.
+  had said nothing. **So does a `loops` this crate cannot read as a value**: a record
+  can spell JSON that the reading of a value refuses, and it is not passed over as no
+  member. Three such spellings are known, a number past a float's range such as `1e999`,
+  lists nested past the depth a value is read to, and a string holding half of a
+  surrogate pair. The sentence names no cause, so it is true of each, and it spells none
+  of the member.
+- **A wrong member is spelled by no more than 64 characters**, on the planning seat's
+  ruling of 2026-12-24: a refusal says what the record holds and does not carry it. That
+  is a `loops` that is no list, an entry that is no object, a `name` that is no string, a
+  `sha256` that is no sum and a `file` that is no string. A string of 64 characters or
+  fewer is spelled whole, as JSON. A longer one is its first 64 characters, quoted as a
+  JSON string, and then ` (the first 64 of its N characters)`. A member that is no
+  string is counted and cut by the characters of its compact JSON text, not quoted, and
+  says the same. **A member that is well formed is said whole**: two sums that differ,
+  a path, a name, and another member's two values.
 - **Two sets of laid loops that differ refuse, and are not a divergence.** The loops are
   what was put in. Two runs that differ in what was put in were asked different
   questions, which is what the comparison says of two composers.
@@ -2125,9 +2142,11 @@ the fifth and the sixth choices answer them:
 and its status 1, and is one sentence for both verbs but for the words that name a side:
 `compare-runs` names the run, or the left or the right run, and `compare` the left or
 the right record:
-- a `loops` that is not read names the side and what it holds, as spelled: the value
-  that is no list, the entry that is no object, the name that is no string or that none
-  is given, the name given twice, or the two names out of order;
+- a `loops` that is not read names the side and what it holds, as spelled and by no
+  more than 64 characters of a wrong member: the value that is no list, the entry that
+  is no object, the name that is no string or that none is given, the name given twice,
+  or the two names out of order; one that does not read as a value says that and no
+  more;
 - a `sha256` that is no sum, a `file` that is no string and a loop with no sum each name
   the side, the loop and the member as spelled;
 - a load that names laid loops beside one that names none names both sides;
@@ -2135,7 +2154,7 @@ the right record:
 - sums that differ name the loop, both sums whole and each side's path, or that it names
   none;
 - one sum under entries that differ elsewhere names the loop, the member and both
-  spellings, `absent` for a side that lacks it.
+  values as this crate reads them, `absent` for a side that lacks it.
 
 **A verdict over a laid loop kept at two paths says so.** The verdict line of either
 verb, identical or diverged, carries `laid_loop_files`: a list, in name order, of one
@@ -2152,10 +2171,17 @@ section 7).
 **What the rule does not do.** It does not ask that the composer's loop be among the
 laid loops, or that its sum be the sum of the laid loop of its name: that is the agent's
 to hold, and both are compared here, each by its own rule. It does not hold a cap to its
-range. `runs` does not splice `loops`. And it has no record of the agent's to stand on
-in `compare`: at the commit above a diagnostic run lays no loop and writes no `loops`,
-so the rule is held there by records built in the test, so that the two verbs do not
-part on it.
+range. **It does not compare an entry's other members as spelled.** They compare as the
+values this crate reads, as a composer's other members do, so two spellings of one
+value agree, two numbers past a float's precision can, and the refusal says the value
+read and not the spelling. A key given twice in an entry is read as its last, as in a
+composer. It sets no bound on `laid_loop_files`, which holds one entry for each laid
+loop at most, and the agent lays 8 at most. **The two lists are paired in one pass**,
+each being in name order, so a record of many thousands of loops costs their sum and
+not their product. `runs` does not splice `loops`. And it has no record of the agent's
+to stand on in `compare`: at the commit above a diagnostic run lays no loop and writes
+no `loops`, so the rule is held there by records built in the test, so that the two
+verbs do not part on it.
 
 ```graph
 node: analysis-laid-loops-match-by-their-sha256
@@ -2787,11 +2813,23 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - a load that names laid loops beside one that names none refuses, watched to fail
     when the laid loops are compared only where both sides name them;
   - a `loops` that is no list, an entry that is no object, a name that is absent or no
-    string, a name given twice, a list out of name order and a list that does not read
-    as a value each refuse, named, on both sides in one spelling and on one, the left
-    first, watched to fail when each is passed over, when a name that is no string is
-    taken as spelled, when a member that does not parse is read as none, and when the
-    right side is read first;
+    string, a name given twice and a list out of name order each refuse, named, on both
+    sides in one spelling and on one, the left first, watched to fail when each is passed
+    over, when a name that is no string is taken as spelled, and when the right side is
+    read first;
+  - a `loops` that does not read as a value refuses in a sentence that names no cause,
+    for a number past a float's range, lists nested 200 deep and half of a surrogate
+    pair, on both sides and on one, watched to fail when such a member is read as none
+    and when the sentence names the number;
+  - a wrong member is spelled by no more than 64 characters in each of the five
+    sentences that spell one, and a name and a path that are well formed are said whole,
+    watched to fail when any of the five is spelled whole and when a well-formed one is
+    cut; the cut is watched at 64 and at 65 characters, on a string of two bytes to the
+    character and on a member that is no string (`src/capture.rs`), watched to fail when
+    it falls a character early or late, when bytes are counted, and when the text of a
+    member that is no string is quoted;
+  - two lists of 60,000 loops are paired and their paths said within a wall-clock bound
+    (`src/capture.rs`), watched to fail when either is done by a search for each name;
   - a laid loop's `sha256` of another shape, its `file` that is no string and a loop with
     no sum each refuse, named, in that order, watched to fail when any string is a sum,
     when the case is folded, when either shape is read as none named, and when a loop

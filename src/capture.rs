@@ -122,6 +122,41 @@ impl<'a> File<'a> {
     }
 }
 
+/// The most characters of a wrong member a refusal of [`Laid::of`] spells.
+const SPELLED: usize = 64;
+
+/// A wrong member of a load's `loops` as its refusal spells it, by no more
+/// than [`SPELLED`] characters, on the planning seat's ruling of 2026-12-24:
+/// a refusal says what the record holds and does not carry it, so a member
+/// of any length makes a line of a bounded one.
+///
+/// A string of that many characters or fewer is spelled whole, as JSON,
+/// quoted. A longer one is its first [`SPELLED`] characters, quoted as a
+/// JSON string, and then how many of how many they are. A member that is no
+/// string is counted and cut by the characters of its compact JSON text,
+/// not quoted, and says the same. Characters are counted, not bytes, so no
+/// cut falls inside one. **A member that is well formed and differs is not
+/// cut**: two sums, two paths and a name are said whole, since a reader
+/// checks each against what they hold.
+fn spelled(member: &serde_json::Value) -> String {
+    let (text, quoted) = match member {
+        serde_json::Value::String(text) => (text.clone(), true),
+        other => (other.to_string(), false),
+    };
+    let as_spelled = |text: String| match quoted {
+        true => serde_json::json!(text).to_string(),
+        false => text,
+    };
+    let count = text.chars().count();
+    if count <= SPELLED {
+        return as_spelled(text);
+    }
+    format!(
+        "{} (the first {SPELLED} of its {count} characters)",
+        as_spelled(text.chars().take(SPELLED).collect())
+    )
+}
+
 /// One loop a `load` laid, as [`Laid::of`] read it from one entry of the
 /// load's `loops`, per `weaver-analysis-Spec` section 5 as of 2026-12-24.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,7 +217,9 @@ impl Laid {
     /// **Any other shape refuses, said as the record spelled it**, as a
     /// `sha256` of another shape does: nothing this crate knows wrote it.
     /// That is a `loops` that is no list, an entry that is no object, and a
-    /// `name` that is no string. The sum and the path of an entry are read
+    /// `name` that is no string. **Each wrong member is spelled by no more
+    /// than 64 characters** ([`spelled`]), a sum that is no sum and a `file`
+    /// that is no string among them. The sum and the path of an entry are read
     /// by [`Sum::of`] and [`File::of`] and refuse in the composer's order: a
     /// `sha256` that is no sum, then a `file` that is no string, then no sum
     /// at all. **A laid loop with no sum refuses with a `file` beside it or
@@ -203,7 +240,8 @@ impl Laid {
             Some(serde_json::Value::Array(entries)) => entries,
             Some(other) => {
                 return Laid::Other(format!(
-                    "names its loops as {other}, which is not a list, so the list {unread}"
+                    "names its loops as {}, which is not a list, so the list {unread}",
+                    spelled(other)
                 ));
             }
         };
@@ -211,7 +249,8 @@ impl Laid {
         for entry in entries {
             let Some(members) = entry.as_object() else {
                 return Laid::Other(format!(
-                    "lays a loop spelled {entry}, which is not an object, so the loop {unread}"
+                    "lays a loop spelled {}, which is not an object, so the loop {unread}",
+                    spelled(entry)
                 ));
             };
             let name = match members.get("name") {
@@ -221,24 +260,30 @@ impl Laid {
                 }
                 Some(other) => {
                     return Laid::Other(format!(
-                        "lays a loop whose name is {other}, which is not a string, so the loop {unread}"
+                        "lays a loop whose name is {}, which is not a string, so the loop {unread}",
+                        spelled(other)
                     ));
                 }
             };
             let named = serde_json::json!(name);
+            // What [`Sum`] and [`File`] hold of a wrong member is its whole
+            // text, so the member itself is spelled here, by its bound.
+            let wrong = |key: &str| members.get(key).map_or_else(String::new, spelled);
             let sum = match Sum::of(members.get("sha256")) {
-                Sum::Other(spelled) => {
+                Sum::Other(_) => {
                     return Laid::Other(format!(
-                        "lays the loop {named} under the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named"
+                        "lays the loop {named} under the sha256 {}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named",
+                        wrong("sha256")
                     ));
                 }
                 Sum::Named(sum) => Some(sum),
                 Sum::None => None,
             };
             let file = match File::of(members.get("file")) {
-                File::Other(spelled) => {
+                File::Other(_) => {
                     return Laid::Other(format!(
-                        "lays the loop {named} at the file {spelled}, which is not a string, so it is not a path and the loop {unread}"
+                        "lays the loop {named} at the file {}, which is not a string, so it is not a path and the loop {unread}",
+                        wrong("file")
                     ));
                 }
                 File::Named(path) => Some(path),
@@ -286,9 +331,14 @@ impl Laid {
     /// what both verbs hold of a payload.
     ///
     /// **A `loops` this crate cannot read as a value refuses**, and is not
-    /// read as no member: a number past any this crate holds, such as
-    /// `1e999`, is JSON a record can spell, and passing the member over on
-    /// it would compare such a load as though it had laid nothing.
+    /// read as no member: a record can spell JSON this crate's reading of a
+    /// value refuses, and passing the member over on it would compare such a
+    /// load as though it had laid nothing. Three such spellings are known: a
+    /// number past a float's range, such as `1e999`, lists nested past the
+    /// depth the reading goes to, and a string holding half of a surrogate
+    /// pair, such as `"\ud800"`. **The sentence names no cause**, so it is
+    /// true of each and of one not yet met, and it spells none of the
+    /// member.
     pub fn of_raw(member: Option<&serde_json::value::RawValue>) -> Laid {
         let Some(raw) = member else {
             return Laid::default();
@@ -296,7 +346,7 @@ impl Laid {
         match serde_json::from_str::<serde_json::Value>(raw.get()) {
             Ok(value) => Laid::of(Some(&value)),
             Err(_) => Laid::Other(
-                "names its loops in a spelling this crate cannot read, a number past any it holds among them, so the list is not one this crate reads"
+                "names its loops in a spelling this crate cannot read as a value, so the list is not one this crate reads"
                     .to_string(),
             ),
         }
@@ -310,6 +360,35 @@ impl Laid {
             Laid::Other(why) => Err(format!("{whose} load {why}")),
         }
     }
+}
+
+/// The loops of two loads paired by name, in name order: both sides' where
+/// both lay the name, and one side's where it alone does.
+///
+/// **The two lists are walked once, side by side.** Each is in name order
+/// with no name twice, since [`Laid::of`] refuses a list that is not, so the
+/// pairing needs no search. A search for each name costs the product of the
+/// two lengths, which the agent's eight loops never show and a record of
+/// tens of thousands does.
+fn paired<'a>(
+    left: &'a [LaidLoop],
+    right: &'a [LaidLoop],
+) -> impl Iterator<Item = (Option<&'a LaidLoop>, Option<&'a LaidLoop>)> {
+    use std::cmp::Ordering;
+    let (mut l, mut r) = (left.iter().peekable(), right.iter().peekable());
+    std::iter::from_fn(move || {
+        let order = match (l.peek(), r.peek()) {
+            (None, None) => return None,
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (Some(a), Some(b)) => a.name.cmp(&b.name),
+        };
+        Some(match order {
+            Ordering::Less => (l.next(), None),
+            Ordering::Greater => (None, r.next()),
+            Ordering::Equal => (l.next(), r.next()),
+        })
+    })
 }
 
 /// Whether two loads laid one set of loops, per `weaver-analysis-Spec`
@@ -336,6 +415,9 @@ impl Laid {
 /// have laid the other's loops. **Two loads that name none compare as
 /// before**: the composer names the one loop each record knows, and the
 /// composer rule has matched it.
+///
+/// Both lists are in name order with no name twice, as [`Laid::of`] gives
+/// them, and are walked once ([`paired`]).
 pub fn same_laid(left: &[LaidLoop], right: &[LaidLoop], noun: &str) -> Result<(), String> {
     if left.is_empty() != right.is_empty() {
         let (names, none) = if right.is_empty() {
@@ -347,30 +429,25 @@ pub fn same_laid(left: &[LaidLoop], right: &[LaidLoop], noun: &str) -> Result<()
             "the laid loops differ: the {names} {noun}'s load names the loops laid for it and the {none} {noun}'s names none, so the two are not known to have laid one set of loops"
         ));
     }
-    fn of_name<'a>(loops: &'a [LaidLoop], name: &str) -> Option<&'a LaidLoop> {
-        loops.iter().find(|laid| laid.name == name)
-    }
-    let names: std::collections::BTreeSet<&str> = left
-        .iter()
-        .chain(right)
-        .map(|laid| laid.name.as_str())
-        .collect();
-    for name in names {
-        let (one, other) = (of_name(left, name), of_name(right, name));
-        let named = serde_json::json!(name);
+    for (one, other) in paired(left, right) {
         let (a, b) = match (one, other) {
             (Some(a), Some(b)) => (a, b),
-            (one, _) => {
+            (one, other) => {
+                let Some(alone) = one.or(other) else {
+                    continue;
+                };
                 let (lays, none) = if one.is_some() {
                     ("left", "right")
                 } else {
                     ("right", "left")
                 };
                 return Err(format!(
-                    "the laid loops differ: the {lays} {noun}'s load lays the loop {named} and the {none} {noun}'s lays none of that name, so the two laid two sets of loops"
+                    "the laid loops differ: the {lays} {noun}'s load lays the loop {} and the {none} {noun}'s lays none of that name, so the two laid two sets of loops",
+                    serde_json::json!(alone.name)
                 ));
             }
         };
+        let named = serde_json::json!(a.name);
         if a.sha256 != b.sha256 {
             let at = |laid: &LaidLoop| {
                 laid.file.as_ref().map_or_else(
@@ -420,8 +497,8 @@ pub fn laid_loop_files(left: &Laid, right: &Laid) -> Option<serde_json::Value> {
         return None;
     };
     let mut files = Vec::new();
-    for a in left {
-        let Some(b) = right.iter().find(|b| b.name == a.name) else {
+    for pair in paired(left, right) {
+        let (Some(a), Some(b)) = pair else {
             continue;
         };
         if a.sha256 != b.sha256 || a.file == b.file {
@@ -1254,6 +1331,100 @@ mod tests {
         assert_eq!(laid("null"), Laid::Loops(Vec::new()));
         assert_eq!(laid("[]"), Laid::Loops(Vec::new()));
         assert_eq!(Laid::default(), Laid::Loops(Vec::new()));
+    }
+
+    /// **A wrong member is spelled by no more than 64 characters**, on the
+    /// planning seat's ruling of 2026-12-24: a string of 64 is whole and one
+    /// of 65 is its first 64, quoted, with the two counts; a string is cut
+    /// by its characters and never inside one; and a member that is no
+    /// string is counted and cut by its JSON text, not quoted.
+    ///
+    /// Perturbations: cut at 63, or at 65, and an edge fails; count bytes
+    /// and the multi-byte case fails; quote the text of a member that is no
+    /// string and the last two fail. Each watched.
+    #[test]
+    fn a_wrong_member_is_spelled_by_its_first_64_characters() {
+        let string = |text: &str| spelled(&serde_json::json!(text));
+        assert_eq!(string("abc"), r#""abc""#);
+        assert_eq!(string(""), r#""""#);
+        let (at, past) = ("a".repeat(64), "a".repeat(65));
+        assert_eq!(string(&at), format!(r#""{at}""#));
+        assert_eq!(
+            string(&past),
+            format!(r#""{at}" (the first 64 of its 65 characters)"#)
+        );
+        // Two bytes to a character: 64 of them are 128 bytes, and whole.
+        let (wide_at, wide_past) = ("\u{e9}".repeat(64), "\u{e9}".repeat(65));
+        assert_eq!(string(&wide_at), format!(r#""{wide_at}""#));
+        assert_eq!(
+            string(&wide_past),
+            format!(r#""{wide_at}" (the first 64 of its 65 characters)"#)
+        );
+        // A quote within the cut is escaped as JSON, and is one character.
+        let quoted = format!("{}\"b", "a".repeat(63));
+        assert_eq!(
+            string(&quoted),
+            format!(
+                r#""{}\"" (the first 64 of its 65 characters)"#,
+                "a".repeat(63)
+            )
+        );
+        // `{"k":"` and `"}` are 8 characters of the text.
+        let object = |n: usize| serde_json::json!({"k": "a".repeat(n)});
+        assert_eq!(
+            spelled(&object(56)),
+            format!(r#"{{"k":"{}"}}"#, "a".repeat(56))
+        );
+        assert_eq!(
+            spelled(&object(57)),
+            format!(
+                r#"{{"k":"{}" (the first 64 of its 65 characters)"#,
+                "a".repeat(57)
+            )
+        );
+        assert_eq!(spelled(&serde_json::json!(7)), "7");
+    }
+
+    /// **Two loads' loops are paired in one pass**: two lists of 60,000
+    /// loops, each laid at its own path, are compared and their paths said
+    /// within a bound a search for each name does not keep. The lists are in
+    /// name order, as `Laid::of` asks, so the pairing walks each once.
+    ///
+    /// The bound is a wall clock's and is set wide: the walk takes a small
+    /// part of a second here, and a search for each name took tens of
+    /// seconds on the same machine.
+    ///
+    /// Perturbation: find each name by a search of the other list, in
+    /// `same_laid` or in `laid_loop_files`, and this fails. Each watched.
+    #[test]
+    fn two_long_lists_of_laid_loops_are_paired_in_one_pass() {
+        const LOOPS: usize = 60_000;
+        let side = |folder: &str| {
+            let entries: Vec<serde_json::Value> = (0..LOOPS)
+                .map(|at| {
+                    serde_json::json!({
+                        "name": format!("loop-{at:06}"),
+                        "file": format!("/{folder}/loop-{at:06}.py"),
+                        "sha256": LAID_SUM,
+                    })
+                })
+                .collect();
+            Laid::of(Some(&serde_json::Value::Array(entries)))
+        };
+        let (left, right) = (side("one"), side("two"));
+        let (Laid::Loops(l), Laid::Loops(r)) = (&left, &right) else {
+            panic!("both lists are read");
+        };
+        assert_eq!((l.len(), r.len()), (LOOPS, LOOPS));
+        let started = std::time::Instant::now();
+        assert_eq!(same_laid(l, r, "run"), Ok(()));
+        let files = laid_loop_files(&left, &right).expect("each loop at two paths");
+        assert_eq!(files.as_array().map(Vec::len), Some(LOOPS));
+        let took = started.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(5),
+            "pairing {LOOPS} loops took {took:?}"
+        );
     }
 
     /// **The load's `loops` is read beside the provenance, from the same

@@ -977,20 +977,17 @@ fn a_load_that_names_laid_loops_beside_one_that_names_none_refuses() {
 /// **A `loops` that is not the list the agent writes refuses, said as the
 /// record spelled it**, in the words `compare` says it in: one that is no
 /// list, an entry that is no object, a loop with no name or one that is no
-/// string, a name given twice, and a list out of name order. So does one
-/// this crate cannot read as a value, a number past any it holds within it,
-/// which is not passed over as no member. Two loads of one such spelling
-/// are not matched on it, and the left is named first. Beside a load whose
-/// list is read, the side that holds it is named.
+/// string, a name given twice, and a list out of name order. Two loads of
+/// one such spelling are not matched on it, and the left is named first.
+/// Beside a load whose list is read, the side that holds it is named.
 ///
 /// Perturbations: read a `loops` that is no list as none named and its
 /// pairs compare, or refuse as one side naming none; pass over an entry that
 /// is no object, or one with no name, and its pairs compare; take a name
 /// that is no string as spelled and its pairs compare; drop the check of a
 /// name given twice, or of the order, and its pair of one spelling
-/// compares; read a member that does not parse as none and its pair of one
-/// spelling compares; read the right side first and the last assertion
-/// names it. Each watched.
+/// compares; read the right side first and the last assertion names it.
+/// Each watched.
 #[test]
 fn a_list_of_laid_loops_the_agent_does_not_write_refuses() {
     let default = laid("default", LAID_ONE, SUM_ONE, 8);
@@ -1024,12 +1021,6 @@ fn a_list_of_laid_loops_the_agent_does_not_write_refuses() {
         (
             format!(r#"[{{"name":7,"sha256":"{SUM_ONE}"}}]"#),
             format!("lays a loop whose name is 7, which is not a string, so the loop {unread}"),
-        ),
-        (
-            format!(r#"[{{"name":"default","sha256":"{SUM_ONE}","max_decodes":1e999}}]"#),
-            format!(
-                "names its loops in a spelling this crate cannot read, a number past any it holds among them, so the list {unread}"
-            ),
         ),
         (
             list(&[&default, &default]),
@@ -1097,17 +1088,30 @@ fn a_laid_loop_whose_bytes_are_not_named_refuses() {
             .to_string();
     let upper = SUM_ONE.to_uppercase();
     let mut cases: Vec<(String, String)> = Vec::new();
-    for spelled in [
-        r#""abc""#.to_string(),
-        format!(r#""{upper}""#),
-        format!(r#""{}""#, &SUM_ONE[1..]),
-        format!(r#""{SUM_ONE}0""#),
-        "7".to_string(),
-        format!(r#"["{SUM_ONE}"]"#),
+    // Each `sha256` as its record spells it, and as the refusal does: one
+    // of more than 64 characters is said by its first 64.
+    for (spelled, said) in [
+        (r#""abc""#.to_string(), None),
+        (format!(r#""{upper}""#), None),
+        (format!(r#""{}""#, &SUM_ONE[1..]), None),
+        (
+            format!(r#""{SUM_ONE}0""#),
+            Some(format!(
+                r#""{SUM_ONE}" (the first 64 of its 65 characters)"#
+            )),
+        ),
+        ("7".to_string(), None),
+        (
+            format!(r#"["{SUM_ONE}"]"#),
+            Some(format!(
+                r#"["{} (the first 64 of its 68 characters)"#,
+                &SUM_ONE[..62]
+            )),
+        ),
     ] {
         cases.push((
             entry(&format!(r#","file":"{path}","sha256":{spelled}"#)),
-            no_sum(&spelled),
+            no_sum(said.as_deref().unwrap_or(&spelled)),
         ));
     }
     for spelled in [
@@ -1143,6 +1147,113 @@ fn a_laid_loop_whose_bytes_are_not_named_refuses() {
             "{loops}"
         );
     }
+}
+
+/// **A `loops` this crate cannot read as a value refuses, and is not passed
+/// over as no member**: a number past a float's range, lists nested past
+/// the depth a value is read to, and a string holding half of a surrogate
+/// pair, as a name and as another member. Each is JSON a record can spell.
+/// **The sentence names no cause**, so it is true of each, and spells none
+/// of the member. Two loads of one such spelling are not matched on it.
+///
+/// Perturbations: read a member that does not read as a value as none and
+/// each pair of one spelling compares; name the number as the cause again
+/// and each assertion fails. Each watched.
+#[test]
+fn a_list_of_laid_loops_that_does_not_read_as_a_value_refuses() {
+    let good = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let entry =
+        |name: &str, more: &str| format!(r#"[{{"name":"{name}","sha256":"{SUM_ONE}"{more}}}]"#);
+    let deep = format!(r#","deep":{}{}"#, "[".repeat(200), "]".repeat(200));
+    for loops in [
+        entry("default", r#","max_decodes":1e999"#),
+        entry("default", &deep),
+        entry(r#"\ud800"#, ""),
+        entry("default", r#","novel":"\ud800""#),
+    ] {
+        let close = "load names its loops in a spelling this crate cannot read as a value, so the list is not one this crate reads";
+        assert_eq!(
+            detail(&laid_pair(Some(&loops), Some(&loops))),
+            format!("run a's {close}"),
+            "{loops}"
+        );
+        assert_eq!(
+            detail(&laid_pair(Some(&good), Some(&loops))),
+            format!("run b's {close}"),
+            "{loops}"
+        );
+    }
+}
+
+/// **A wrong member of a `loops` is spelled by no more than 64 characters**,
+/// on the planning seat's ruling of 2026-12-24, in each sentence that spells
+/// one: a `loops` that is no list, an entry that is no object, a name that
+/// is no string, a `sha256` that is no sum and a `file` that is no string.
+/// A string is cut by its characters and quoted, a member that is no string
+/// by the characters of its JSON text, and each says how many of how many
+/// it gives. **A member that is well formed is said whole**: a long name
+/// laid on one side alone, and a long path beside no sum.
+///
+/// Perturbations: spell any of the five whole and its assertion fails; cut
+/// a name, or a path, that is well formed and one of the last two fails.
+/// Each watched. The edges of the cut are watched in `src/capture.rs`.
+#[test]
+fn a_wrong_member_of_a_laid_loop_is_spelled_by_no_more_than_64_characters() {
+    let unread = "is not one this crate reads";
+    let long = "x".repeat(200);
+    let cut = format!(
+        r#""{}" (the first 64 of its 200 characters)"#,
+        "x".repeat(64)
+    );
+    // A list of 100 sevens: 201 characters of JSON text, `[7,7,` and on.
+    let sevens = format!("[{}]", vec!["7"; 100].join(","));
+    let cut_sevens = format!("{} (the first 64 of its 201 characters)", &sevens[..64]);
+    for (loops, close) in [
+        (
+            format!(r#""{long}""#),
+            format!("names its loops as {cut}, which is not a list, so the list {unread}"),
+        ),
+        (
+            format!(r#"["{long}"]"#),
+            format!("lays a loop spelled {cut}, which is not an object, so the loop {unread}"),
+        ),
+        (
+            format!(r#"[{{"name":{sevens},"sha256":"{SUM_ONE}"}}]"#),
+            format!(
+                "lays a loop whose name is {cut_sevens}, which is not a string, so the loop {unread}"
+            ),
+        ),
+        (
+            format!(r#"[{{"name":"default","sha256":"{long}"}}]"#),
+            format!(
+                r#"lays the loop "default" under the sha256 {cut}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named"#
+            ),
+        ),
+        (
+            format!(r#"[{{"name":"default","file":{sevens},"sha256":"{SUM_ONE}"}}]"#),
+            format!(
+                r#"lays the loop "default" at the file {cut_sevens}, which is not a string, so it is not a path and the loop {unread}"#
+            ),
+        ),
+        (
+            format!(r#"[{{"name":"default","file":"/{long}"}}]"#),
+            format!(
+                r#"lays the loop "default" at the file "/{long}" and names no sha256, so the bytes of that loop are not named and a path does not stand for them"#
+            ),
+        ),
+    ] {
+        assert_eq!(
+            detail(&laid_pair(Some(&loops), Some(&loops))),
+            format!("run a's load {close}"),
+            "{loops}"
+        );
+    }
+    let named = |name: &str| format!(r#"[{{"name":"{name}","sha256":"{SUM_ONE}"}}]"#);
+    assert!(
+        detail(&laid_pair(Some(&named(&long)), Some(&named("zeta"))))
+            .contains(&format!(r#"lays the loop "{long}" and"#)),
+        "a name is said whole"
+    );
 }
 
 /// **A laid loop kept at two paths compares, and the verdict says so**: the
