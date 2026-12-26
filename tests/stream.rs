@@ -79,13 +79,28 @@ fn the_reading_holds_only_what_was_named() {
     assert_eq!(held, vec![11], "only the named position is held: {held:?}");
 }
 
-/// **The outcome the record states is what a reading is gated on.**
+/// **The outcome the record states is what a reading is gated on.** **It
+/// is the string the close holds, and not its spelling**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24 and this repository's
+/// issue #54: a kind spelled with an escape is the word it spells, so
+/// `"\u0063ertified"` certifies, where until that date the raw text was
+/// kept and such a close refused the reading. A kind that is no string is
+/// kept as the record spelled it, as before, and certifies nothing, a list
+/// holding the word among them.
+///
+/// Perturbations: keep the raw text less its quotes, as until that date, and
+/// the escaped cases fail; read a kind that is no string as no outcome and
+/// the last three fail. Each watched.
 #[test]
 fn the_outcome_is_read_from_the_close() {
     for (closed, want) in [
         (Some("certified"), Some("certified")),
         (Some("diverged"), Some("diverged")),
         (Some("abandoned"), Some("abandoned")),
+        (Some(r"\u0063ertified"), Some("certified")),
+        (Some(r"certifi\u0065d"), Some("certified")),
+        (Some(r"\u0061bandoned"), Some("abandoned")),
+        (Some(r#"\"certified\""#), Some(r#""certified""#)),
         (None, None),
     ] {
         let text = record(closed, "");
@@ -94,6 +109,16 @@ fn the_outcome_is_read_from_the_close() {
         drain(std::io::Cursor::new(text.as_bytes()), &mut reader);
         assert_eq!(reader.outcome.as_deref(), want, "closed {closed:?}");
         assert_eq!(reader.certified(), want == Some("certified"));
+    }
+    for other in ["7", r#"["certified"]"#, r#"{"certified":1}"#] {
+        let text = record(Some("certified"), "")
+            .replace(r#"{"kind":"certified"}"#, &format!(r#"{{"kind":{other}}}"#));
+        assert!(text.contains(other), "the close was changed");
+        let mut pair = |_: &Key, _: &[f32], _: u32| {};
+        let mut reader = Streaming::new(vec![], &mut pair);
+        drain(std::io::Cursor::new(text.as_bytes()), &mut reader);
+        assert_eq!(reader.outcome.as_deref(), Some(other));
+        assert!(!reader.certified(), "{other} certifies nothing");
     }
 }
 

@@ -670,7 +670,9 @@ fn a_file_that_is_no_string_refuses() {
 /// not matched on it, and two such composers equal member for member
 /// compared until that date. **The case is not folded**: an upper-case
 /// spelling beside its lower-case twin refuses as no sum, and is never
-/// called another loop's.
+/// called another loop's. Each is spelled whole but the one a character
+/// long, which is longer than a sum and is spelled by its first 64 (the
+/// bound's own test is below).
 ///
 /// Perturbations: take any string that is not empty for a sum, as until
 /// that date, and every string here compares; fold the case and the
@@ -679,15 +681,19 @@ fn a_file_that_is_no_string_refuses() {
 #[test]
 fn a_sha256_of_another_shape_is_no_sum() {
     let upper = SUM_ONE.to_uppercase();
-    for other in [
-        r#""a1a1""#.to_string(),
-        format!(r#""{}""#, &SUM_ONE[1..]),
-        format!(r#""{SUM_ONE}a""#),
-        format!(r#""{upper}""#),
-        format!(r#""{}g""#, &SUM_ONE[1..]),
-        "7".to_string(),
+    let whole = |other: String| (other.clone(), other);
+    for (other, said) in [
+        whole(r#""a1a1""#.to_string()),
+        whole(format!(r#""{}""#, &SUM_ONE[1..])),
+        (
+            format!(r#""{SUM_ONE}a""#),
+            format!(r#"(the first 64 of its 65 characters) "{SUM_ONE}""#),
+        ),
+        whole(format!(r#""{upper}""#)),
+        whole(format!(r#""{}g""#, &SUM_ONE[1..])),
+        whole("7".to_string()),
     ] {
-        let escaped = other.replace('"', r#"\""#);
+        let escaped = said.replace('"', r#"\""#);
         for composer in [
             format!(r#"{{"binary":"worker","file":"{PATH_ONE}","sha256":{other}}}"#),
             format!(r#"{{"binary":"worker","sha256":{other}}}"#),
@@ -713,16 +719,124 @@ fn a_sha256_of_another_shape_is_no_sum() {
     assert!(!stderr.contains("two loops'"), "{stderr}");
 }
 
+/// The whole of a refusal's `incomparable` line, decoded.
+fn incomparable(out: &Output) -> String {
+    let stderr = refusal(out);
+    let line: serde_json::Value = serde_json::from_str(stderr.trim_end()).expect("one JSON line");
+    line["incomparable"]
+        .as_str()
+        .expect("an incomparable line")
+        .to_string()
+}
+
+/// **A refusal spells no more than 64 characters of a `sha256` that is no
+/// sum, or of a `file` that is no string, and says how long the whole is**,
+/// per `weaver-analysis-Spec` section 5 as of 2026-12-24. Nothing bounds
+/// the length of a member nothing known wrote, and until that date a
+/// `sha256` of 5,000 characters made a line of 5,000 and more. A string no
+/// longer than a sum is spelled whole, as before, one of exactly 64
+/// characters among them. **A string is cut and counted by its own
+/// characters and then quoted**, so a cut never falls inside the bytes of
+/// one character nor inside an escape, and a member that is no string by
+/// the characters of its JSON text.
+///
+/// Perturbations: spell the member whole and the long cases fail; count by
+/// bytes and the string of 64 two-byte characters is cut; cut by bytes and
+/// the two-byte case fails, where it does not panic inside a character; cut
+/// and count a string in its JSON text and its count is two more and the
+/// quoted case ends inside an escape; cut at 63 or at 65 and the string of
+/// 64 or of 65 fails. Each watched.
+#[test]
+fn a_refusal_spells_a_bounded_part_of_a_member_that_is_wrong() {
+    let no_sum = |said: &str| {
+        format!(
+            "run a's composer names the sha256 {said}, which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named"
+        )
+    };
+    let numbers = serde_json::json!((0..300).collect::<Vec<u32>>()).to_string();
+    for (sum, said) in [
+        // A string of 64 characters that is no sum, and one of 64 two-byte
+        // characters, are no longer than a sum and are spelled whole.
+        (
+            format!(r#""{}""#, "z".repeat(64)),
+            format!(r#""{}""#, "z".repeat(64)),
+        ),
+        (
+            format!(r#""{}""#, "\u{e9}".repeat(64)),
+            format!(r#""{}""#, "\u{e9}".repeat(64)),
+        ),
+        (
+            format!(r#""{}""#, "c".repeat(5000)),
+            format!(
+                r#"(the first 64 of its 5000 characters) "{}""#,
+                "c".repeat(64)
+            ),
+        ),
+        (
+            format!(r#""{}""#, "\u{e9}".repeat(200)),
+            format!(
+                r#"(the first 64 of its 200 characters) "{}""#,
+                "\u{e9}".repeat(64)
+            ),
+        ),
+        // The 64th character is one of four bytes, and stands whole.
+        (
+            format!(r#""{}{}""#, "a".repeat(63), "\u{1F600}".repeat(9)),
+            format!(
+                r#"(the first 64 of its 72 characters) "{}{}""#,
+                "a".repeat(63),
+                "\u{1F600}"
+            ),
+        ),
+        // Sixty-five quotes, each an escape of two bytes in its JSON text.
+        (
+            format!(r#""{}""#, r#"\""#.repeat(65)),
+            format!(
+                r#"(the first 64 of its 65 characters) "{}""#,
+                r#"\""#.repeat(64)
+            ),
+        ),
+        (
+            numbers.clone(),
+            format!(
+                "(the first 64 of its {} characters) {}",
+                numbers.len(),
+                &numbers[..64]
+            ),
+        ),
+    ] {
+        let composer = format!(r#"{{"binary":"worker","file":"{PATH_ONE}","sha256":{sum}}}"#);
+        let detail = incomparable(&composed_pair(&composer, &composer));
+        assert_eq!(detail, no_sum(&said), "{}", &sum[..sum.len().min(80)]);
+    }
+    let long = refusal(&composed_pair(
+        &format!(r#"{{"binary":"worker","sha256":"{}"}}"#, "c".repeat(5000)),
+        &file_loop(PATH_ONE, SUM_ONE),
+    ));
+    assert!(long.len() < 300, "{} bytes", long.len());
+
+    let composer = format!(r#"{{"binary":"worker","file":{numbers},"sha256":"{SUM_ONE}"}}"#);
+    assert_eq!(
+        incomparable(&composed_pair(&composer, &composer)),
+        format!(
+            "run a's composer names the file (the first 64 of its {} characters) {}, which is not a string, so it is not a path and the composer is not one this crate reads",
+            numbers.len(),
+            &numbers[..64]
+        )
+    );
+}
+
 /// **Every member but the path still has to agree, and a pair naming no sum
 /// compares whole as before.** Over one loop file at two paths, another
 /// `binary` refuses, and so does a member this crate does not know, differing
 /// or held by one side alone, each named with both spellings and never
-/// called two loops. Two compiled loops, and two composers that are not
-/// objects, are matched whole and refused in the sentence of 2026-12-02.
+/// called two loops. Two compiled loops are matched whole and refused in the
+/// sentence of 2026-12-02, and two alike compare. A composer that is no
+/// object is not matched whole from 2026-12-24 (its own test is below).
 ///
 /// Perturbations: match on the sums alone and the first three cases are
-/// identical; pass over a composer that is not an object and the last is.
-/// Watched under each.
+/// identical; pass over a pair that names no sum and the two compiled loops
+/// are. Watched under each.
 #[test]
 fn the_rest_of_the_composer_still_agrees() {
     let with = |file: &str, more: &str| {
@@ -751,19 +865,79 @@ fn the_rest_of_the_composer_still_agrees() {
         assert!(stderr.contains("two composers'"), "{stderr}");
         assert!(!stderr.contains("two loops'"), "one loop file: {stderr}");
     }
-    for (left, right) in [
-        (r#"{"binary":"worker"}"#, r#"{"binary":"another"}"#),
-        (r#""worker""#, r#""another""#),
-    ] {
-        let stderr = refusal(&composed_pair(left, right));
-        assert!(
-            stderr.contains("the composers differ: ") && stderr.contains("two loops'"),
-            "{stderr}"
-        );
-    }
-    let v = verdict(&composed_pair(r#""worker""#, r#""worker""#));
+    let stderr = refusal(&composed_pair(
+        r#"{"binary":"worker"}"#,
+        r#"{"binary":"another"}"#,
+    ));
+    assert!(
+        stderr.contains("the composers differ: ") && stderr.contains("two loops'"),
+        "{stderr}"
+    );
+    let v = verdict(&composed_pair(
+        r#"{"binary":"worker"}"#,
+        r#"{"binary":"worker"}"#,
+    ));
     assert_eq!(v["verdict"], "identical");
     assert!(v.get("loop_file").is_none(), "{v}");
+}
+
+/// **A composer that is no object refuses, named**, per
+/// `weaver-analysis-Spec` section 5 on the Planner's ruling of 2026-12-24: a
+/// number, a boolean, a string and a list each refuse, on either side,
+/// spelled by no more than 64 characters, in the sentence `compare` says
+/// after the words that name the side. Until that date two of them were
+/// matched whole: two alike compared, and two that differed were called two
+/// loops'. **It is said ahead of any member**, the left run's first, a
+/// member that is wrong in the other run among them. **A `null` is no
+/// composer**, as an absent one is, and keeps its sentence.
+///
+/// Perturbations: drop the check and two alike are identical; ask it of the
+/// left run alone and the right run's is matched whole; pass a `null` on as
+/// a composer and it is refused as no object; spell the composer whole and
+/// the long one is not bounded. Each watched.
+#[test]
+fn a_composer_that_is_no_object_refuses() {
+    let good = file_loop(PATH_ONE, SUM_ONE);
+    let wrong = r#"{"binary":"worker","sha256":"zz"}"#;
+    let long = format!(r#""{}""#, "w".repeat(5000));
+    for (other, said) in [
+        ("7", "7".to_string()),
+        ("true", "true".to_string()),
+        (r#""worker""#, r#""worker""#.to_string()),
+        (r#"["worker"]"#, r#"["worker"]"#.to_string()),
+        (
+            long.as_str(),
+            format!(
+                r#"(the first 64 of its 5000 characters) "{}""#,
+                "w".repeat(64)
+            ),
+        ),
+    ] {
+        let named = |run: &str| {
+            format!(
+                "run {run}'s composer is {said}, which is not an object, so it names no loop and is not one this crate reads"
+            )
+        };
+        for (left, right, run) in [
+            (other, other, "a"),
+            (other, good.as_str(), "a"),
+            (good.as_str(), other, "b"),
+            (other, wrong, "a"),
+            (wrong, other, "b"),
+        ] {
+            let out = composed_pair(left, right);
+            assert_eq!(
+                incomparable(&out),
+                named(run),
+                "{}",
+                &left[..left.len().min(40)]
+            );
+        }
+    }
+    assert_eq!(
+        incomparable(&composed_pair("null", "7")),
+        "run a's load names no composer, so the loop that composed it cannot be known"
+    );
 }
 
 /// Run `compare-runs` over run `a` as `two_turns` writes it beside run `b`
