@@ -2000,7 +2000,8 @@ compare, as equal or as not asked. So two runs whose composers named two binarie
 beside such a number, were called identical, and so were two captures that each passed
 over one column. The rule, each choice with its reason:
 - **The members are those the two comparisons read.** In `compare-runs`: the `load`'s
-  `composer`, its `loops` and, as of 2026-12-26, its `state_member`, a `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
+  `composer`, its `loops` and, as of 2026-12-26, its `state_member`, a
+  `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
   `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s
   `composer`, `state_member` and `loops`, a `residual.column`'s `position` and `values`, and a
   `model.measurement`'s `output_tokens`. A `state_member` that is no boolean read, until
@@ -2318,8 +2319,9 @@ the fifth and the sixth choices answer them:
 - **Two sets of laid loops that differ refuse, and are not a divergence.** The loops are
   what was put in. Two runs that differ in what was put in were asked different
   questions, which is what the comparison says of two composers.
-- **The composer is read first**, so a pair the composer rule refused before this date
-  refuses in the sentence it had. The laid loops are read next: in `compare-runs` before
+- **The composers are compared first**, so a pair the composer rule refused before this
+  date refuses in the sentence it had, but where a `loops` does not read as a value,
+  which is said ahead of both. The laid loops are read next: in `compare-runs` before
   the weights, and in `compare` before the member and the token path, for the composer's
   reason. A `loops` that is not read refuses before the two lists are compared, the left
   side's first.
@@ -2331,8 +2333,8 @@ the right record:
 - a `loops` that is not read names the side and what it holds, as spelled and by no
   more than 64 characters of a wrong member: the value that is no list, the entry that
   is no object, the name that is no string or that none is given, the name given twice,
-  or the two names out of order; one that does not read as a value says that and no
-  more;
+  or the two names out of order; one that does not read as a value is said as any member
+  that does not read is, by its first 64 characters and the parser's ground;
 - a `sha256` that is no sum, a `file` that is no string and a loop with no sum each name
   the side, the loop and the member as spelled;
 - a load that names laid loops beside one that names none names both sides, and says that
