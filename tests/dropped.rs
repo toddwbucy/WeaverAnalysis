@@ -269,6 +269,55 @@ fn a_member_of_a_laid_loop_past_its_four_is_named() {
     }
 }
 
+/// **A member of a composer past `binary`, `file` and `sha256` is named**, by
+/// `runs`, which splices the composer whole, and by `compare-runs`, which
+/// holds it to agree: one the agent adds does not pass unseen. A composer
+/// that is no object holds none of the three and is named by its shape, and
+/// a `null` one is no composer.
+///
+/// Perturbation: know the composer whole, as `KNOWN` did until 2026-12-26,
+/// and this fails. Watched.
+#[test]
+fn a_member_of_a_composer_past_its_three_is_named() {
+    let scratch = Scratch::new("composer");
+    let sum = "a".repeat(64);
+    let load = |composer: &str| {
+        let line = format!(r#"{{"composer":{composer},"declaration":"d","state_member":true}}"#);
+        event(0, "", "load", "", &line)
+    };
+    let three = format!(r#""binary":"w","file":"/f","sha256":"{sum}""#);
+    for (composer, expected) in [
+        (format!("{{{three}}}"), vec![]),
+        (
+            format!(r#"{{{three},"runtime":{{"v":1}}}}"#),
+            vec!["payload.composer.runtime", "payload.composer.runtime.v"],
+        ),
+        ("7".to_string(), vec!["payload.composer(shape)"]),
+        ("null".to_string(), vec![]),
+    ] {
+        let path = scratch.write("record.ndjson", &load(&composer));
+        let out = verb(&["runs", &path]);
+        assert!(out.status.success(), "{composer}: {:?}", said(&out));
+        let named: Vec<String> = said(&out).iter().flat_map(|line| names(line)).collect();
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|path| format!("load {path} 1"))
+            .collect();
+        assert_eq!(named, expected, "{composer}");
+    }
+    let real = include_str!("fixtures/two-loads.ndjson");
+    let added = real.replace(r#""composer":{"#, r#""composer":{"runtime":"x","#);
+    assert_ne!(added, real, "the fixture's loads name composers");
+    let path = scratch.write("two.ndjson", &added);
+    let out = verb(&["compare-runs", &path]);
+    assert!(out.status.success(), "{:?}", said(&out));
+    let last = said(&out).pop().expect("a line");
+    assert!(
+        names(&last).contains(&"load payload.composer.runtime 2".to_string()),
+        "{last}"
+    );
+}
+
 /// The `(kind, path, count)` names a test expects, in the line's order.
 fn sorted(mut expected: Vec<(String, String, u64)>) -> Vec<String> {
     expected.sort();

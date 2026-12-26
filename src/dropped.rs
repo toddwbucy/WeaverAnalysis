@@ -112,11 +112,16 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "uid",
         ],
     ),
-    // `schema` is unread.
+    // `schema` is unread. The composer is known by its three members and not
+    // whole, though `runs` splices it and both comparisons hold every member
+    // of it to agree: a member the agent adds to it is said, on the
+    // Planner's ruling of 2026-12-24.
     (
         "load",
         &[
-            "composer",
+            "composer.binary",
+            "composer.file",
+            "composer.sha256",
             "declaration",
             "field",
             "lineage",

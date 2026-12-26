@@ -344,7 +344,13 @@ unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
 `schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
-known with all beneath it. **A load's `loops` joined the list on 2026-12-24**, in
+known with all beneath it, but for a load's `composer`. **The composer is known by its
+`binary`, its `file` and its `sha256`, and any other member of it is named**,
+`payload.composer.runtime` say, as of 2026-12-26, on the Planner's ruling of 2026-12-24.
+`runs` splices it whole and both comparisons hold every member of it to agree (section
+5), but no verb knows what another member means, and one the agent adds should not pass
+unseen. Until that date it was known whole.
+**A load's `loops` joined the list on 2026-12-24**, in
 the act that began to compare it (section 5, the laid-loop rule), **by the four members
 the agent writes of an entry**, as of 2026-12-26: `loops[].name`, `loops[].file`,
 `loops[].sha256` and `loops[].max_decodes`, where `[]` is the step to a list's elements.
@@ -397,8 +403,8 @@ act that begins to read it, or that decides not to.
 
 **A member in a shape that is not the one known is named `(shape)`, as of 2026-12-24.**
 The crate knows every payload as an object, and knows some members only by a path
-beneath them: `stop.max_tokens` of a `model.request`, and `adapter.scale` and the two
-`timings` of a `model.measurement`. A payload that is no object, or such a member that is
+beneath them: the three of a load's `composer`, `stop.max_tokens` of a
+`model.request`, and `adapter.scale` and the two `timings` of a `model.measurement`. A payload that is no object, or such a member that is
 no object, holds none of what the crate reads there, so the value was passed over
 whole. Until that date the walk named nothing of it. It is named by its own path as
 spelled, closed by the mark with no `.` before it, as `[]` closes an element's:
@@ -1339,6 +1345,17 @@ leave one absence between them, and this crate does not try to tell them apart,
 because treating the end of available bytes as the end of a run is exactly what the
 marker exists to stop.
 
+**The outcome is read as the string the close holds, as of 2026-12-24** (this
+repository's issue #54). A close's `outcome.kind` is decoded as a JSON string before it
+is matched, in `read` and in `lens`, as `signals` and the header's `bracket` decoded it
+already, so a spelling with an escape, which JSON allows of any character, is the word
+it spells: `"\u0063ertified"` is `certified`. Until that date `read` and `lens` matched
+the raw text, so such a close stated no outcome under `read` and refused the reading
+under `lens`, while the header of the same answer called the bracket certified. No
+writer known escapes one, and the reading is of the string all the same. A kind that is
+no string states no outcome, as before, a list holding the word among them, and `lens`
+names it in its refusal as the record spelled it.
+
 ```graph
 node: analysis-gates-on-the-stated-outcome
 kind: assertion
@@ -1487,17 +1504,59 @@ to: analysis-captures-compare-exactly
 of 2026-09-07 per the charter's section 3: the composer, by its binary and, where the
 loop is a file, by the file's sha256, and whether the state member stood, both as
 `weaver-trace-Spec` section 3 spells them on the payload. The file's path is read and,
-as of 2026-12-24, not compared (the loop-file rule below), and the loops the `load` laid
-are compared after the composer (the laid-loop rule below). Two records naming
-different composers, or one standing the member and one not, refuse as incomparable
-with the differing fact named, and a record whose `load` names neither refuses as
-one whose loop cannot be known: a `load` with no composer, or one with no `binary` or an
-empty one, or one that does not say whether the member stood. **That refusal calls the
-record older than the fact, and is said of no other.** A composer that names its loop
-file and not the file's bytes is a current record, and refuses in the loop-file rule's
-own words (below). The refusal stands ahead of the token-path check,
-because a prompt assembled by another loop diverges at the first token and the
-token-path refusal would report that as two runs rather than as two loops. **The
+as of 2026-12-24, not compared, and from that date every other member of the composer
+is, one this crate does not know among them (the loop-file rule below). The loops the
+`load` laid are compared after the composer (the laid-loop rule below). Two records
+naming different composers, or one standing the member and one not, refuse as
+incomparable with the differing fact named, and a record whose `load` names neither
+refuses as
+one whose loop cannot be known: a `load` with no composer, or one whose composer names
+nothing at all, or one that does not say whether the member stood. **That refusal calls
+the record older than the fact, and is said of no other.** A composer that names its
+loop file and not the file's bytes is a current record, and refuses in the loop-file
+rule's own words (below). **A composer's `file` and `sha256` are read whether or not a
+`binary` stands, as of 2026-12-24** (this repository's issue #54). A composer that names
+no `binary`, an empty one, or one that is no string is read for the two members as any
+composer is, and a member that is wrong in it, a `sha256` that is no sum, a `file` that
+is no string, or a `file` with no sum, refuses in the loop-file rule's words, as
+`compare-runs`, which asks no `binary`, says it of the same composer. Until that date
+the reading stopped at the missing `binary`, and such a composer was called a record
+older than the fact.
+
+**A composer that names a sum and no `binary` is compared by the sum, and only a
+composer that names nothing at all is older than the fact**, on the Planner's ruling of
+2026-12-24: `compare-runs` is right, and `compare` reads as it does. A composer names
+nothing where it holds no `binary` that is a string and not empty, no `file` and no sum.
+`{}`, `{"binary":""}` and `{"binary":7}` name nothing, and so does a composer that
+holds only a member this crate does not know: such a member names no loop. Two equal
+composers that name nothing still compare in `compare-runs`, which is the one place the
+two verbs part on a pair of composers: one that does not parse refuses in both (below).
+Two composers that name one sum and no `binary` are compared, where until that date `compare` refused each as older than the
+fact. **The `binary` member still has to agree over one sum, as it does in
+`compare-runs`**: a `binary` on one side alone refuses as two composers', and so do two
+spellings of what is no name, an absent one beside an empty one among them. A composer
+that names a sum and no `binary`, beside a compiled loop, refuses as two loops' in the
+sentence of 2026-09-07. **What is wrong in either composer is said before a composer
+that names nothing is refused**, the left side's first, which is `compare-runs`'s order
+and stands on the same ruling. A composer that names no `binary` and a member that is
+wrong is never called older than the fact.
+
+**A composer that is no object refuses in both verbs, named**, on the Planner's ruling
+of 2026-12-24: a number, a boolean, a string or a list. `weaver-trace-Spec` section 3
+writes the composer as an object, so nothing this crate knows wrote it, and it holds no
+member to read. Both verbs say it in one sentence after the words that name the side:
+"composer is {composer}, which is not an object, so it names no loop and is not one
+this crate reads", the composer spelled by no more than 64 characters as a member that
+is wrong is (the loop-file rule below). It is said ahead of any member, the left side's
+first. Until that date `compare` called such a record older than the fact, and
+`compare-runs` matched two of them whole, so two alike compared. **A `null` composer is
+no composer**, as an absent one is, in each verb's own sentence, as before. **A `load`
+that does not say whether the member stood** is refused by `compare` as older than the
+fact before its composer is read, as before.
+
+Each of these refusals stands ahead of the token-path check, because a prompt assembled
+by another loop diverges at the first token and the token-path refusal would report
+that as two runs rather than as two loops. **The
 instrument is perturbation**: drop the composer check and two records naming
 different loops compare, drop the member check and a record standing the member
 compares with one that did not, drop the mute rule and a record naming neither
@@ -1877,6 +1936,15 @@ comparison's discipline: **what was put in is read before what came out.**
   composers are one loop's by the loop-file rule below.
 - Each run's `load` names the loops laid for it, in `loops`, where any is. Two loads laid
   one set of loops by the laid-loop rule below, as of 2026-12-24.
+- **The state member stood for both runs or for neither**, as of 2026-12-26, on the
+  Planner's ruling of 2026-12-24 (this repository's issue #56). A pair where it stood for
+  one refuses in the words `compare` uses, after the composers agree, since one
+  session's past reached a prompt the other's did not. Until that date `compare-runs`
+  did not read the member, and such a pair could answer `identical`. A `load` that does
+  not say, beside one that does, refuses as well: what the first did is not known. **Two
+  that do not say compare as before**, where `compare` calls each a record older than
+  the fact, on the Planner's ruling of 2026-12-26: neither record claims anything there,
+  and refusing would end every comparison of two older records.
 - Each run's measurements name one weights hash.
 - Each generation's `model.request` carries the declared sampling (the block less
   its per-generation derived seed, per `weaver-spu-Spec` section 8.5) and the rendered
@@ -1921,6 +1989,66 @@ inputs the record does carry, and the rendered prompt is the one that carries th
 system prompt into the model. It pairs no warm load with a cold one. The record does
 not mark either, and today every load is cold.
 
+**A member that is there and does not read refuses, as of 2026-12-24**, on the planning
+seat's ruling of that date, in `compare-runs` and in `compare`: a false match is worse
+than any refusal. A payload is held as raw text until a member is read out of it
+(section 2), so a line stands though one member of it is JSON this crate's parser
+refuses: a number past a float's range (`1e999`), a nesting past the parser's depth, a
+string holding half of a surrogate pair, or a value of a shape the member does not
+take. Until that date each such member read as absent, and two absences
+compare, as equal or as not asked. So two runs whose composers named two binaries, each
+beside such a number, were called identical, and so were two captures that each passed
+over one column. The rule, each choice with its reason:
+- **The members are those the two comparisons read.** In `compare-runs`: the `load`'s
+  `composer`, its `loops` and, as of 2026-12-26, its `state_member`, a `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
+  `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s
+  `composer`, `state_member` and `loops`, a `residual.column`'s `position` and `values`, and a
+  `model.measurement`'s `output_tokens`. A `state_member` that is no boolean read, until
+  that date, as a `load` that does not say whether the member stood, and where an
+  earlier `load` of the record said so, the earlier one's composer stood and matched.
+  And the payload of each of those events, where one of its own member names does not
+  read or it is no object: until that date such a payload held no member at all. An
+  entropy is compared as spelled and never parsed, so no spelling of one fails
+  to read. Both verbs read by one reading (`read` in `src/capture.rs`). **A column's
+  `values` are read whether or not it holds a `position`**, as of 2026-12-26: one with
+  none is passed over, and until that date its values went unread and unsaid.
+- **A `null` is absent, as before**, and so is a member the payload does not hold.
+  Neither says anything, and what two absences come to is each comparison's own rule
+  (above). A `null` composer names no composer in either verb, as before.
+- **The pair refuses before anything is compared**: in `compare-runs` after a run with
+  no `load` is refused and before one whose `load` names no composer, since a payload
+  that does not read names none, and in `compare` first, in both the left side's before
+  the right's. What the member holds is not known, so neither a match nor a
+  difference past it is the two sides'. Until that date drawn tokens that did not read
+  on one side alone were a divergence from `absent`, and a composer that did not read
+  was, in `compare`, a record older than the fact. `compare-runs` asks the two runs it
+  compares and no other run of the record.
+- **The refusal names the member and the ground**, in one sentence for both verbs after
+  the words that name the side, `run {run}'s` or `the left record's`: "{kind} in turn
+  {turn} names the {member} {text}, which this crate could not read ({ground}), so the
+  pair cannot be compared", with no turn where the event names none. It is of the first
+  event, in the record's own order, that holds such a member, and within that event of
+  the first one asked: the payload, then its members in the order listed above. The
+  ground is the parser's own sentence, and
+  the line and the column it names count within the member's text. It keeps the
+  `incomparable` line on the standard error and status 1.
+- **No more than 64 characters of the text are spelled**, the length of a sum, and past
+  them the refusal says "(the first 64 of its {n} characters)" ahead of them, as of a
+  member that is wrong (below), and one function cuts both (`bounded` in
+  `src/capture.rs`). Nothing this crate knows wrote such a member, so nothing else
+  bounds the refusal. The cut is between characters. The ground can quote the text, so
+  it is bounded the same way, at 128.
+
+```graph
+node: analysis-member-not-read-refuses
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-member-not-read-refuses
+```
+
 **A loop file is matched by its sha256 and never by its path, as of 2026-12-24**, on the
 operator's approval of 2026-12-24, in `compare-runs` and in `compare`. Same bytes is the
 stronger test, and the baseline ladder compares two agents of one loop, each of which
@@ -1931,12 +2059,28 @@ spelled and judges nothing.
 
 The rule, each choice with its reason:
 - **Where both composers name a sum, the path is set aside and every other member has to
-  agree.** `binary` has to, and in `compare-runs` so has a member this crate does not
+  agree, in both verbs.** `binary` has to, and so has a member this crate does not
   know. The path is where an agent keeps the file, a fact of the folder and not of the
   loop. Nothing says that of another member: `binary` is the worker that ran the loop
   (`weaver-trace-Spec` section 3), and what a member not known means is not known, so
-  none is set aside on a guess. `compare` reads the composer in that Spec's shape,
-  `binary`, `file` and `sha256`, and no other member, as before.
+  none is set aside on a guess. **One function decides it for `compare` and for
+  `compare-runs`, as of 2026-12-24** (`parted` in `src/capture.rs`), on the Planner's
+  rulings of that date: `compare` compares a composer as `compare-runs` does, and a
+  match that is false is worse than a fault of wording. **This reverses a clause this
+  section took earlier the same day** (pull request #51), that `compare` reads the
+  `binary`, the `file` and the `sha256` "and no other member, as before". The clause
+  kept what `compare` did and was wrong to: two composers that differed at another
+  member, a `runtime` say, compared there and refused in `compare-runs`, under
+  one `binary` and, from the ruling on a composer with none, under none. No writer this
+  crate knows writes such a member: `weaver-trace-Spec` section 3 writes `binary`,
+  `file` and `sha256` and no further member, so no pair of that writer's records
+  answers otherwise than it did.
+- **A member is matched by its value and not by its text**, in both verbs: the order of
+  an object's keys decides nothing, and `0.0` is `-0.0`. **A known false match stands
+  here**: two numbers that differ past the precision the parser holds,
+  `18446744073709551616` and `18446744073709551617` say, have one value and compare, in
+  both verbs. The Planner ruled on 2026-12-24 that an act of its own ends it. Until 2026-12-24 `compare`
+  matched a `binary` that is no string by its text and `compare-runs` by its value.
 - **The sums compare as the records spelled them.** A sum is a `sha256` that is a string
   of 64 characters, each of `0-9a-f`, in both verbs, which read the member by one reading
   (`Sum` in `src/capture.rs`). That is the digest as WeaverAgent's admin renders it, in
@@ -1967,6 +2111,32 @@ The rule, each choice with its reason:
   composers naming `"abc"` were matched as one loop file on bytes nothing named. It is
   not read as no sum named either, which would let two such composers compare whole: the
   composer says a sum and the crate cannot read one, and that is said.
+- **A refusal spells no more than 64 characters of a member that is wrong, and says how
+  long the whole is, as of 2026-12-24** (this repository's issue #54), in both verbs,
+  for a `sha256` that is no sum and for a `file` that is no string. Nothing this crate
+  knows wrote such a member, so nothing bounds its length, and until that date it was
+  spelled whole: a `sha256` of 5,000 characters made a refusal of more than 5,000. The bound
+  is the length of a sum. A string of 64 characters or fewer is spelled whole, as JSON,
+  as before, so the refusal of a short sum, or of an upper-case one, is the bytes it
+  was. A longer string is spelled by its first 64 characters, quoted, and a longer
+  member of another shape by the first 64 characters of its JSON text, each after the
+  words "(the first 64 of its {count} characters)". **The count stands ahead of the
+  part**, as of 2026-12-26: a string of 65 characters can open with 64 that are a sum's,
+  and a reader who copies it has read first that it is a part. A string is counted and cut by its own
+  characters, which is the count the sum's rule speaks of, and is quoted after the cut,
+  so the part spelled is a whole JSON string and no cut falls inside an escape. A cut
+  falls between characters and never inside the bytes of one. The bound is of the
+  value's characters and not of the text printed: 64 control characters are written as
+  escapes and take some 386 bytes. One reading spells the
+  member for both verbs (`spelled` in `src/capture.rs`), so the two say it alike.
+  The same reading spells a composer that is no object.
+  **Every other refusal of the two verbs spells what it names whole**, on the Planner's
+  ruling of 2026-12-24: a path, the two sums of two loops, a binary or what stands where
+  none is named, a member of the composer or of the sampling that differs, a weights
+  hash, a composer spelled whole, a run and a turn. Each is what the comparison matched
+  one side's against the other's, and where two differ a cut could hide the place they
+  part. Not every one is well formed: a `binary` that is a list, and a member this crate
+  does not know, are matched and spelled as they stand. No bound is put on them.
 - **The case is not folded.** An upper-case spelling is one of the other shapes, so it
   refuses, named. Folding it would be this crate's reading of a spelling no writer it
   knows makes. Comparing it as spelled would call one file two loops beside its
@@ -1985,16 +2155,21 @@ The rule, each choice with its reason:
   the sum alone is the rule the operator approved on 2026-12-24, and the path decides
   nothing, named or not. `compare` read that shape as no loop named until that date and
   refused it, and matches it now as `compare-runs` does.
-- **A pair that does not name a sum on both sides is matched as before**: two compiled
-  loops, a compiled loop beside a file loop, and in `compare-runs` a composer that is
-  not an object. `compare-runs` matches them whole and `compare` by binary and sum. A
-  run naming no composer still refuses.
+- **A pair that does not name a sum on both sides is matched whole, in both verbs**: two
+  compiled loops, and a compiled loop beside a file loop. Nothing there says the two
+  read one file's bytes, so every member has to agree. `compare-runs` did so before
+  2026-12-24. `compare` matched such a pair by binary and sum until that date, so two
+  compiled loops of one binary that differed at another member compared. A run naming
+  no composer still refuses, and from 2026-12-24 so does one whose composer is no
+  object (above).
 
 **A refusal says what parted, and says two loops only where the bytes do.** Each keeps
 its `incomparable` line on the standard error and its status 1:
-- a `sha256` that is no sum names the side and the member as spelled;
-- a `file` that is no string names the side and the member as spelled, in one sentence
-  for both verbs after the words that name the side: "composer names the file {file},
+- a `sha256` that is no sum names the side and the member as spelled, by its first 64
+  characters where it is longer;
+- a `file` that is no string names the side and the member as spelled, by its first 64
+  characters where it is longer, in one sentence for both verbs after the words that
+  name the side: "composer names the file {file},
   which is not a string, so it is not a path and the composer is not one this crate
   reads". It is said after a `sha256` that is no sum, of the same side, and before a
   `file` with no sum;
@@ -2002,8 +2177,18 @@ its `incomparable` line on the standard error and its status 1:
 - sums that differ are two loops', with both sums whole and each side's path, or that it
   names none;
 - one sum under composers that differ elsewhere is two composers' over one loop file,
-  with the member, which in `compare` is the binary, and both spellings;
-- a pair that names no sum on both sides keeps the sentence each verb wrote before.
+  with the member, the first by the order of the keys, and both spellings: `absent`
+  where a side does not hold it, else its JSON text, a string quoted. Both verbs spell
+  it so. `compare` spelled a `binary` bare until 2026-12-24, so a binary named `absent`
+  read as none;
+- a composer that is no object names the side and the composer as spelled, by its first
+  64 characters where it is longer;
+- a pair that names no sum on both sides keeps the sentence each verb wrote before:
+  `compare-runs` spells both composers whole, and `compare` says each by its binary and
+  its loop file, in the sentence of 2026-09-07. Where that sentence would say one thing
+  of both, two compiled loops of one binary that differ at another member, `compare`
+  spells both whole as `compare-runs` does, each as JSON with its members in the order
+  of their names.
 
 **A path is spelled as JSON, quoted, in both verbs' refusals**, as of 2026-12-24.
 `compare-runs` splices the member as its record spelled it, and `compare` wrote the path
@@ -2116,18 +2301,17 @@ the fifth and the sixth choices answer them:
 - **A `loops` of any other shape refuses, said as the record spelled it**: one that is
   no list, an entry that is no object, and an entry whose `name` is absent, `null` or no
   string. It is not read as no loop named, which would compare such a load as though it
-  had said nothing. **So does a `loops` this crate cannot read as a value**: a record
-  can spell JSON that the reading of a value refuses, and it is not passed over as no
-  member. Three such spellings are known, a number past a float's range such as `1e999`,
-  lists nested past the depth a value is read to, and a string holding half of a
-  surrogate pair. The sentence names no cause, so it is true of each, and it spells none
-  of the member.
+  had said nothing. **A `loops` this crate cannot read as a value refuses as any member
+  that is there and does not read does** (above), in that sentence, ahead of the
+  composer: a number past a float's range such as `1e999`, lists nested past the depth a
+  value is read to, or a string holding half of a surrogate pair.
 - **A wrong member is spelled by no more than 64 characters**, on the planning seat's
   ruling of 2026-12-24: a refusal says what the record holds and does not carry it. That
   is a `loops` that is no list, an entry that is no object, a `name` that is no string, a
   `sha256` that is no sum and a `file` that is no string. A string of 64 characters or
-  fewer is spelled whole, as JSON. A longer one is its first 64 characters, quoted as a
-  JSON string, and then ` (the first 64 of its N characters)`. A member that is no
+  fewer is spelled whole, as JSON. A longer one is "(the first 64 of its {count}
+  characters)" and then those 64, quoted as a JSON string, by the function that cuts a
+  composer's member (`spelled` in `src/capture.rs`). A member that is no
   string is counted and cut by the characters of its compact JSON text, not quoted, and
   says the same. **A member that is well formed is said whole**: two sums that differ,
   a path, a name, and another member's two values.
@@ -2640,6 +2824,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
     are not known, watched to fail when `loops` is known whole, when only the first entry
     is walked, when a value of another shape is passed over, and when a key spelled
     `loops[]` is taken for the step;
+  - a member of a composer past its three is named, and a composer that is no object is
+    `payload.composer(shape)`, watched to fail when the composer is known whole;
   - a member known and not read is not named, watched to fail when one leaves the list,
     and nothing is said where nothing is dropped;
   - a map whose keys are data keeps its first 32 names and counts the rest under `*`,
@@ -2700,7 +2886,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
 - The seal ends the preload: an empty JSON object follows the last distillate,
   watched to fail when a blank line or a close alone is substituted.
 - The gate reads the stated outcome: a record whose bracket never closed produces
-  nothing, watched to fail when the end of available bytes is read as an ending.
+  nothing, watched to fail when the end of available bytes is read as an ending. The
+  outcome is read as the string the close holds, as of 2026-12-24, an escaped spelling
+  as the word, under `read` (`tests/reading.rs`) and in `lens`'s reader
+  (`tests/stream.rs`), each watched to fail when the raw text is matched and when a
+  kind that is no string is read otherwise than before.
 - The null replay gates the rest: a reader pass's outcome produces nothing where no
   certified null pass stands in the record, watched to fail when the ordering is
   removed.
@@ -2756,6 +2946,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - an equal pair is identical, watched to fail when every pair refuses;
   - a different composer, weights hash, declared sampling member or rendered prompt
     refuses naming it, each watched to fail when its check is dropped;
+  - a state member that stood for one run, and one said of one run alone, refuse, and two
+    loads that do not say compare, watched to fail when the check is dropped, when only
+    two that say are asked, and when two that do not say refuse;
   - a changed entropy is a divergence naming its turn and position, watched to fail
     when entropies compare as parsed floats, a second spelling of one value then
     answering identical;
@@ -2773,6 +2966,24 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - every drawn token is compared, watched to fail when tokens are compared only
     beside entropies; a divergence before a count difference is named, watched to
     fail when the count refuses before the walk.
+- A member that is there and does not read refuses, as of 2026-12-24, under
+  `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
+  the test:
+  - each member the comparison reads, and a payload, on both sides and on either alone,
+    refuses naming its side, event, turn, spelling and ground, watched to fail when the
+    refusal is dropped, when any one member is read as absent again, when a payload
+    that does not read holds no member again, when the right side is asked first, and,
+    in `compare-runs`, when the composer is asked before a payload that did not read;
+  - a `null` is absent and the first member that does not read is the one named, watched
+    to fail when a `null` rendered prompt, drawn tokens, position, values or
+    `state_member` does not read, and when the last such member is kept;
+  - a column's values that do not read refuse beside an absent and a `null` position,
+    watched to fail when the column is passed over before its values are read;
+  - a later `load` whose `state_member` is no boolean refuses under `compare`, watched to
+    fail when it is read as a `load` that does not say;
+  - the member is spelled by its first 64 characters and the ground by its first 128, and
+    one of 64 characters whole, watched to fail when either is spelled whole, when the
+    cut is at a byte, and when a text of 64 is cut.
 - A loop file is matched by its sha256 and never by its path, as of 2026-12-24, under
   `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
   the test with invented sums and paths:
@@ -2801,8 +3012,41 @@ crate depending on this one, read from cargo's declared dependencies of every me
     provenance holds each shape as spelled (`src/capture.rs`), watched to fail under the
     first of those changes;
   - the rest of the composer still agrees, watched to fail when the sums alone decide;
-    two compiled loops and two composers that are not objects are matched whole, watched
-    to fail when a composer that is not an object is passed over.
+    two compiled loops are matched whole, watched to fail when a pair that names no sum
+    is passed over;
+  - the two verbs part two composers by one rule (`tests/lens.rs`): over every ordered
+    pair of 243 composers, `compare` refuses wherever `compare-runs` does, the two
+    compare the same pairs but two equal composers that name nothing, and where both
+    refuse the sentence is one after the words that name the side. The count of pairs
+    that compare is held. Watched to fail when
+    the rule reads the `binary` and the `sha256` alone, when a member is matched by its
+    text, when the `file` is held to agree, when every pair that names no sum is
+    passed, when the sentence of 2026-09-07 is said of every such pair, and when a
+    member that is a string is spelled bare;
+  - a composer that is no object refuses, named and bounded, in both verbs in one
+    sentence, ahead of any member, and a `null` is no composer (`tests/runs.rs`,
+    `tests/lens.rs`, `src/capture.rs`), watched to fail when the check is dropped, in
+    either verb, when a `null` is taken for a composer, in either verb, when the
+    composer is spelled whole, when `compare-runs` asks it of the left run alone, and,
+    in `compare`, when a member that is wrong is said first and when such a composer is
+    read as an object that holds nothing;
+  - a refusal spells no more than 64 characters of a `sha256` that is no sum or of a
+    `file` that is no string, with the length of the whole ahead of the part, in both verbs
+    (`src/capture.rs` too), watched to fail when the member is spelled whole, when the
+    cut is at 63 or at 65, when the member is counted or cut by bytes, and when a string
+    is cut and counted in its JSON text;
+  - `compare` reads a composer's `file` and `sha256` whether or not a `binary` stands,
+    and says a member that is wrong in the words `compare-runs` says of the same pair,
+    which the test reads from that verb (`tests/lens.rs`, and the provenance in
+    `src/capture.rs`), watched to fail when the reading stops where no `binary` stands,
+    when a composer that names nothing is refused ahead of the members, its own or the
+    other side's alone, and when it is not refused at all;
+  - `compare` compares a composer that names a sum and no `binary` by the sum, with the
+    verdict and the `loop_file` `compare-runs` gives the same pair, and refuses where
+    the `binary` member differs in that verb's sentence (`tests/lens.rs`), watched to
+    fail when every composer with no `binary` is older than the fact, when the `binary`
+    is left out of the members held to agree, when a member that is a string is spelled
+    bare, and when a composer with no `binary` is said by its empty name.
 - Every loop a load laid is compared, as of 2026-12-24, under `compare-runs`
   (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in the test with
   invented names, sums and paths, each refusal held as its whole sentence:
@@ -2824,17 +3068,13 @@ crate depending on this one, read from cargo's declared dependencies of every me
     sides in one spelling and on one, the left first, watched to fail when each is passed
     over, when a name that is no string is taken as spelled, and when the right side is
     read first;
-  - a `loops` that does not read as a value refuses in a sentence that names no cause,
-    for a number past a float's range, lists nested 200 deep and half of a surrogate
-    pair, on both sides and on one, watched to fail when such a member is read as none
-    and when the sentence names the number;
+  - a `loops` that does not read as a value refuses as a member that does not read, for a
+    number past a float's range, lists nested 200 deep and half of a surrogate pair, on
+    both sides and on one, watched to fail when such a member is read as none;
   - a wrong member is spelled by no more than 64 characters in each of the five
     sentences that spell one, and a name and a path that are well formed are said whole,
     watched to fail when any of the five is spelled whole and when a well-formed one is
-    cut; the cut is watched at 64 and at 65 characters, on a string of two bytes to the
-    character and on a member that is no string (`src/capture.rs`), watched to fail when
-    it falls a character early or late, when bytes are counted, and when the text of a
-    member that is no string is quoted;
+    cut; the cut itself is watched with a composer's member (above);
   - two lists of 1,000 loops are compared, and their paths said, in 1,000 comparisons of
     names each, and two lists sharing no name are paired in one fewer than their sum
     (`src/capture.rs`), counted by the pairing itself and by no clock, watched to fail
@@ -3013,8 +3253,9 @@ trace dependency, rather than through a new link from this crate.
   `a_state_clear_out_of_place_refuses` and
   `a_state_write_origin_crosses_as_the_record_spells_it` in `tests/driver.rs`;
   `a_turn_path_shows_one_line_per_record`,
-  `the_hold_refuses_what_its_state_table_cannot_hold` and
-  `a_match_shows_its_pass_its_time_and_the_landing_it_names` in `tests/transcript.rs`):
+  `the_hold_refuses_what_its_state_table_cannot_hold`,
+  `a_match_shows_its_pass_its_time_and_the_landing_it_names` and, as of 2026-12-24,
+  `a_state_is_read_as_the_string_it_holds` in `tests/transcript.rs`):
   each holds a bullet of 8.7, watched to fail under the perturbations its comment names.
   The chain and the origin tests are guards that pass on main.
 - A turn's keys and a channel's conversation, section 8.8
@@ -3463,6 +3704,20 @@ the record cannot hold it:
   next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
 
+**The `state` is read as the string it holds, as of 2026-12-24** (this repository's
+issue #54). The hold's rule decodes a `turn.path`'s `state` as a JSON string before it
+matches `held`, `released` or `refused`, so a spelling with an escape, which JSON allows
+of any character, is the word it spells: `"h\u0065ld"` is `held`. Until that date the
+raw text was matched. A `held` so spelled opened no hold, and nothing after it was
+refused; a `released` or `refused` so spelled ended none, and after a `held` it was
+itself refused as a record standing inside the hold. No writer known escapes one, and
+the reading is of the string all the same, as section 5 reads a turn's close. **A
+`state` that is no string is no state of a hold, as before**: a number, a `null` or a
+list opens no hold and ends none, and this section names no refusal for it. Its line
+shows it as the record spelled it. The `prior_run` of the next run's `load` is read the
+same way: it is decoded and matched with the run asked for, where until that date its
+raw text was matched with one spelling of that run.
+
 **How the rebuild treats it.** `turn.path` crosses the state tee by the election, as an
 envelope only (`weaver-trace-Spec` sections 3 and 11), and the preload does the same.
 Under `all_kinds` true its envelope crosses, and under `all_kinds` false only where
@@ -3525,7 +3780,13 @@ figure below zero. A save or an append that an `acted` match, or a `save_refused
 `append_refused` match, names by `causal_parent` stands directly under that match, out
 of its landing place, carrying `named_by`, the match's sequence, and `landing`, `landed`
 or `refused`. A match that ended otherwise moves nothing, and a `causal_parent` that is
-not a decimal string names nothing. An append no match names stands where it landed. A
+not a decimal string names nothing. **The match's `state` and `cause` are read as the
+strings they hold, as of 2026-12-24** (this repository's issue #54): each is decoded as
+a JSON string before it is matched with `acted`, with `failed`, and with `save_refused`
+or `append_refused`, so `"\u0061cted"` is `acted`. Until that date the raw text was
+matched, and a match so spelled moved nothing, so its landing was lost with no word. A
+`state` or a `cause` that is no string matches none of them, as before, and moves
+nothing. The line still shows each member as the record spelled it. An append no match names stands where it landed. A
 write no match names is a loop's or an install's, which this section does not show, so a
 record holding none of the new kinds reads as before. The next run's `load` shown beside
 a `held` with no end carries its own `run` and its `reset` under `record`, and is shown
@@ -3781,6 +4042,10 @@ passes on the act's branch, but those this list names as guards:
 - A `state.write`'s `origin` and `derived_from` cross as the record spells them.
   Dropping them, defaulting the origin, or inferring it from the content fails. It is a
   guard that passes on main, since 8.4 needs no new code.
+- A `state`, a `cause` and a `prior_run` are read as the strings they hold, as of
+  2026-12-24. Matching the raw text of a match's `state` or `cause`, of a `turn.path`'s
+  `state`, or of the `prior_run` fails, and so does reading a member that is no string
+  by its text.
 
 **Four cases are unruled, and the code act leaves them as they read.** The trace Spec's
 recorder refuses each before the line takes a sequence, so no record should hold one,

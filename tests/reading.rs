@@ -79,6 +79,74 @@ fn an_unclosed_bracket_produces_nothing() {
     );
 }
 
+/// **The outcome is read as the string the close holds, and not as its
+/// spelling**, per `weaver-analysis-Spec` section 5 as of 2026-12-24 and
+/// this repository's issue #54. JSON lets a writer escape any character, so
+/// a close whose `outcome.kind` is spelled `"\u0063ertified"` is certified,
+/// as the header's `bracket` says of it, and until that date the gate read
+/// it as stating no outcome. **A kind that is no string states none, as
+/// before**: a number, a `null`, and a list holding the word.
+///
+/// Perturbations: match the raw text again and the escaped spellings state
+/// no outcome; read a kind that is no string by its text and the list
+/// holding `certified` certifies. Each watched.
+#[test]
+fn an_outcome_is_read_as_the_string_it_holds() {
+    let closed = |kind: &str| {
+        let text = [
+            r#"{"session":"s","run":"r","sequence":"0","kind":"replay.opened","payload":{"reader_elected":false}}"#.to_string(),
+            format!(
+                r#"{{"session":"s","run":"r","sequence":"1","kind":"replay.closed","payload":{{"outcome":{{"kind":{kind},"at":4}}}}}}"#
+            ),
+        ]
+        .join("\n");
+        let mut passes = weaver_analysis::brackets(&parse_record(&text));
+        assert_eq!(passes.len(), 1, "{kind}");
+        (
+            passes.remove(0).outcome,
+            matches!(
+                weaver_analysis::gate(&parse_record(&text)),
+                Gated::Produces { .. }
+            ),
+        )
+    };
+    for kind in [
+        r#""certified""#,
+        r#""\u0063ertified""#,
+        r#""certifi\u0065d""#,
+    ] {
+        let (outcome, produces) = closed(kind);
+        assert!(matches!(outcome, Some(Outcome::Certified)), "{kind}");
+        assert!(produces, "{kind} licenses the reading");
+    }
+    let (outcome, produces) = closed(r#""\u0064iverged""#);
+    assert!(
+        matches!(outcome, Some(Outcome::Diverged { .. })),
+        "{outcome:?}"
+    );
+    assert!(!produces);
+    let (outcome, _) = closed(r#""\u0061bandoned""#);
+    let Some(Outcome::Abandoned { detail }) = outcome else {
+        panic!("an escaped abandoned is abandoned");
+    };
+    assert!(
+        detail.contains(r#""kind":"\u0061bandoned""#),
+        "the account is the close's own, as spelled: {detail}"
+    );
+    for other in [
+        "7",
+        "null",
+        r#"["certified"]"#,
+        r#"{"certified":1}"#,
+        r#""Certified""#,
+        r#""\"certified\"""#,
+    ] {
+        let (outcome, produces) = closed(other);
+        assert!(outcome.is_none(), "{other} states no outcome: {outcome:?}");
+        assert!(!produces, "{other} licenses nothing");
+    }
+}
+
 /// **A certified null pass beside an unclosed pass licenses the closed
 /// alone**: the gate produces nothing for an unclosed bracket, on the same
 /// terms whichever way it came to be unclosed, so the licensed list
