@@ -3726,6 +3726,11 @@ trace dependency, rather than through a new link from this crate.
     is wrong logic, when any attribute raised in the answer's frame is of `self`,
     when one asked of `self` in a library's frame is, when the attribute is part of
     a longer name, and when `self` ends a longer name or stands after a dot;
+  - a source line is read as Python reads it, watched to fail when a string of three
+    quotes closes on one, when the space before a `(` or beside a `.` is kept, when a
+    tab is no space, when `self` is read from the line as it stands, when an f-string's
+    fields are emptied with it, when a doubled brace opens a field, when any
+    string's braces do, and when a field ends at the first brace that closes in it;
   - the runner's own word sorts nothing, watched to fail when every traceback is
     read and when a task with none read refuses;
   - the grammar is Python's and a text outside it is not guessed at, watched to fail
@@ -4886,9 +4891,14 @@ and what follows the word is one of:
   is not known;
 - a name with no dot that is not called: a variable that holds an exception.
 
-Code is the line with each string emptied and what follows a `#` outside a string
+**Code** is the line with each string emptied and what follows a `#` outside a string
 cut, so the word in a message or a comment is none, and a string that does not close
-on the line is cut with the rest of it. The word is whole: `raiser(` and `reraise`
+on the line is cut with the rest of it. One opened by three quotes closes on three, so
+a single quote inside it is its text. **An f-string's fields are code** and are kept:
+`f"{self.total}"` asks `self` for `total`. Space before a `(` and on either side of a
+`.` is not read, as Python does not read it: `raise len ()` calls `len`, and
+`tablekit.widen (rows)` calls `widen` on `tablekit`. Every rule here that reads a source
+line for a `raise`, a call or an attribute reads its code. The word is whole: `raiser(` and `reraise`
 are none. **A `raise` of any other name did not raise this exception.** The line
 failed while it built what it meant to raise, and the rows read it as any other
 line: `raise json.JSONDecodeError("bad")` that ends in a `TypeError` of missing

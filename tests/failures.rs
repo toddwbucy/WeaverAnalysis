@@ -3795,3 +3795,110 @@ fn an_os_error_the_answer_raises_is_its_logic() {
     }
     assert_sorted(answer.task("over-a-key"), "wrong-logic", "value-in-answer");
 }
+
+/// **A source line is read as Python reads it**: a quote inside a string of
+/// three quotes is its text, space before a `(` or beside a `.` says nothing,
+/// and a word in a string or a comment is no code, while an f-string's field
+/// is.
+///
+/// Perturbations: close a string of three quotes on one; keep the space
+/// before a `(`, or beside a `.`; take a tab for no space; read `self` from
+/// the line as it stands; empty an f-string's fields with it; read a doubled
+/// brace as a field; read any string's braces as fields; end a field at the
+/// first brace inside it that closes. Each fails this.
+/// Watched under each.
+#[test]
+fn a_source_line_is_read_as_python_reads_it() {
+    let missing = "TypeError: len() takes exactly one argument (0 given)";
+    let attribute = "AttributeError: 'Frame' object has no attribute 'totls'";
+    let signature = ("wrong-library-call", "signature");
+    let raised = ("wrong-logic", "answer-raised");
+    let of_self = ("unsorted", "attribute-of-self");
+    let of_object = ("wrong-library-call", "attribute-of-object");
+    let cases = [
+        // A quote inside a string of three.
+        (
+            r#"label = """a " raise TypeError " b"""; len()"#,
+            missing,
+            signature,
+        ),
+        (
+            r"label = '''a ' raise TypeError ' b'''; len()",
+            missing,
+            signature,
+        ),
+        (
+            r#"label = """a"""; raise TypeError(label)"#,
+            missing,
+            raised,
+        ),
+        (r#"label = ""; raise TypeError(label)"#, missing, raised),
+        // A name called with a space before its bracket, and one not called.
+        ("raise len ()", missing, signature),
+        ("raise len\t()", missing, signature),
+        ("raise\tlen()", missing, signature),
+        ("raise\terror", missing, raised),
+        ("raise error", missing, raised),
+        ("raise errors . TypeError (text)", missing, raised),
+        // `self` in a comment, in a string and as code.
+        ("return other.totls  # self.totls", attribute, of_object),
+        (r#"return other.totls + "self.totls""#, attribute, of_object),
+        (
+            r#"return other.totls + "{self.totls}""#,
+            attribute,
+            of_object,
+        ),
+        (
+            r#"return other.totls + f"{{self.totls}}""#,
+            attribute,
+            of_object,
+        ),
+        (
+            r#"return other.totls + f"self.totls {x}""#,
+            attribute,
+            of_object,
+        ),
+        (
+            r#"return other.totls + f"{x['self.totls']}""#,
+            attribute,
+            of_object,
+        ),
+        ("return self.totls", attribute, of_self),
+        (r#"return f"{join({1}, self.totls)}""#, attribute, of_self),
+        ("return self . totls", attribute, of_self),
+        (r#"return f"sum {self.totls:>{width}}""#, attribute, of_self),
+        (r#"return rf"""a " {self.totls}""""#, attribute, of_self),
+        (r#"return f"{x['a']} {self.totls}""#, attribute, of_self),
+    ];
+    let records: Vec<Value> = cases
+        .iter()
+        .enumerate()
+        .map(|(at, (source, exception, _))| {
+            failed(&format!("t-{at}"), &[in_answer(source, exception)])
+        })
+        .collect();
+    let answer = sort("as-python", &records);
+    for (at, (_, _, (class, rule))) in cases.iter().enumerate() {
+        assert_sorted(answer.task(&format!("t-{at}")), class, rule);
+    }
+
+    // A call of another thing's, with a space: the callee is not the
+    // answer's own function of that name.
+    let message = "TypeError: widen() takes 1 positional argument but 2 were given";
+    let within = |source: &str| under_answer(&[frame(SOLUTION, 7, "widen", source)], message);
+    let sources = [
+        ("return tablekit.widen (rows, 2)", signature),
+        ("return tablekit . widen(rows, 2)", signature),
+        ("return self.widen (rows, 2)", ("wrong-logic", "own-name")),
+        ("return widen (rows, 2)", ("wrong-logic", "own-name")),
+    ];
+    let records: Vec<Value> = sources
+        .iter()
+        .enumerate()
+        .map(|(at, (source, _))| failed(&format!("t-{at}"), &[within(source)]))
+        .collect();
+    let answer = sort("as-python-calls", &records);
+    for (at, (_, (class, rule))) in sources.iter().enumerate() {
+        assert_sorted(answer.task(&format!("t-{at}")), class, rule);
+    }
+}

@@ -622,30 +622,97 @@ fn name_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// A source line with each string emptied and its comment cut, so a word
-/// inside either is not read as code. A string that does not close on the
-/// line is cut with the rest of it.
+/// **A source line as code**: each string emptied, its comment cut, and no
+/// space left before a `(` or on either side of a `.`, since Python reads
+/// `a . b (c)` as `a.b(c)`. A word inside a string or a comment is not read
+/// as code. **An f-string's fields are code**, and each is kept in its
+/// place in brackets: `f"{self.total}"` asks `self` for `total`. A string
+/// that does not close on the line is cut with the rest of it.
 fn code_of(source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
     let mut code = String::new();
-    let mut chars = source.chars();
-    while let Some(c) = chars.next() {
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
         match c {
             '#' => break,
-            '\'' | '"' => {
-                while let Some(inside) = chars.next() {
-                    if inside == '\\' {
-                        chars.next();
-                    } else if inside == c {
-                        break;
-                    }
-                }
-                code.push(c);
-                code.push(c);
+            '\'' | '"' => string_into(&chars, &mut at, &mut code),
+            _ => {
+                code_push(&mut code, c);
+                at += 1;
             }
-            _ => code.push(c),
         }
     }
     code
+}
+
+/// One character of code, its spacing made one way.
+fn code_push(code: &mut String, c: char) {
+    match c {
+        ' ' | '\t' | '\x0c' => {
+            if !code.ends_with([' ', '.']) {
+                code.push(' ');
+            }
+        }
+        '.' | '(' => {
+            if code.ends_with(' ') {
+                code.pop();
+            }
+            code.push(c);
+        }
+        _ => code.push(c),
+    }
+}
+
+/// The string that opens at `at`, emptied into `code`, and `at` moved past
+/// it. **Three quotes close only on three**, so a quote inside such a string
+/// is its text.
+fn string_into(chars: &[char], at: &mut usize, code: &mut String) {
+    let quote = chars[*at];
+    let prefix = code.len() - code.trim_end_matches(name_char).len();
+    let prefix = &code[code.len() - prefix..];
+    let formatted = ["f", "rf", "fr"].contains(&prefix.to_ascii_lowercase().as_str());
+    let three = |at: usize| chars[at..].starts_with(&[quote; 3]);
+    let long = three(*at);
+    let closes = |at: usize| if long { three(at) } else { chars[at] == quote };
+    let width = if long { 3 } else { 1 };
+    code.push(quote);
+    code.push(quote);
+    *at += width;
+    while *at < chars.len() {
+        if closes(*at) {
+            *at += width;
+            return;
+        }
+        match chars[*at] {
+            '\\' => *at += 2,
+            '{' if formatted && chars.get(*at + 1) == Some(&'{') => *at += 2,
+            '{' if formatted => {
+                let mut depth = 0;
+                while *at < chars.len() && !closes(*at) {
+                    match chars[*at] {
+                        '\'' | '"' => {
+                            string_into(chars, at, code);
+                            continue;
+                        }
+                        '{' => {
+                            depth += 1;
+                            code_push(code, '(');
+                        }
+                        '}' => {
+                            depth -= 1;
+                            code.push(')');
+                        }
+                        c => code_push(code, c),
+                    }
+                    *at += 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            _ => *at += 1,
+        }
+    }
 }
 
 /// A dotted name's last part.
@@ -776,10 +843,11 @@ fn attribute_of_self(message: &str, source: &str) -> bool {
     else {
         return false;
     };
+    let code = code_of(source);
     let asked = format!("self.{name}");
-    source.match_indices(&asked).any(|(at, found)| {
-        let before = source[..at].chars().next_back();
-        let after = source[at + found.len()..].chars().next();
+    code.match_indices(&asked).any(|(at, found)| {
+        let before = code[..at].chars().next_back();
+        let after = code[at + found.len()..].chars().next();
         !before.is_some_and(|c| name_char(c) || c == '.') && !after.is_some_and(name_char)
     })
 }
