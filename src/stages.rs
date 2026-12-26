@@ -1,36 +1,27 @@
 //! conforms: analysis-wind-down-turn-is-counted-apart
 //!
 //! A turn's stages toward a docs lookup, counted from the trace, per
-//! `weaver-analysis-Spec` section 11 as of 2026-12-24, on the planning
-//! seat's request of that date: Seen, a query's answer shows a failed tool
-//! result; Asked, the loop asked the docs search; Found, the search's
-//! answer holds a row.
+//! `weaver-analysis-Spec` section 11 as of 2026-12-26, on the planning
+//! seat's request of 2026-12-24 and its rulings of that date: Seen, a tool
+//! call of the turn failed; Asked, the loop asked the docs search; Found,
+//! the search's answer holds a row.
 //!
-//! **It reads one kind, `loop.ask`, and of it the asks of `query`**, as
-//! `weaver-trace-Spec` section 3 and `weaver-harness-loop-contract` section
-//! 2.2 have them at WeaverAgent `daa11927`: the payload's `ask` is the ask's
-//! name, a query's `arguments` hold its `name` and `params`, and its `value`
-//! is `null`, `{"refused": r}` or `{"columns": [..], "rows": [[..], ..],
-//! "more": b}`, whole.
-//!
-//! **Neither document says which query is the docs search, or how a failed
-//! tool result shows in an answer**: a query's name and its result columns
-//! are the agent's laid schema's. So the caller names both, [`Asked`], and a
-//! stage whose names are not given is not read and has no member.
+//! **Each stage has one road, and every line says which** ([`Roads`]). Seen
+//! is read from `tool.call.completed`, the tool's name from the
+//! `tool.call.started` before it. Asked and Found are read from the
+//! `loop.ask` of `query` that names the docs search, whose name the caller
+//! gives. The shapes are WeaverAgent's at `3d54fb6d`: `ToolOutcome` in
+//! `crates/weaver-types/src/wire.rs`, `weaver-gate-runner-contract` section
+//! 3 and `weaver-harness-loop-contract` section 2.2.
 //!
 //! **A `false` is written only where the record can say no.** A stage a
 //! line of the turn shows is `true`. One no line shows is `false` only where
-//! the run holds a `loop.ask`, the copy holds the turn whole, and every line
-//! that may have shown the stage was read to its end ([`Stages::finish`]
-//! holds the rule, once). Otherwise the stage has no member: a turn cut off
-//! may have lost the ask, a run that holds no `loop.ask` may be older than
-//! the kind, as `turns.rs` reads it, and an ask that cannot be read, a
-//! query that names none, a value that is unread, an answer without the
-//! column named and an answer cut at its bound may each have held what the
-//! stage asks for. A diagnostic record refuses, since its vocabulary does
-//! not name the kind. Each run's total says of how many turns each stage is
-//! `true`, `false` and unsaid, and carries what `runs` says of the run, in
-//! its words, read by its own reader.
+//! the copy holds the turn whole and every line that may have shown it was
+//! read to its end ([`Stages::finish`] holds the rule, once). Otherwise the
+//! stage has no member. A turn that is the unload's own, or is not settled,
+//! says nothing of any stage and is counted apart, and one that holds a
+//! `script` or a `translate` ask says nothing of Asked or Found, since a
+//! script may look a thing up by a road this reader does not see.
 //!
 //! **Used and Flipped are not read.** Each needs the grader's verdict on the
 //! turn's task, and the trace names no task on a turn. [`Stages::finish`]
@@ -48,63 +39,53 @@ use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 use crate::turns::{TurnKind, Turns};
 
-/// The kind this reader reads.
+/// The kind Asked and Found are read from.
 pub const KIND: &str = "loop.ask";
 
-/// The ask this reader reads.
+/// The ask of it they are read from.
 pub const QUERY: &str = "query";
 
-/// What the caller names, since the trace Spec does not.
+/// The asks that may look a thing up by a road this reader does not see.
+pub const OTHER_ROADS: [&str; 2] = ["script", "translate"];
+
+/// The kind Seen is read from.
+pub const COMPLETED: &str = "tool.call.completed";
+
+/// The kind that names the tool of the call the next completion ends.
+pub const STARTED: &str = "tool.call.started";
+
+/// What the caller names.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Asked {
     /// The name of the docs search query.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docs: Option<String>,
-    /// The query whose answer holds tool results, and what in it says a
-    /// result failed.
+}
+
+/// **The road each stage was read from**, on every line that says a stage. A
+/// design that put the docs search on another road would leave Asked `false`
+/// here, and this says what that `false` is of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Roads {
+    pub seen: &'static str,
+    /// Absent, as `found` is, where the caller named no docs search.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub results: Option<Results>,
+    pub asked: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found: Option<String>,
 }
 
-/// How a failed tool result shows in a query's answer.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Results {
-    /// The query's name.
-    pub query: String,
-    /// The result column that says how a tool result ended.
-    pub column: String,
-    /// The value in that column that says it failed. **A `boolean` column's
-    /// value is the integer 0 or 1** (the loop contract's section 2.2), so
-    /// such a column is named by `0` or `1`: `true` and `false` are JSON's
-    /// own and equal no integer.
-    pub value: Value,
-}
-
-impl Results {
-    /// **The value is read as JSON where it is JSON, and as the string it is
-    /// where it is not**, so `0` is the integer, `failed` the string and
-    /// `"0"` the string of one digit. A result value is `null`, an integer, a
-    /// string or a `json` column's value (the loop contract's section 2.2),
-    /// and each is named this way.
-    ///
-    /// **`null` refuses.** A `null` in a column is no value, so it names no
-    /// way a result ended, and every row that holds a value would count as
-    /// one of another type.
-    pub fn new(query: &str, column: &str, value: &str) -> Result<Self, String> {
-        let value =
-            serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_string()));
-        if value.is_null() {
-            return Err(
-                "--failed-value null names no value: a `null` in a column is no value, so it \
-                 says of no result that it failed"
-                    .to_string(),
-            );
+impl Roads {
+    fn of(asked: &Asked) -> Self {
+        let docs = asked
+            .docs
+            .as_ref()
+            .map(|name| format!("{KIND} {QUERY} {name}"));
+        Self {
+            seen: COMPLETED,
+            asked: docs.clone(),
+            found: docs,
         }
-        Ok(Self {
-            query: query.to_string(),
-            column: column.to_string(),
-            value,
-        })
     }
 }
 
@@ -136,24 +117,109 @@ pub struct Forms {
     pub unread: usize,
 }
 
-/// The asks of the query that holds tool results.
+/// How a turn's tool calls ended. Every call is in exactly one of the counts
+/// after the first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-pub struct ResultsTally {
-    #[serde(flatten)]
-    pub forms: Forms,
-    /// Answers whose `columns` hold no column of the name given, so nothing
-    /// in them says whether a result failed.
-    pub without_column: usize,
-    /// Answers that hold a failed result.
+pub struct Calls {
+    /// The calls: each completion, and each start no completion followed.
+    pub calls: usize,
+    /// `run_python` that exited 0, and `write_file` that wrote its path.
+    pub passed: usize,
+    /// `run_python` that exited otherwise or was ended by a signal, and any
+    /// call the clock killed.
     pub failed: usize,
-    /// Rows whose column of the name holds a value, not `null`, of another
-    /// type than the value given, an integer and a real number being two:
-    /// no such row can match, so a count here beside no `failed` says the
-    /// value was given in the wrong type.
+    /// Calls refused: nothing ran.
+    pub refused: usize,
+    /// Calls the machinery failed. The gate writes one of these for a runner
+    /// it lost, whose program may have run part way.
+    pub errored: usize,
+    /// Calls killed by anything but the clock.
+    pub killed: usize,
+    /// Results of a tool no rule here reads, the shell's among them.
+    pub other_tool: usize,
+    /// Results whose `exit` is no integer, or whose `signal` is neither an
+    /// integer nor a string.
     pub other_type: usize,
-    /// Answers whose `more` is `true`: the member stopped before a row, so
-    /// a failed result may stand in a row the answer does not hold.
-    pub more: usize,
+    /// Completions of no form above, or whose tool is not named.
+    pub unread: usize,
+    /// Starts no completion followed.
+    pub unanswered: usize,
+}
+
+impl Calls {
+    fn add(&mut self, other: &Calls) {
+        self.calls += other.calls;
+        self.passed += other.passed;
+        self.failed += other.failed;
+        self.refused += other.refused;
+        self.errored += other.errored;
+        self.killed += other.killed;
+        self.other_tool += other.other_tool;
+        self.other_type += other.other_type;
+        self.unread += other.unread;
+        self.unanswered += other.unanswered;
+    }
+
+    /// **Whether every call says it did not fail**: it passed, or it was
+    /// refused and nothing ran. Any other call that did not fail cannot say.
+    fn all_say_no(&self) -> bool {
+        self.calls == self.passed + self.refused
+    }
+
+    /// Count one completion under how it ended, `tool` being the name its
+    /// start gave.
+    fn complete(&mut self, tool: Option<&str>, payload: Option<&RawValue>) {
+        self.calls += 1;
+        let at = |member: &str| payload.and_then(|payload| string_at(payload, member));
+        let count = match at("outcome").as_deref() {
+            Some("refused") => &mut self.refused,
+            Some("errored") => &mut self.errored,
+            Some("killed") => match at("by").as_deref() {
+                Some("clock") => &mut self.failed,
+                Some(_) => &mut self.killed,
+                None => &mut self.unread,
+            },
+            Some("result") => match (tool, at("content")) {
+                (Some(tool), Some(content)) => self.result(tool, &content),
+                _ => &mut self.unread,
+            },
+            _ => &mut self.unread,
+        };
+        *count += 1;
+    }
+
+    /// **The outcome `result` alone is no success**: the program ran to an
+    /// end, and its `content` says which. The runner's answers are one JSON
+    /// object (`weaver-gate-runner-contract` section 3), so a tool of another
+    /// name is not read for one: the shell's content is its output, which may
+    /// be any text.
+    fn result(&mut self, tool: &str, content: &str) -> &mut usize {
+        if !["run_python", "write_file"].contains(&tool) {
+            return &mut self.other_tool;
+        }
+        let Ok(Value::Object(content)) = serde_json::from_str(content) else {
+            return &mut self.unread;
+        };
+        match (tool, content.get("exit"), content.get("signal")) {
+            ("run_python", Some(Value::Number(exit)), None) if !exit.is_f64() => {
+                if exit.as_u64() == Some(0) {
+                    &mut self.passed
+                } else {
+                    &mut self.failed
+                }
+            }
+            ("run_python", Some(_), None) => &mut self.other_type,
+            ("run_python", None, Some(Value::String(_))) => &mut self.failed,
+            ("run_python", None, Some(Value::Number(signal))) if !signal.is_f64() => {
+                &mut self.failed
+            }
+            ("run_python", None, Some(_)) => &mut self.other_type,
+            ("write_file", None, None) if content.get("path").is_some_and(Value::is_string) => {
+                &mut self.passed
+            }
+            _ => &mut self.unread,
+        }
+    }
 }
 
 /// The asks of the docs search.
@@ -163,12 +229,17 @@ pub struct DocsTally {
     pub forms: Forms,
     /// Answers whose `rows` hold at least one row.
     pub with_rows: usize,
+    /// Answers with no row that say they were not cut: the search found
+    /// nothing. Of the asks, these alone say so.
+    pub empty: usize,
     /// Answers whose `more` is `true`.
     pub more: usize,
     /// Those of `more` whose `rows` hold no row: the search matched a row
-    /// too large for the answer, and the loop was given none. It is not
-    /// Found, since Found is what the loop was shown.
+    /// too large for the answer, and the loop was given none.
     pub more_and_no_row: usize,
+    /// Answers that hold no boolean `more`, so whether they were cut is not
+    /// said.
+    pub more_unsaid: usize,
 }
 
 impl Forms {
@@ -211,9 +282,12 @@ pub struct TurnLine {
     pub loop_asks_unread: usize,
     /// The turn's query asks that name no query.
     pub unnamed: usize,
-    /// Present where the caller named how a failed result shows and the
-    /// record can say: `true` where a line held shows it, and `false` only
-    /// by the rule of [`Stages::finish`].
+    /// The turn's asks of [`OTHER_ROADS`]. Where one stands, Asked and Found
+    /// are not said.
+    pub script_or_translate: usize,
+    pub roads: Roads,
+    /// Present where the record can say: `true` where a call of the turn
+    /// failed, and `false` only by the rule of [`Stages::finish`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seen: Option<bool>,
     /// Present, as `found` is, where the caller named the docs search and
@@ -230,8 +304,7 @@ pub struct TurnLine {
     pub used: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flipped: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub results: Option<ResultsTally>,
+    pub calls: Calls,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docs: Option<DocsTally>,
 }
@@ -243,8 +316,9 @@ pub struct Named {
     pub asks: usize,
 }
 
-/// Of how many of a run's turns a stage is said `true`, said `false`, and
-/// not said. The three sum to the run's turns.
+/// Of how many of a run's loop turns a stage is said `true`, said `false`,
+/// and not said. The three, with the total's `wind_down` and `unsettled`, sum
+/// to the run's turns.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Said {
     #[serde(rename = "true")]
@@ -255,10 +329,10 @@ pub struct Said {
 }
 
 impl Said {
-    fn of<'a>(stages: impl Iterator<Item = &'a Option<bool>>) -> Self {
+    fn of(turns: &[TurnLine], stage: impl Fn(&TurnLine) -> Option<bool>) -> Self {
         let mut said = Self::default();
-        for stage in stages {
-            match stage {
+        for turn in turns.iter().filter(|turn| turn.turn_kind.is_none()) {
+            match stage(turn) {
                 Some(true) => said.yes += 1,
                 Some(false) => said.no += 1,
                 None => said.unsaid += 1,
@@ -284,24 +358,31 @@ pub struct Total {
     pub turns: usize,
     /// Those the copy holds whole: a stage is `false` only of one of these.
     pub whole_turns: usize,
+    /// The turns that are the unload's own, and those the record does not
+    /// settle (`turns.rs`). No stage is said of either, and neither stands in
+    /// a stage's three counts.
+    pub wind_down: usize,
+    pub unsettled: usize,
+    pub roads: Roads,
     /// Every `loop.ask` line of the run, whatever it asks. Where it is 0
-    /// the record may be older than the kind, and no stage has a member.
+    /// the record may be older than the kind, and Asked and Found have no
+    /// member.
     pub loop_asks: usize,
     /// Those whose payload is absent or no object, or whose `ask` is absent
     /// or no string: which ask each is cannot be read, so it stands in no
     /// other count. It is the turns' own counts and those that name no turn.
     pub loop_asks_unread: usize,
-    /// The turns each stage is said `true` of, said `false` of, and not
-    /// said of, each stage counted by itself, and absent where the run holds
-    /// no `loop.ask`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub seen: Option<Said>,
+    /// The loop turns each stage is said `true` of, said `false` of, and not
+    /// said of, each stage counted by itself. Asked and Found are absent
+    /// where the run holds no `loop.ask`.
+    pub seen: Said,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asked: Option<Said>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found: Option<Said>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub results: Option<ResultsTally>,
+    /// The calls and the docs asks of every turn of the run, whosever turn
+    /// it is.
+    pub calls: Calls,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docs: Option<DocsTally>,
     /// Every query the run's asks named, in the order each was first asked,
@@ -309,10 +390,16 @@ pub struct Total {
     pub queries: Vec<Named>,
     /// Query asks in a turn whose `arguments` name no query.
     pub unnamed: usize,
-    /// Query asks that name no turn: each is given to no turn and stands in
-    /// no other count. Where one stands, or an ask that cannot be read
-    /// names no turn, no turn of the run says `false`.
+    /// Query, `script` and `translate` asks that name no turn: each is given
+    /// to no turn and stands in no other count. Where one stands, or an ask that cannot be read
+    /// names no turn, no turn of the run says `false` of Asked or Found.
     pub without_turn: usize,
+    /// `tool.call.started` and `tool.call.completed` lines that name no turn,
+    /// each given to none. Where one stands no turn of the run says `false`
+    /// of Seen.
+    pub tool_lines_without_turn: usize,
+    /// Every ask of [`OTHER_ROADS`] a turn of the run holds.
+    pub script_or_translate: usize,
     /// `true` where the run was read from a run's file that is not clean
     /// (section 5), so the counts are of the lines the copy holds.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,10 +416,25 @@ pub struct RunStages {
 #[derive(Debug, Default)]
 struct Turn {
     turn: String,
-    results: ResultsTally,
+    calls: Calls,
+    /// The call started and not completed: the name its start gave, where it
+    /// gave one.
+    open: Option<Option<String>>,
     docs: DocsTally,
     loop_asks_unread: usize,
     unnamed: usize,
+    script_or_translate: usize,
+}
+
+impl Turn {
+    /// A call started and never completed is counted: how it ended is not on
+    /// the record.
+    fn close_open(&mut self) {
+        if self.open.take().is_some() {
+            self.calls.calls += 1;
+            self.calls.unanswered += 1;
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -345,6 +447,7 @@ struct Run {
     queries: Vec<Named>,
     named: HashMap<String, usize>,
     without_turn: usize,
+    tool_lines_without_turn: usize,
     loop_asks: usize,
     /// The asks that cannot be read and name no turn.
     unread_without_turn: usize,
@@ -377,22 +480,6 @@ pub struct Stages {
     inventory: Inventory,
 }
 
-/// The name of a value's type: JSON's six, with a number told as an integer
-/// or a real number. **An integer never equals a real number** (the loop
-/// contract's section 2.2 compares so, and JSON values here do), so `0.0`
-/// given against a column of integers is a value of another type.
-fn type_of(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "boolean",
-        Value::Number(number) if number.is_f64() => "real",
-        Value::Number(_) => "integer",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
-    }
-}
-
 /// A member read as the string it holds, and not as its spelling, as
 /// `turns.rs` reads a close: JSON lets a writer escape any character.
 fn string_at(payload: &RawValue, path: &str) -> Option<String> {
@@ -421,9 +508,10 @@ impl Stages {
     }
 
     /// The first run drained that is a replay, where one is. **A diagnostic
-    /// record holds no stage**: its vocabulary does not name `loop.ask`
-    /// (`weaver-diagnostic-Spec` section 3.2), so every stage would read
-    /// `false` of a record that cannot hold the kind. The caller refuses.
+    /// record holds no stage**: its vocabulary does not name `loop.ask`, and
+    /// a replay has no tool call to author (`weaver-diagnostic-Spec` section
+    /// 3.2), so every stage would read `false` of a record that cannot hold
+    /// the kinds. The caller refuses.
     pub fn replay(&self) -> Option<&str> {
         self.runs
             .iter()
@@ -455,6 +543,24 @@ impl Stages {
                 run.turns.len() - 1
             })
         });
+        if line.kind == STARTED || line.kind == COMPLETED {
+            // **The harness makes one call at a time**, so a completion ends
+            // the call the turn started last, and the start alone names the
+            // tool.
+            let Some(turn) = turn else {
+                run.tool_lines_without_turn += 1;
+                return;
+            };
+            let held = &mut run.turns[turn];
+            if line.kind == STARTED {
+                held.close_open();
+                held.open = Some(payload.and_then(|payload| string_at(payload, "name")));
+            } else {
+                let tool = held.open.take().flatten();
+                held.calls.complete(tool.as_deref(), payload);
+            }
+            return;
+        }
         if line.kind != KIND {
             return;
         }
@@ -472,6 +578,13 @@ impl Stages {
             return;
         };
         if ask != QUERY {
+            // One that names no turn is any turn's, as a query's is.
+            if OTHER_ROADS.contains(&ask.as_str()) {
+                match turn {
+                    Some(turn) => run.turns[turn].script_or_translate += 1,
+                    None => run.without_turn += 1,
+                }
+            }
             return;
         }
         // **A query ask that names no turn is given to none.** The recorder
@@ -502,54 +615,16 @@ impl Stages {
         let held = &mut run.turns[turn];
         if self.asked.docs.as_deref() == Some(name.as_str()) {
             // **Found: the answer's `rows` hold at least one row.** An answer
-            // with no row and `more` `true` is not Found: the search matched
-            // a row past the answer's bound and the loop was shown none. It
-            // is counted, so the reader sees it.
+            // with no row says the search found nothing only where its
+            // `more` is `false`: cut before its first row it was, or may
+            // have been, a search that matched.
             if let Some((answer, rows)) = form(value.as_ref(), &mut held.docs.forms) {
-                let more = answer.get("more") == Some(&Value::Bool(true));
+                let more = answer.get("more").and_then(Value::as_bool);
                 held.docs.with_rows += usize::from(!rows.is_empty());
-                held.docs.more += usize::from(more);
-                held.docs.more_and_no_row += usize::from(more && rows.is_empty());
-            }
-        }
-        if let Some(results) = &self.asked.results
-            && results.query == name
-            && let Some((answer, rows)) = form(value.as_ref(), &mut held.results.forms)
-        {
-            // **Seen: a row holds the value given in a column of the name
-            // given.** A name may repeat among `columns` (the loop
-            // contract's section 2.2), and every column of the name is read.
-            let columns: Vec<usize> = answer
-                .get("columns")
-                .and_then(Value::as_array)
-                .map(|columns| {
-                    columns
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, column)| column.as_str() == Some(results.column.as_str()))
-                        .map(|(at, _)| at)
-                        .collect()
-                })
-                .unwrap_or_default();
-            held.results.more += usize::from(answer.get("more") == Some(&Value::Bool(true)));
-            if columns.is_empty() {
-                held.results.without_column += 1;
-            } else {
-                // **A value of another JSON type than the one given matches
-                // nothing, and the rows that hold one are counted**, so a
-                // `boolean` column asked for `false` shows as rows of
-                // another type and not as no failure. A `null` is no value
-                // and is not counted.
-                let given = type_of(&results.value);
-                let mut failed = false;
-                for row in rows.iter().filter_map(Value::as_array) {
-                    let held_at = || columns.iter().filter_map(|at| row.get(*at));
-                    failed |= held_at().any(|held| held == &results.value);
-                    held.results.other_type += usize::from(
-                        held_at().any(|held| !held.is_null() && type_of(held) != given),
-                    );
-                }
-                held.results.failed += usize::from(failed);
+                held.docs.empty += usize::from(more == Some(false) && rows.is_empty());
+                held.docs.more += usize::from(more == Some(true));
+                held.docs.more_and_no_row += usize::from(more == Some(true) && rows.is_empty());
+                held.docs.more_unsaid += usize::from(more.is_none());
             }
         }
     }
@@ -560,7 +635,7 @@ impl Stages {
     /// else. Today's caller has none and passes a function that answers none.
     pub fn finish(self, verdict: &dyn Fn(&str, &str) -> Option<Verdict>) -> Vec<RunStages> {
         let docs = self.asked.docs.is_some();
-        let results = self.asked.results.is_some();
+        let roads = Roads::of(&self.asked);
         // What `runs` says of each run, by the run's name.
         let said: HashMap<String, (bool, bool, bool)> = self
             .inventory
@@ -570,79 +645,90 @@ impl Stages {
             .collect();
         self.runs
             .into_iter()
-            .map(|run| {
+            .map(|mut run| {
                 // **A `false` is written only where the record can say
-                // no**, the one rule of section 11. A stage is `true` where
-                // a line of the turn shows it. It is `false` only where all
-                // of these hold, and has no member otherwise:
+                // no**, the one rule of section 11. A turn that is not a
+                // loop's, or not known to be, says nothing. Of a loop's turn
+                // a stage is `true` where a line shows it, and `false` only
+                // where all of these hold, and it has no member otherwise:
                 //
-                // 1. the run holds a `loop.ask`: a record from before the
-                //    kind holds none in any turn, as `turns.rs` reads it;
-                // 2. the copy holds the turn whole: the lines a cut turn
-                //    lost may have held the ask;
-                // 3. every line that may have shown the stage was read to
-                //    its end. An ask that cannot be read and a query that
-                //    names none may have been the stage's own, in this turn
-                //    or, naming no turn, in any. A value that is unread may
-                //    have held a row. An answer without the column named
-                //    says nothing of a failed result, and one cut at its
-                //    bound may hold one in a row it does not carry.
+                // 1. the copy holds the turn whole: the lines a cut turn
+                //    lost may have shown it;
+                // 2. every line that may have shown it was read to its end.
+                //    Seen: every call passed or was refused. Asked: no ask
+                //    that cannot be read and no query that names none, in
+                //    this turn or, naming no turn, in any. Found: that, and
+                //    every docs ask answered no row and said it was not cut;
+                // 3. for Asked and Found, the run holds a `loop.ask`: a
+                //    record from before the kind holds none in any turn, as
+                //    `turns.rs` reads it.
                 //
-                // A docs answer with no row and `more` is read to its end:
-                // the loop was shown no row, and that is Found's `false`.
+                // **Asked and Found are not said at all beside a `script` or
+                // a `translate` ask**, on the planning seat's ruling of
+                // 2026-12-24.
                 let kind_held = run.loop_asks > 0;
                 let apart = run.without_turn > 0 || run.unread_without_turn > 0;
-                let mut sum_results = ResultsTally::default();
+                let calls_apart = run.tool_lines_without_turn > 0;
+                run.turns.iter_mut().for_each(Turn::close_open);
+                let mut sum_calls = Calls::default();
                 let mut sum_docs = DocsTally::default();
                 let (mut whole_turns, mut unread, mut unnamed) = (0, run.unread_without_turn, 0);
+                let mut script_or_translate = 0;
                 let turns: Vec<TurnLine> = run
                     .turns
                     .iter()
                     .map(|held| {
-                        sum_results.forms.add(&held.results.forms);
-                        sum_results.without_column += held.results.without_column;
-                        sum_results.failed += held.results.failed;
-                        sum_results.other_type += held.results.other_type;
-                        sum_results.more += held.results.more;
+                        sum_calls.add(&held.calls);
                         sum_docs.forms.add(&held.docs.forms);
                         sum_docs.with_rows += held.docs.with_rows;
+                        sum_docs.empty += held.docs.empty;
                         sum_docs.more += held.docs.more;
                         sum_docs.more_and_no_row += held.docs.more_and_no_row;
+                        sum_docs.more_unsaid += held.docs.more_unsaid;
                         unread += held.loop_asks_unread;
                         unnamed += held.unnamed;
+                        script_or_translate += held.script_or_translate;
                         let whole = run.judge.whole(&held.turn);
                         whole_turns += usize::from(whole);
-                        // What a line of the turn could not be read to say,
-                        // of any stage and then of each.
-                        let any = apart || held.loop_asks_unread > 0 || held.unnamed > 0;
-                        let seen_unread = held.results.forms.unread > 0
-                            || held.results.without_column > 0
-                            || held.results.more > 0;
-                        let found_unread = held.docs.forms.unread > 0;
-                        let stage = |named: bool, shown: bool, unread: bool| {
-                            (named && (shown || (kind_held && whole && !any && !unread)))
+                        let turn_kind = run.judge.apart(Some(&held.turn));
+                        let stage = |readable: bool, shown: bool, says_no: bool| {
+                            (turn_kind.is_none() && readable && (shown || (whole && says_no)))
                                 .then_some(shown)
                         };
+                        let asks_road = docs && held.script_or_translate == 0;
+                        let asks_read =
+                            kind_held && !apart && held.loop_asks_unread == 0 && held.unnamed == 0;
                         let joined = verdict(&run.run, &held.turn);
                         TurnLine {
                             line: "turn",
                             run: run.run.clone(),
                             turn: held.turn.clone(),
-                            turn_kind: run.judge.apart(Some(&held.turn)),
+                            turn_kind,
                             whole,
                             loop_asks_unread: held.loop_asks_unread,
                             unnamed: held.unnamed,
-                            seen: stage(results, held.results.failed > 0, seen_unread),
-                            asked: stage(docs, held.docs.forms.asks > 0, false),
-                            found: stage(docs, held.docs.with_rows > 0, found_unread),
+                            script_or_translate: held.script_or_translate,
+                            roads: roads.clone(),
+                            seen: stage(
+                                true,
+                                held.calls.failed > 0,
+                                !calls_apart && held.calls.all_say_no(),
+                            ),
+                            asked: stage(asks_road, held.docs.forms.asks > 0, asks_read),
+                            found: stage(
+                                asks_road,
+                                held.docs.with_rows > 0,
+                                asks_read && held.docs.empty == held.docs.forms.asks,
+                            ),
                             task: joined.as_ref().map(|joined| joined.task.clone()),
                             used: joined.as_ref().and_then(|joined| joined.used),
                             flipped: joined.as_ref().and_then(|joined| joined.flipped),
-                            results: results.then_some(held.results),
+                            calls: held.calls,
                             docs: docs.then_some(held.docs),
                         }
                     })
                     .collect();
+                let counts = run.judge.counts().unwrap_or_default();
                 let (loaded, unloaded, whole) =
                     said.get(&run.run).copied().unwrap_or((false, false, false));
                 let total = Total {
@@ -653,19 +739,21 @@ impl Stages {
                     whole,
                     turns: turns.len(),
                     whole_turns,
+                    wind_down: counts.wind_down,
+                    unsettled: counts.unsettled,
+                    roads: roads.clone(),
                     loop_asks: run.loop_asks,
                     loop_asks_unread: unread,
-                    seen: (results && kind_held)
-                        .then(|| Said::of(turns.iter().map(|turn| &turn.seen))),
-                    asked: (docs && kind_held)
-                        .then(|| Said::of(turns.iter().map(|turn| &turn.asked))),
-                    found: (docs && kind_held)
-                        .then(|| Said::of(turns.iter().map(|turn| &turn.found))),
-                    results: results.then_some(sum_results),
+                    seen: Said::of(&turns, |turn| turn.seen),
+                    asked: (docs && kind_held).then(|| Said::of(&turns, |turn| turn.asked)),
+                    found: (docs && kind_held).then(|| Said::of(&turns, |turn| turn.found)),
+                    calls: sum_calls,
                     docs: docs.then_some(sum_docs),
                     queries: run.queries,
                     unnamed,
                     without_turn: run.without_turn,
+                    tool_lines_without_turn: run.tool_lines_without_turn,
+                    script_or_translate,
                     unvouched: None,
                 };
                 RunStages { turns, total }

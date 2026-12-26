@@ -1,25 +1,26 @@
 //! conforms: analysis-wind-down-turn-is-counted-apart
 //!
 //! The watches of `stages`, per `weaver-analysis-Spec` section 11 as of
-//! 2026-12-24.
+//! 2026-12-26.
 //!
 //! **Every record here is built in the test, to the trace Spec**: a
 //! `loop.ask` as `weaver-trace-Spec` section 3 has it and a `query` ask's
 //! arguments and value as `weaver-harness-loop-contract` section 2.2, row
-//! 10, has them, both read at WeaverAgent `daa11927`. No real trace was at
-//! hand, and none is read here. The query names, `docs_search` and
-//! `tool_results`, and the column `ok` are invented: no document names the
-//! agent's.
+//! 10, has them, and a tool call's completion as `ToolOutcome` of
+//! `crates/weaver-types/src/wire.rs` spells it round an answer of
+//! `weaver-gate-runner-contract` section 3, read at WeaverAgent `3d54fb6d`.
+//! No real trace that holds one was at hand, and none is read here.
 
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use weaver_analysis::stages::{Asked, Results, Stages, Verdict};
+use weaver_analysis::stages::{Asked, Stages, Verdict};
 use weaver_analysis::stream::Reader;
 
-const DOCS: &str = "docs_search";
-const RESULTS: &str = "tool_results";
+const DOCS: &str = "find_docs";
+/// A query that is not the docs search.
+const OTHER: &str = "last_tool_result";
 
 /// A scratch directory removed when the test ends, pass or fail.
 struct Scratch(std::path::PathBuf);
@@ -95,12 +96,27 @@ impl Run {
         self.raw(turn, kind, &payload.to_string())
     }
 
-    /// A loop's turn holding these asks, closed with a reply.
-    fn turn(&mut self, turn: &str, asks: &[Value]) -> &mut Self {
-        self.put(turn, "turn.started", &json!({"request": "q"}));
-        for ask in asks {
-            self.put(turn, "loop.ask", ask);
+    /// The lines of a turn, each an ask, or a tool call as [`call`] has it.
+    fn hold(&mut self, turn: &str, held: &[Value]) -> &mut Self {
+        for line in held {
+            match line.get("tool") {
+                None => self.put(turn, "loop.ask", line),
+                Some(tool) => self
+                    .put(
+                        turn,
+                        "tool.call.started",
+                        &json!({"name": tool, "arguments": "{}"}),
+                    )
+                    .put(turn, "tool.call.completed", &line["ended"]),
+            };
         }
+        self
+    }
+
+    /// A loop's turn holding these, closed with a reply.
+    fn turn(&mut self, turn: &str, held: &[Value]) -> &mut Self {
+        self.put(turn, "turn.started", &json!({"request": "q"}))
+            .hold(turn, held);
         self.put(
             turn,
             "turn.closed",
@@ -128,9 +144,44 @@ fn answer(columns: &[&str], rows: Value) -> Value {
     json!({"columns": columns, "rows": rows, "more": false})
 }
 
-/// An answer the member cut at its bound: `more` is `true`.
-fn cut_answer(columns: &[&str], rows: Value) -> Value {
-    json!({"columns": columns, "rows": rows, "more": true})
+/// A tool call: the name its start gives and the payload of its completion.
+fn call(tool: &str, ended: Value) -> Value {
+    json!({"tool": tool, "ended": ended})
+}
+
+/// A `run_python` that ran, its content the runner's answer with these
+/// members.
+fn python(members: Value) -> Value {
+    let mut content = json!({"id": "0123456789abcdef", "stdout": "", "stderr": "",
+                             "stdout_dropped": 0, "stderr_dropped": 0, "wall_ms": 41});
+    let object = content.as_object_mut().unwrap();
+    object.extend(members.as_object().unwrap().clone());
+    call(
+        "run_python",
+        json!({"outcome": "result", "content": content.to_string()}),
+    )
+}
+
+/// A `run_python` that exited so.
+fn ran(exit: i64) -> Value {
+    python(json!({"exit": exit}))
+}
+
+/// The counts of a line's calls, in the order the Spec names them.
+fn calls(line: &Value) -> [u64; 10] {
+    [
+        "calls",
+        "passed",
+        "failed",
+        "refused",
+        "errored",
+        "killed",
+        "other_tool",
+        "other_type",
+        "unread",
+        "unanswered",
+    ]
+    .map(|count| line["calls"][count].as_u64().unwrap())
 }
 
 /// A line's members, by name.
@@ -163,16 +214,7 @@ fn decode() -> Value {
     json!({"ask": "decode", "tag": 1, "arguments": {"delta": []}, "value": {"decode": 1}})
 }
 
-const NAMED: [&str; 8] = [
-    "--docs",
-    DOCS,
-    "--results",
-    RESULTS,
-    "--failed-column",
-    "ok",
-    "--failed-value",
-    "0",
-];
+const NAMED: [&str; 2] = ["--docs", DOCS];
 
 fn verb(arguments: &[&str]) -> Output {
     let mut all = vec!["stages"];
@@ -240,16 +282,18 @@ fn forms(tally: &Value) -> [u64; 5] {
     ["asks", "answered", "refused", "unanswered", "unread"].map(|m| tally[m].as_u64().unwrap())
 }
 
-/// **The three stages are read for each turn and totalled for the run**,
+// **The three stages are read for each turn and totalled for the run**,
 /// each by itself. Turn 1 sees a failed result, asks the docs search and
 /// finds nothing. Turn 2 asks and finds a row, having seen no failure. Turn
-/// 3 sees a failure and asks nothing. Turn 4 reads results that all passed.
+/// 3 sees a failure and asks nothing of the docs. Turn 4 ran two programs that passed.
 /// Turn 5 holds a decode alone. The first line says by which names the
 /// lines were counted and carries the header, and each run's total follows
 /// its turns.
 ///
-/// Perturbation: call an answer with no row found; read a failure from any
-/// column; call a turn found only where it is seen; leave a turn's count out
+/// **Every line that says a stage says the road it was read from.**
+///
+/// Perturbation: leave the roads off a line; call an answer with no row found; read a failure from the
+/// outcome alone; call a turn found only where it is seen; leave a turn's count out
 /// of the run's sum; leave the names off the first line; name no run in the
 /// header. Each fails this. Watched under each.
 #[test]
@@ -258,7 +302,8 @@ fn the_three_stages_are_read_for_each_turn_and_totalled() {
     run.turn(
         "t-1",
         &[
-            query(RESULTS, answer(&["id", "ok"], json!([[1, 1], [2, 0]]))),
+            ran(0),
+            ran(1),
             query(DOCS, answer(&["title", "body"], json!([]))),
             decode(),
         ],
@@ -270,17 +315,8 @@ fn the_three_stages_are_read_for_each_turn_and_totalled() {
             decode(),
         ],
     )
-    .turn(
-        "t-3",
-        &[query(RESULTS, answer(&["id", "ok"], json!([[0, 0]])))],
-    )
-    .turn(
-        "t-4",
-        &[query(
-            RESULTS,
-            answer(&["id", "ok"], json!([[0, 1], [7, 1]])),
-        )],
-    )
+    .turn("t-3", &[ran(1), query(OTHER, Value::Null)])
+    .turn("t-4", &[ran(0), ran(0)])
     .turn("t-5", &[decode()])
     .unload();
     let text = run.text();
@@ -301,10 +337,13 @@ fn the_three_stages_are_read_for_each_turn_and_totalled() {
     );
     assert!(lines[1..].iter().all(|line| line.get("header").is_none()));
     assert_eq!(lines[0]["docs"], DOCS);
-    assert_eq!(
-        lines[0]["results"],
-        json!({"query": RESULTS, "column": "ok", "value": 0})
-    );
+    for line in &lines[1..] {
+        assert_eq!(
+            line["roads"],
+            json!({"seen": "tool.call.completed", "asked": "loop.ask query find_docs",
+                   "found": "loop.ask query find_docs"})
+        );
+    }
 
     let turns = of_line(&lines, "turn");
     let read: Vec<(&str, Three)> = turns
@@ -330,12 +369,11 @@ fn the_three_stages_are_read_for_each_turn_and_totalled() {
             "a loop's turn says nothing"
         );
     }
-    assert_eq!(forms(&turns[0]["results"]), [1, 1, 0, 0, 0]);
-    assert_eq!(turns[0]["results"]["failed"], 1);
+    assert_eq!(calls(turns[0]), [2, 1, 1, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(forms(&turns[0]["docs"]), [1, 1, 0, 0, 0]);
     assert_eq!(turns[0]["docs"]["with_rows"], 0);
     assert_eq!(turns[1]["docs"]["with_rows"], 1);
-    assert_eq!(turns[3]["results"]["failed"], 0);
+    assert_eq!(calls(turns[3]), [2, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(forms(&turns[4]["docs"]), [0, 0, 0, 0, 0]);
 
     let total = of_line(&lines, "total")[0];
@@ -344,35 +382,34 @@ fn the_three_stages_are_read_for_each_turn_and_totalled() {
     assert_eq!(said(total, "seen"), [2, 3, 0]);
     assert_eq!(said(total, "asked"), [2, 3, 0]);
     assert_eq!(said(total, "found"), [1, 4, 0]);
-    assert_eq!(forms(&total["results"]), [3, 3, 0, 0, 0]);
-    assert_eq!(total["results"]["failed"], 2);
-    assert_eq!(total["results"]["without_column"], 0);
+    assert_eq!(calls(total), [5, 3, 2, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(forms(&total["docs"]), [2, 2, 0, 0, 0]);
     assert_eq!(total["docs"]["with_rows"], 1);
     assert_eq!(
         total["queries"],
-        json!([{"name": RESULTS, "asks": 3}, {"name": DOCS, "asks": 2}])
+        json!([{"name": DOCS, "asks": 2}, {"name": OTHER, "asks": 1}])
     );
     assert_eq!(total["unnamed"], 0);
     assert_eq!(total["without_turn"], 0);
     assert!(total.get("unvouched").is_none(), "a bare record vouches");
 }
 
-/// **A stage whose names are not given is not read, and its members are
-/// absent**, never `false`. With no name at all the reading lists every turn
-/// and each run's total names every query its asks named, which is where a
-/// caller finds the names. With the docs search alone Asked and Found stand
-/// and Seen does not, and with the results alone Seen stands.
+/// **Where the docs search is not named, Asked and Found are not read and
+/// are absent**, never `false`, and no road is given for them. Seen needs no
+/// name and stands. Each run's total names every query its asks named, which
+/// is where a caller finds the name.
 ///
-/// Perturbation: write `false` for a stage whose names were not given; leave
-/// the query names off the total. Each fails this. Watched under each.
+/// Perturbation: write `false` for a stage whose name was not given; give a
+/// road for it; leave the query names off the total. Each fails this. Watched
+/// under each.
 #[test]
-fn a_stage_whose_names_are_not_given_has_no_member() {
+fn a_stage_whose_name_is_not_given_has_no_member() {
     let mut run = Run::new("r-1");
     run.turn(
         "t-1",
         &[
-            query(RESULTS, answer(&["ok"], json!([[0]]))),
+            ran(1),
+            query(OTHER, answer(&["content"], json!([["x"]]))),
             query(DOCS, answer(&["title"], json!([["a"]]))),
             query("another", Value::Null),
             query(DOCS, answer(&["title"], json!([]))),
@@ -383,89 +420,62 @@ fn a_stage_whose_names_are_not_given_has_no_member() {
 
     let lines = read(&text, &[]);
     assert_eq!(members(&lines[0]), ["header", "line"]);
-    assert_eq!(
-        members(&lines[1]),
-        [
-            "line",
-            "loop_asks_unread",
-            "run",
-            "turn",
-            "unnamed",
-            "whole"
-        ]
-    );
-    assert_eq!(
-        members(&lines[2]),
-        [
-            "line",
-            "loaded",
-            "loop_asks",
-            "loop_asks_unread",
-            "queries",
-            "run",
-            "turns",
-            "unloaded",
-            "unnamed",
-            "whole",
-            "whole_turns",
-            "without_turn"
-        ]
-    );
+    let turn = [
+        "calls",
+        "line",
+        "loop_asks_unread",
+        "roads",
+        "run",
+        "script_or_translate",
+        "seen",
+        "turn",
+        "unnamed",
+        "whole",
+    ];
+    assert_eq!(members(&lines[1]), turn);
+    let total = [
+        "calls",
+        "line",
+        "loaded",
+        "loop_asks",
+        "loop_asks_unread",
+        "queries",
+        "roads",
+        "run",
+        "script_or_translate",
+        "seen",
+        "tool_lines_without_turn",
+        "turns",
+        "unloaded",
+        "unnamed",
+        "unsettled",
+        "whole",
+        "whole_turns",
+        "wind_down",
+        "without_turn",
+    ];
+    assert_eq!(members(&lines[2]), total);
+    for line in &lines[1..] {
+        assert_eq!(line["roads"], json!({"seen": "tool.call.completed"}));
+    }
+    assert_eq!(stages_of(&lines[1]), (Some(true), None, None));
     assert_eq!(
         lines[2]["queries"],
-        json!([{"name": RESULTS, "asks": 1}, {"name": DOCS, "asks": 2},
+        json!([{"name": OTHER, "asks": 1}, {"name": DOCS, "asks": 2},
                {"name": "another", "asks": 1}])
     );
 
-    let lines = read(&text, &["--docs", DOCS]);
-    assert_eq!(members(&lines[0]), ["docs", "header", "line"]);
-    assert_eq!(
-        members(&lines[1]),
-        [
-            "asked",
-            "docs",
-            "found",
-            "line",
-            "loop_asks_unread",
-            "run",
-            "turn",
-            "unnamed",
-            "whole"
-        ]
-    );
-    assert_eq!(stages_of(&lines[1]), (None, Some(true), Some(true)));
-    assert_eq!(said(&lines[2], "asked"), [1, 0, 0]);
-    assert_eq!(said(&lines[2], "found"), [1, 0, 0]);
-    assert!(lines[2].get("seen").is_none() && lines[2].get("results").is_none());
-
-    let lines = read(
-        &text,
-        &[
-            "--failed-value",
-            "0",
-            "--results",
-            RESULTS,
-            "--failed-column",
-            "ok",
-        ],
-    );
-    assert_eq!(members(&lines[0]), ["header", "line", "results"]);
-    assert_eq!(
-        members(&lines[1]),
-        [
-            "line",
-            "loop_asks_unread",
-            "results",
-            "run",
-            "seen",
-            "turn",
-            "unnamed",
-            "whole"
-        ]
-    );
-    assert_eq!(stages_of(&lines[1]), (Some(true), None, None));
-    assert_eq!(said(&lines[2], "seen"), [1, 0, 0]);
-    assert!(lines[2].get("asked").is_none() && lines[2].get("docs").is_none());
+    let named = read(&text, &NAMED);
+    assert_eq!(members(&named[0]), ["docs", "header", "line"]);
+    for (line, bare) in [(&named[1], turn.as_slice()), (&named[2], &total)] {
+        let mut expected = bare.to_vec();
+        expected.extend(["asked", "docs", "found"]);
+        expected.sort_unstable();
+        assert_eq!(members(line), expected);
+    }
+    assert_eq!(stages_of(&named[1]), (Some(true), Some(true), Some(true)));
+    assert_eq!(said(&named[2], "asked"), [1, 0, 0]);
+    assert_eq!(said(&named[2], "found"), [1, 0, 0]);
 }
 
 /// **An ask's form is one of four, by its `value`**: answered, an object
@@ -474,12 +484,15 @@ fn a_stage_whose_names_are_not_given_has_no_member() {
 /// digest form, a value that does not read, a string, a list, an object
 /// holding neither member, one whose `rows` is no list and one whose `rows`
 /// holds a row that is no list. **Asked is true whatever the form**, Found
-/// is true only of an answer that holds a row, and Found has no member where
-/// the value is unread.
+/// is true only of an answer that holds a row, and `false` only of one that
+/// holds none and says it was not cut. A refusal, the search's own unknown
+/// name among them, a `null` and an unread value are each no answer, so Found
+/// has no member.
 ///
 /// Perturbation: count a `null` as an answer; count a refusal as unread;
 /// pass an unread ask over uncounted; call a turn asked only where the search
-/// answered; take a row that is no list. Each fails this. Watched under each.
+/// answered; take a row that is no list; say `false` of Found
+/// beside a refusal or a `null`. Each fails this. Watched under each.
 #[test]
 fn an_ask_is_counted_by_the_form_of_its_value() {
     let ask = |value: &str| -> String {
@@ -568,9 +581,9 @@ fn an_ask_is_counted_by_the_form_of_its_value() {
         assert_eq!(line["turn"], *turn);
         assert_eq!(forms(&line["docs"]), *expected, "{turn}: {value}");
         assert_eq!(line["asked"], true, "{turn}: the loop asked");
-        // An unread value says nothing of a row, so Found has no member.
-        let said = match expected[4] {
-            0 => json!(*found),
+        // Only an answer says anything of a row.
+        let said = match expected[1] {
+            1 => json!(*found),
             _ => Value::Null,
         };
         assert_eq!(line["found"], said, "{turn}: {value}");
@@ -588,144 +601,235 @@ fn an_ask_is_counted_by_the_form_of_its_value() {
         "each ask has one form"
     );
     assert_eq!(said(total, "asked"), [14, 0, 0]);
-    assert_eq!(said(total, "found"), [2, 3, 9]);
+    assert_eq!(said(total, "found"), [2, 1, 11]);
 }
 
-/// **Seen reads the column named, for the value named.** A column's name may
-/// repeat and every one of the name is read; another column holding the
-/// value is not; a row shorter than the columns holds nothing there, and an
-/// answer holding a row that is no list is unread. The value is equal as JSON values are: the integer 0 is
-/// not the string `"0"`, nor `false`, nor `null`. An answer whose `columns`
-/// hold no column of the name is counted as `without_column` and says
-/// nothing of Seen, as an answer cut at its bound with no failed row does,
-/// and a refusal or a `null` says the loop was shown none.
+/// **Seen is read from how each call ended**, by the closed table of section
+/// 11: `run_python` by its `exit`, or the `signal` in its place, and
+/// `write_file` by its path. The outcome `result` alone is no success. A
+/// call the clock killed failed, a refused one ran nothing, and every other
+/// ending cannot say. A tool of another name is not read by its content,
+/// which for the shell is any text. Each call is in one count.
 ///
-/// Perturbation: read only the first column of the name; compare a value by
-/// its spelling; leave `without_column` uncounted; read the value named as a
-/// string always. Each fails this. Watched under each.
+/// Perturbation: call a `result` a success whatever its exit; read a signal
+/// as a success; call any kill a failure; call a kill by the clock unsaid;
+/// say `false` beside an errored call; say nothing beside a refused one; read
+/// the shell's text as an answer; read a real number as an exit. Each fails
+/// this. Watched under each.
 #[test]
-fn seen_reads_the_column_named_for_the_value_named() {
-    let (t, f) = (Some(true), Some(false));
-    let cases: Vec<(&str, Value, Option<bool>, u64)> = vec![
-        ("t-01", answer(&["id", "ok"], json!([[0, 1], [1, 0]])), t, 0),
-        // The value stands in another column.
-        ("t-02", answer(&["id", "ok"], json!([[0, 1]])), f, 0),
-        // The name repeats, and the later column holds it.
+fn seen_is_read_from_how_each_call_ended() {
+    let t = Some(true);
+    let f = Some(false);
+    let result =
+        |tool: &str, content: &str| call(tool, json!({"outcome": "result", "content": content}));
+    let written = json!({"id": "0123456789abcdef", "path": "a.py", "bytes": 8}).to_string();
+    // Each call, what Seen says of its turn, and the count it stands in.
+    let cases: Vec<(Value, Option<bool>, usize)> = vec![
+        (ran(0), f, 1),
+        (ran(1), t, 2),
+        (ran(-1), t, 2),
+        (python(json!({"signal": 11})), t, 2),
+        (python(json!({"signal": "SIGSEGV"})), t, 2),
+        (result("write_file", &written), f, 1),
         (
-            "t-03",
-            answer(&["ok", "id", "ok"], json!([[1, 5, 0]])),
-            t,
-            0,
-        ),
-        (
-            "t-04",
-            answer(&["ok", "id", "ok"], json!([[1, 0, 1]])),
+            call("run_python", json!({"outcome": "refused", "reason": "{}"})),
             f,
-            0,
+            3,
         ),
-        // Values that are not the integer 0.
         (
-            "t-05",
-            answer(
-                &["ok"],
-                json!([["0"], [false], [null], [[0]], [{"ok": 0}], [10]]),
+            call("run_python", json!({"outcome": "errored", "detail": "{}"})),
+            None,
+            4,
+        ),
+        (
+            call(
+                "run_python",
+                json!({"outcome": "killed", "partial": "{}", "by": "clock"}),
             ),
-            f,
-            0,
+            t,
+            2,
         ),
-        // A row that is no list: the value is unread, and says nothing.
         (
-            "t-06",
-            answer(&["id", "ok"], json!([0, [0], {"ok": 0}])),
+            call(
+                "run_python",
+                json!({"outcome": "killed", "partial": null, "by": "cancel"}),
+            ),
             None,
-            0,
+            5,
         ),
-        // No column of the name: nothing says whether a result failed.
         (
-            "t-07",
-            answer(&["id", "OK", "ok "], json!([[0, 0, 0]])),
+            call(
+                "run_python",
+                json!({"outcome": "killed", "partial": null, "by": "fault"}),
+            ),
             None,
-            1,
+            5,
         ),
-        ("t-08", json!({"rows": [[0]]}), None, 1),
-        ("t-09", json!({"columns": "ok", "rows": [[0]]}), None, 1),
-        // The member's own answer that the loop was shown nothing.
-        ("t-10", json!({"refused": "engine"}), f, 0),
-        ("t-11", Value::Null, f, 0),
-        // The answer was cut at its bound with no failed row in the part
-        // held: a row it does not carry may hold one.
+        // The shell's content is its output, which may look like an answer.
+        (result("shell", r#"{"exit":1}"#), None, 6),
+        // An exit or a signal of another type.
+        (python(json!({"exit": "1"})), None, 7),
+        (python(json!({"exit": 0.0})), None, 7),
+        (python(json!({"exit": null})), None, 7),
+        (python(json!({"signal": true})), None, 7),
+        // Nothing says how these ended.
+        (python(json!({})), None, 8),
+        (python(json!({"exit": 0, "signal": 9})), None, 8),
+        (result("run_python", "Traceback"), None, 8),
+        (result("run_python", "[0]"), None, 8),
+        (result("write_file", r#"{"bytes":8}"#), None, 8),
+        (result("write_file", r#"{"path":"a.py","exit":0}"#), None, 8),
+        (call("run_python", json!({"outcome": "result"})), None, 8),
         (
-            "t-12",
-            json!({"columns": ["ok"], "rows": [[1]], "more": true}),
+            call("run_python", json!({"outcome": "killed", "partial": null})),
             None,
-            0,
+            8,
         ),
-        // A row that ends before the column holds nothing there.
-        ("t-13", answer(&["id", "ok"], json!([[0]])), f, 0),
+        (call("run_python", json!({"outcome": "done"})), None, 8),
+        (call("run_python", json!(["result"])), None, 8),
+        // The start names no tool.
+        (
+            json!({"tool": 5, "ended": {"outcome": "result", "content": "{\"exit\":1}"}}),
+            None,
+            8,
+        ),
     ];
     let mut run = Run::new("r-1");
-    for (turn, value, _, _) in &cases {
-        run.turn(turn, &[query(RESULTS, value.clone())]);
+    for (at, (ended, _, _)) in cases.iter().enumerate() {
+        run.turn(&format!("t-{at}"), std::slice::from_ref(ended));
     }
     run.unload();
-    let text = run.text();
-    let lines = read(&text, &NAMED);
+    let lines = read(&run.text(), &[]);
     let turns = of_line(&lines, "turn");
-    for (line, (turn, value, seen, without)) in turns.iter().zip(&cases) {
-        assert_eq!(line["turn"], *turn);
-        assert_eq!(stages_of(line).0, *seen, "{turn}: {value}");
-        assert_eq!(line["results"]["failed"], u64::from(*seen == t), "{turn}");
-        assert_eq!(
-            line["results"]["without_column"], *without,
-            "{turn}: {value}"
-        );
-        assert_eq!(stages_of(line).1, Some(false), "{turn}: no docs search");
+    assert_eq!(turns.len(), cases.len());
+    let mut sum = [0u64; 10];
+    for (line, (ended, seen, count)) in turns.iter().zip(&cases) {
+        let mut expected = [0u64; 10];
+        expected[0] = 1;
+        expected[*count] = 1;
+        assert_eq!(calls(line), expected, "{ended}");
+        assert_eq!(stages_of(line).0, *seen, "{ended}");
+        for (at, held) in expected.iter().enumerate() {
+            sum[at] += held;
+        }
     }
     let total = of_line(&lines, "total")[0];
-    assert_eq!(said(total, "seen"), [2, 6, 5]);
-    assert_eq!(total["results"]["without_column"], 3);
-    assert_eq!(forms(&total["results"]), [13, 10, 1, 1, 1]);
+    assert_eq!(calls(total), sum);
+    assert_eq!(sum, [27, 2, 5, 1, 1, 2, 1, 4, 11, 0]);
+    assert_eq!(said(total, "seen"), [5, 3, 19]);
+}
 
-    // **`--failed-value` is JSON where it is JSON, and the string it is
-    // where it is not.** Each value named finds the one turn that holds it.
-    let held: [(&str, Value, &str); 6] = [
-        ("t-1", json!(0), "0"),
-        ("t-2", json!("0"), "\"0\""),
-        ("t-3", json!("failed"), "failed"),
-        (
-            "t-5",
-            json!({"exit": 2, "ok": false}),
-            r#"{"ok":false,"exit":2}"#,
-        ),
-        ("t-6", json!(-1), "-1"),
-        ("t-7", json!("not json {"), "not json {"),
-    ];
+/// **A completion ends the call its turn started last, and a start with no
+/// completion is counted.** The start alone names the tool, so a completion
+/// that follows none is unread where it says `result`. A failed call is seen
+/// whatever else the turn holds, and a turn of several calls says `false`
+/// only where every one says it did not fail. **A tool line that names no
+/// turn is given to none**, and no turn of its run says `false` of Seen.
+///
+/// Perturbation: name every completion by the run's last start; pass a start
+/// with no completion over; say `false` where one call of two cannot say; say
+/// nothing where one failed and one cannot say; say `false` beside a tool
+/// line that names no turn. Each fails this. Watched under each.
+#[test]
+fn a_completion_ends_the_call_its_turn_started() {
+    let start = json!({"name": "run_python", "arguments": "{}"});
+    let ended = |exit: i64| ran(exit)["ended"].clone();
+    let shell = || call("shell", json!({"outcome": "result", "content": "ok"}));
     let mut run = Run::new("r-1");
-    for (turn, value, _) in &held {
-        run.turn(turn, &[query(RESULTS, answer(&["ok"], json!([[value]])))]);
-    }
-    run.unload();
+    let close = json!({"close": "clean", "reply": {"decode": 1}});
+    // Two starts and one completion: the completion is the later start's.
+    run.put("t-1", "turn.started", &json!({}))
+        .put("t-1", "tool.call.started", &start)
+        .put("t-1", "tool.call.started", &start)
+        .put("t-1", "tool.call.completed", &ended(0))
+        .put("t-1", "turn.closed", &close)
+        // A start the turn never saw answered.
+        .put("t-2", "turn.started", &json!({}))
+        .put("t-2", "tool.call.started", &start)
+        .put("t-2", "turn.closed", &close)
+        // A completion with no start of its own turn, one that failed by its
+        // outcome alone, and then one whose start is spent.
+        .put("t-3", "turn.started", &json!({}))
+        .put("t-3", "tool.call.completed", &ended(1))
+        .put("t-3", "turn.closed", &close)
+        .turn("t-4", &[ran(0), shell()])
+        .turn("t-5", &[ran(1), shell()])
+        .turn(
+            "t-6",
+            &[ran(0), call("run_python", json!({"outcome": "refused"}))],
+        )
+        .unload();
     let text = run.text();
-    for (turn, value, named) in &held {
-        let lines = read(
-            &text,
-            &[
-                "--results",
-                RESULTS,
-                "--failed-column",
-                "ok",
-                "--failed-value",
-                named,
-            ],
-        );
-        assert_eq!(lines[0]["results"]["value"], *value, "{named}");
-        let seen: Vec<&str> = of_line(&lines, "turn")
-            .iter()
-            .filter(|line| line["seen"] == true)
-            .map(|line| line["turn"].as_str().unwrap())
-            .collect();
-        assert_eq!(seen, [*turn], "{named}");
-    }
+    let lines = read(&text, &[]);
+    let turns = of_line(&lines, "turn");
+    let seen: Vec<Option<bool>> = turns.iter().map(|line| stages_of(line).0).collect();
+    assert_eq!(seen, [None, None, None, None, Some(true), Some(false)]);
+    assert_eq!(calls(turns[0]), [2, 1, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(calls(turns[1]), [1, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(calls(turns[2]), [1, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
+    let total = of_line(&lines, "total")[0];
+    assert_eq!(calls(total), [10, 3, 1, 1, 0, 0, 2, 0, 1, 2]);
+    assert_eq!(total["tool_lines_without_turn"], 0);
+
+    let mut run = Run::new("r-1");
+    run.turn("t-1", &[ran(0)])
+        .turn("t-2", &[ran(1)])
+        .put("", "tool.call.started", &start)
+        .put("", "tool.call.completed", &ended(1))
+        .unload();
+    let lines = read(&run.text(), &[]);
+    let seen: Vec<Option<bool>> = of_line(&lines, "turn")
+        .iter()
+        .map(|line| stages_of(line).0)
+        .collect();
+    assert_eq!(seen, [None, Some(true)]);
+    let total = of_line(&lines, "total")[0];
+    assert_eq!(total["tool_lines_without_turn"], 2);
+    assert_eq!(calls(total)[0], 2);
+}
+
+/// **A turn that holds a `script` or a `translate` ask says nothing of Asked
+/// or Found**, whatever its other asks show, on the planning seat's ruling of
+/// 2026-12-24: a script may have looked the thing up by a road this reader
+/// does not see. Its docs asks are counted all the same, and Seen has its own
+/// road. One that names no turn may be any turn's.
+///
+/// Perturbation: say Asked beside a script; say `false` beside a translate;
+/// say nothing of Seen beside one; take another ask for one; pass one that
+/// names no turn over. Each fails this. Watched under each.
+#[test]
+fn a_script_or_a_translate_ask_leaves_asked_and_found_unsaid() {
+    let other = |ask: &str| json!({"ask": ask, "tag": 2, "arguments": {}, "value": null});
+    let hit = || query(DOCS, answer(&["title"], json!([["a"]])));
+    let mut run = Run::new("r-1");
+    run.turn("t-1", &[other("script"), hit(), ran(1)])
+        .turn("t-2", &[other("translate"), ran(0)])
+        .turn("t-3", &[other("read"), other("tripwire")])
+        .unload();
+    let lines = read(&run.text(), &NAMED);
+    let turns = of_line(&lines, "turn");
+    let (t, f) = (Some(true), Some(false));
+    let stages: Vec<Three> = turns.iter().map(|line| stages_of(line)).collect();
+    assert_eq!(stages, [(t, None, None), (f, None, None), (f, f, f)]);
+    assert_eq!(turns[0]["script_or_translate"], 1);
+    assert_eq!(turns[0]["docs"]["with_rows"], 1);
+    assert_eq!(turns[2]["script_or_translate"], 0);
+    let total = of_line(&lines, "total")[0];
+    assert_eq!(total["script_or_translate"], 2);
+    assert_eq!(said(total, "asked"), [0, 1, 2]);
+
+    let mut run = Run::new("r-1");
+    run.turn("t-1", &[hit()])
+        .turn("t-2", &[ran(0)])
+        .put("", "loop.ask", &other("script"))
+        .unload();
+    let lines = read(&run.text(), &NAMED);
+    let stages: Vec<Three> = of_line(&lines, "turn")
+        .iter()
+        .map(|line| stages_of(line))
+        .collect();
+    assert_eq!(stages, [(f, t, t), (f, None, None)]);
+    assert_eq!(of_line(&lines, "total")[0]["without_turn"], 1);
 }
 
 /// **A query ask is told by its `ask`, and its query by its `arguments`'
@@ -751,7 +855,7 @@ fn a_query_ask_is_told_by_its_ask_and_its_name() {
             "t-1",
             "loop.ask",
             &format!(
-                r#"{{"ask":"qu\u0065ry","tag":0,"arguments":{{"name":"docs_s\u0065arch","params":{{}}}},"value":{rows}}}"#
+                r#"{{"ask":"qu\u0065ry","tag":0,"arguments":{{"name":"find_d\u006fcs","params":{{}}}},"value":{rows}}}"#
             ),
         )
         .put(
@@ -792,23 +896,23 @@ fn a_query_ask_is_told_by_its_ask_and_its_name() {
         "t-3",
         &[
             query("alpha", Value::Null),
-            query("docs_search ", Value::Null),
+            query("find_docs ", Value::Null),
         ],
     )
     .unload();
     let lines = read(&run.text(), &["--docs", DOCS]);
     let turns = of_line(&lines, "turn");
-    assert_eq!(stages_of(turns[0]), (None, Some(true), Some(true)));
+    assert_eq!(stages_of(turns[0]), (Some(false), Some(true), Some(true)));
     assert_eq!(forms(&turns[0]["docs"]), [1, 1, 0, 0, 0]);
     // The second turn holds asks that cannot be read and queries that name
-    // none: any may have been the docs search, so it says nothing.
-    assert_eq!(stages_of(turns[1]), (None, None, None));
+    // none: any may have been the docs search, so it says nothing of it.
+    assert_eq!(stages_of(turns[1]), (Some(false), None, None));
     assert_eq!(forms(&turns[1]["docs"]), [0, 0, 0, 0, 0]);
     assert_eq!(
         (&turns[1]["loop_asks_unread"], &turns[1]["unnamed"]),
         (&json!(4), &json!(4))
     );
-    assert_eq!(stages_of(turns[2]), (None, Some(false), Some(false)));
+    assert_eq!(stages_of(turns[2]), (Some(false), Some(false), Some(false)));
     assert_eq!(forms(&turns[2]["docs"]), [0, 0, 0, 0, 0]);
     let total = of_line(&lines, "total")[0];
     assert_eq!(total["unnamed"], 4);
@@ -816,7 +920,7 @@ fn a_query_ask_is_told_by_its_ask_and_its_name() {
     assert_eq!(
         total["queries"],
         json!([{"name": DOCS, "asks": 1}, {"name": "zeta", "asks": 2},
-               {"name": "alpha", "asks": 2}, {"name": "docs_search ", "asks": 2}])
+               {"name": "alpha", "asks": 2}, {"name": "find_docs ", "asks": 2}])
     );
     assert_eq!(said(total, "asked"), [1, 1, 1]);
 }
@@ -824,7 +928,8 @@ fn a_query_ask_is_told_by_its_ask_and_its_name() {
 /// **A query ask that names no turn is given to none**: it is counted on the
 /// run's total as `without_turn` and stands in no other count, though it
 /// landed while a turn's bracket was open. The recorder writes no such line.
-/// Which turn asked it is not said, so no turn of the run says `false`.
+/// Which turn asked it is not said, so no turn of the run says `false`
+/// of Asked or Found.
 ///
 /// Perturbation: give it to the run's last turn; pass it over uncounted; say
 /// `false` of a turn in a run that holds one. Each fails this. Watched under
@@ -834,11 +939,7 @@ fn a_query_ask_that_names_no_turn_is_given_to_none() {
     let mut run = Run::new("r-1");
     run.put("t-1", "turn.started", &json!({"request": "q"}))
         .put("", "loop.ask", &query(DOCS, answer(&["a"], json!([["x"]]))))
-        .put(
-            "",
-            "loop.ask",
-            &query(RESULTS, answer(&["ok"], json!([[0]]))),
-        )
+        .put("", "loop.ask", &query(OTHER, answer(&["ok"], json!([[0]]))))
         .put("", "loop.ask", &decode())
         .put(
             "t-1",
@@ -851,7 +952,7 @@ fn a_query_ask_that_names_no_turn_is_given_to_none() {
     assert_eq!(turns.len(), 1);
     // Given to no turn, so no stage is `true`; and which turn asked is not
     // said, so no turn of the run says `false`.
-    assert_eq!(stages_of(turns[0]), (None, None, None));
+    assert_eq!(stages_of(turns[0]), (Some(false), None, None));
     let total = of_line(&lines, "total")[0];
     assert_eq!(
         total["without_turn"], 2,
@@ -861,7 +962,7 @@ fn a_query_ask_that_names_no_turn_is_given_to_none() {
     assert_eq!(forms(&total["docs"]), [0, 0, 0, 0, 0]);
     assert_eq!(
         (said(total, "seen"), said(total, "asked")),
-        ([0, 0, 1], [0, 0, 1])
+        ([0, 1, 0], [0, 0, 1])
     );
 }
 
@@ -883,7 +984,7 @@ fn every_run_is_read_by_itself() {
         .unload();
     let mut second = Run::new("r-2");
     second
-        .turn("t-1", &[query(RESULTS, answer(&["ok"], json!([[0]])))])
+        .turn("t-1", &[ran(1), query(OTHER, Value::Null)])
         .unload();
     // The second run's lines carry no `session`, and a line that is no
     // event stands among them.
@@ -930,7 +1031,7 @@ fn every_run_is_read_by_itself() {
             ([0, 2, 0], [1, 0, 0])
         );
         assert_eq!(totals[0]["queries"], json!([{"name": DOCS, "asks": 1}]));
-        assert_eq!(totals[1]["queries"], json!([{"name": RESULTS, "asks": 1}]));
+        assert_eq!(totals[1]["queries"], json!([{"name": OTHER, "asks": 1}]));
     };
     // One record holding both runs.
     expect(&read(&(first.text() + &second_text), &NAMED));
@@ -983,20 +1084,25 @@ fn every_run_is_read_by_itself() {
     assert_eq!(refusal(&[&feed_only]), "the record holds no run");
 }
 
-/// **A turn that is not a loop's says so**, by the turn rule of section 5:
-/// the unload's own turn carries `turn_kind` `wind_down`. It holds no ask,
-/// so every stage of it is false, and it is in the run's count of turns. A
-/// turn that holds no ask and is the loop's carries none.
+/// **A turn that is not a loop's says nothing of any stage and is counted
+/// apart**, by the turn rule of section 5: the unload's own turn carries
+/// `turn_kind` `wind_down`, and a last turn the record does not settle
+/// `unsettled`, though a call of it failed. The total counts each apart, and
+/// a stage's three counts are of the loop's turns alone. A turn that holds no
+/// ask and is the loop's carries no `turn_kind`. The calls of every turn are
+/// in the total's.
 ///
 /// Perturbation: leave `turn_kind` off the line; mark every turn that holds
-/// no ask. Each fails this. Watched under each.
+/// no ask; say a stage of the unload's turn; say one of an unsettled turn;
+/// count either among a stage's three; leave the calls of either out of the
+/// total. Each fails this. Watched under each.
 #[test]
-fn a_turn_that_is_not_a_loops_says_so() {
+fn a_turn_that_is_not_a_loops_says_nothing_and_is_counted_apart() {
     let mut run = Run::new("r-1");
     run.turn("t-1", &[query(DOCS, answer(&["a"], json!([["x"]])))])
         .turn("t-2", &[]);
     // The harness's own turn: a message and a generation, asked by no loop,
-    // closed clean with no reply.
+    // with a call of it that failed.
     run.put("t-3", "turn.started", &json!({"request": "where"}))
         .put(
             "t-3",
@@ -1008,25 +1114,42 @@ fn a_turn_that_is_not_a_loops_says_so() {
             "model.output",
             &json!({"emission": "a", "finish": "completed", "resident": 9, "capacity": 64}),
         )
-        .put(
-            "t-3",
-            "turn.closed",
-            &json!({"close": "clean", "reply": null}),
-        )
-        .unload();
-    let lines = read(&run.text(), &["--docs", DOCS]);
-    let turns = of_line(&lines, "turn");
-    assert_eq!(turns.len(), 3);
-    assert!(turns[0].get("turn_kind").is_none());
-    assert!(
-        turns[1].get("turn_kind").is_none(),
-        "a loop's turn with no ask"
-    );
-    assert_eq!(turns[2]["turn_kind"], "wind_down");
-    assert_eq!(stages_of(turns[2]), (None, Some(false), Some(false)));
-    let total = of_line(&lines, "total")[0];
-    assert_eq!(total["turns"], 3);
-    assert_eq!(said(total, "asked"), [1, 2, 0]);
+        .hold("t-3", &[ran(1)]);
+    let mut unsettled = Run::new("r-1");
+    unsettled.lines = run.lines.clone();
+    run.put(
+        "t-3",
+        "turn.closed",
+        &json!({"close": "clean", "reply": null}),
+    )
+    .unload();
+    // The same record, closed and cut off before the close.
+    for (run, kind, counts) in [
+        (&run, "wind_down", (1, 0)),
+        (&unsettled, "unsettled", (0, 1)),
+    ] {
+        let lines = read(&run.text(), &NAMED);
+        let turns = of_line(&lines, "turn");
+        assert_eq!(turns.len(), 3);
+        assert!(turns[0].get("turn_kind").is_none());
+        assert!(
+            turns[1].get("turn_kind").is_none(),
+            "a loop's turn with no ask"
+        );
+        assert_eq!(turns[2]["turn_kind"], kind);
+        assert_eq!(stages_of(turns[2]), (None, None, None), "{kind}");
+        assert_eq!(calls(turns[2])[2], 1);
+        let total = of_line(&lines, "total")[0];
+        assert_eq!(total["turns"], 3);
+        assert_eq!(
+            (&total["wind_down"], &total["unsettled"]),
+            (&json!(counts.0), &json!(counts.1))
+        );
+        assert_eq!(said(total, "seen"), [0, 2, 0]);
+        assert_eq!(said(total, "asked"), [1, 1, 0]);
+        assert_eq!(said(total, "found"), [1, 1, 0]);
+        assert_eq!(calls(total)[2], 1);
+    }
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -1138,7 +1261,6 @@ fn a_verdict_joins_a_turn_at_one_place() {
     let drained = || {
         let mut stages = Stages::new(Asked {
             docs: Some(DOCS.to_string()),
-            results: Some(Results::new(RESULTS, "ok", "0").unwrap()),
         });
         for line in text.lines() {
             stages.line(line);
@@ -1199,19 +1321,16 @@ fn a_verdict_joins_a_turn_at_one_place() {
     );
 }
 
-/// **The flags are the names, each at most once, and the three of a failed
-/// result together.** A flag with no value, a flag given twice, one or two
-/// of the three, a flag not known and no record refuse with the usage, and
-/// an input that is not there refuses by its name.
+/// **The one flag is the docs search's name, at most once.** A flag with no
+/// value, one given twice, a flag not known, the three that named a failed
+/// result in a query's answer before 2026-12-26 among them, and no record
+/// refuse with the usage, and an input that is not there refuses by its name.
 ///
-/// Perturbation: read Seen with a column and no value; take the later of a
-/// flag given twice. Each fails this. Watched under each.
+/// Perturbation: take the later of a flag given twice; take a flag not known
+/// for a record. Each fails this. Watched under each.
 #[test]
-fn the_flags_are_the_names() {
-    let usage = "stages takes <record>... [--docs <query>] \
-                 [--results <query> --failed-column <column> --failed-value <value>], \
-                 the last three together, the value read as JSON where it is JSON \
-                 (a boolean column holds 0 or 1, and is named so)";
+fn the_flag_is_the_docs_search_s_name() {
+    let usage = "stages takes <record>... [--docs <query>]";
     let scratch = Scratch::new();
     let mut run = Run::new("r-1");
     run.turn("t-1", &[decode()]).unload();
@@ -1222,22 +1341,7 @@ fn the_flags_are_the_names() {
         vec!["--docs", DOCS],
         vec![path, "--docs"],
         vec![path, "--docs", "a", "--docs", "b"],
-        vec![path, "--results", RESULTS],
-        vec![path, "--results", RESULTS, "--failed-column", "ok"],
-        vec![path, "--failed-column", "ok", "--failed-value", "0"],
-        vec![path, "--results", RESULTS, "--failed-value", "0"],
-        vec![path, "--failed-value", "0"],
-        vec![
-            path,
-            "--results",
-            RESULTS,
-            "--failed-column",
-            "ok",
-            "--failed-value",
-            "0",
-            "--failed-value",
-            "1",
-        ],
+        vec![path, "--results", OTHER],
         vec![path, "--run", "r-1"],
     ] {
         assert_eq!(refusal(&arguments), usage, "{arguments:?}");
@@ -1295,14 +1399,7 @@ fn a_no_is_written_only_of_a_turn_the_copy_holds_whole() {
     let whole_run = || {
         let mut run = Run::new("r-1");
         run.turn("t-1", &[query(DOCS, answer(&["a"], json!([["x"]])))])
-            .turn(
-                "t-2",
-                &[
-                    decode(),
-                    query(RESULTS, answer(&["ok"], json!([[0]]))),
-                    decode(),
-                ],
-            )
+            .turn("t-2", &[decode(), ran(1), decode()])
             .unload();
         run
     };
@@ -1332,7 +1429,7 @@ fn a_no_is_written_only_of_a_turn_the_copy_holds_whole() {
         .iter()
         .map(|line| format!("{line}\n"))
         .collect();
-    assert!(cut.ends_with("\"rows\":[[0]]}}}\n") && !cut.contains("unload"));
+    assert!(cut.contains("tool.call.completed") && !cut.contains("unload"));
     let lines = against_runs("cut.ndjson", &cut);
     let turns = of_line(&lines, "turn");
     assert_eq!(
@@ -1344,11 +1441,13 @@ fn a_no_is_written_only_of_a_turn_the_copy_holds_whole() {
     assert_eq!(
         members(turns[1]),
         [
+            "calls",
             "docs",
             "line",
             "loop_asks_unread",
-            "results",
+            "roads",
             "run",
+            "script_or_translate",
             "seen",
             "turn",
             "unnamed",
@@ -1484,11 +1583,11 @@ fn a_diagnostic_record_refuses() {
     assert_eq!(refusal(&[&path, "--docs", DOCS]), ground("r-2"));
 }
 
-/// **A serving run that holds no `loop.ask` says nothing of a stage.** A
+/// **A serving run that holds no `loop.ask` says nothing of Asked or Found.** A
 /// record from before the kind holds none in any turn, as the turn rule of
 /// section 5 reads it, so no ask is not evidence that no loop asked: the
-/// stage members are absent from each turn's line and from the total, whose
-/// `loop_asks` is 0. **A run that holds the kind anywhere says `false` of a
+/// two members are absent from each turn's line and from the total, whose
+/// `loop_asks` is 0. Seen has its own road and is said. **A run that holds the kind anywhere says `false` of a
 /// turn that holds none**: an ask of another name and one that names no
 /// turn each show that the record writes it. One whose ask cannot be read
 /// shows it too, and by the rule of what cannot be read its turn says
@@ -1501,7 +1600,7 @@ fn a_diagnostic_record_refuses() {
 /// an ask in a turn for the kind; say `false` beside an ask that cannot be
 /// read and names no turn. Each fails this. Watched under each.
 #[test]
-fn a_run_that_holds_no_loop_ask_says_nothing_of_a_stage() {
+fn a_run_that_holds_no_loop_ask_says_nothing_of_asked_or_found() {
     let mut none = Run::new("r-1");
     none.turn("t-1", &[]).turn("t-2", &[]).unload();
     let mut decoded = Run::new("r-2");
@@ -1524,25 +1623,28 @@ fn a_run_that_holds_no_loop_ask_says_nothing_of_a_stage() {
         assert_eq!(
             members(turn),
             [
+                "calls",
                 "docs",
                 "line",
                 "loop_asks_unread",
-                "results",
+                "roads",
                 "run",
+                "script_or_translate",
+                "seen",
                 "turn",
                 "unnamed",
                 "whole"
             ],
-            "no stage has a member"
+            "neither has a member"
         );
         assert_eq!(turn["whole"], true);
         assert_eq!(forms(&turn["docs"]), [0, 0, 0, 0, 0]);
     }
     assert_eq!(totals[0]["loop_asks"], 0);
-    for stage in ["seen", "asked", "found"] {
+    for stage in ["asked", "found"] {
         assert!(totals[0].get(stage).is_none(), "{stage}");
     }
-    assert_eq!(forms(&totals[0]["results"]), [0, 0, 0, 0, 0]);
+    assert_eq!(said(totals[0], "seen"), [0, 2, 0]);
     assert_eq!(totals[0]["whole"], true);
 
     let no = (Some(false), Some(false), Some(false));
@@ -1551,9 +1653,10 @@ fn a_run_that_holds_no_loop_ask_says_nothing_of_a_stage() {
         assert_eq!(stages_of(turn), no, "{run} holds the kind");
     }
     // The fourth run holds the kind too, so its total counts the stages.
-    // Its one ask cannot be read and names no turn, so its turn says nothing.
+    // Its one ask cannot be read and names no turn, so its turn says nothing
+    // of them.
     assert_eq!(turns[5]["run"], "r-4");
-    assert_eq!(stages_of(turns[5]), (None, None, None));
+    assert_eq!(stages_of(turns[5]), (Some(false), None, None));
     for (total, turns, unread, counts) in [
         (totals[1], 2, 0, [0, 2, 0]),
         (totals[2], 1, 0, [0, 1, 0]),
@@ -1562,14 +1665,14 @@ fn a_run_that_holds_no_loop_ask_says_nothing_of_a_stage() {
         assert_eq!(total["turns"], turns);
         assert_eq!(total["loop_asks"], 1);
         assert_eq!(total["loop_asks_unread"], unread);
-        for stage in ["seen", "asked", "found"] {
+        for stage in ["asked", "found"] {
             assert_eq!(said(total, stage), counts, "{stage}");
         }
     }
 
     // WeaverAgent's real two-load record, which `tests/runs.rs` holds by its
     // sha256, is from before the kind: both runs are whole, each turn is
-    // whole, and no line says a stage.
+    // whole, and no line says Asked or Found.
     let real = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/two-loads.ndjson"
@@ -1583,225 +1686,100 @@ fn a_run_that_holds_no_loop_ask_says_nothing_of_a_stage() {
     assert_eq!((turns.len(), totals.len()), (2, 2));
     for line in turns.iter().chain(&totals) {
         assert_eq!(line["whole"], true);
-        for stage in ["seen", "asked", "found"] {
+        for stage in ["asked", "found"] {
             assert!(line.get(stage).is_none(), "{stage}");
         }
     }
     assert!(totals.iter().all(|total| total["loop_asks"] == 0));
 }
 
-/// **A value of another JSON type than the one given matches nothing, and
-/// the rows that hold one are counted.** A `boolean` column's value is the
-/// integer 0 or 1 (the loop contract's section 2.2), so `false` given for
-/// one never matches: Seen is false, and `other_type` counts every row whose
-/// column holds a value that is no boolean, so the mismatch shows. A `null`
-/// is no value and is not counted. A row is counted once, however many
-/// columns of the name it holds, and the count is summed on the total. A row
-/// that matches by one column is counted too where another column of the
-/// name holds another type. **An integer and a real number are two types**,
-/// so `0.0` given against integers shows as rows of another type. **`null`
-/// given refuses**, since it names no value.
+/// **An answer cut at its bound, or that does not say whether it was, says
+/// nothing where it holds no row.** `more` is `true` where the member stopped
+/// before a row that would pass the bound (the loop contract's section 2.2),
+/// and a first row past it answers no row at all. **Such a docs answer is
+/// Asked, and Found has no member**, on the planning seat's ruling of
+/// 2026-12-24: the search matched a row the loop was not shown. It is counted
+/// apart, `more_and_no_row`. An answer with no boolean `more` is counted
+/// `more_unsaid` and is never read as not cut.
 ///
-/// Perturbation: count a `null`; count a value that differs and is of the
-/// type given; count each column and not each row; leave a turn's count out
-/// of the total; map `false` to 0; take an integer and a real number for one
-/// type; take `null` for a value. Each fails this. Watched under each.
+/// Perturbation: say `false` of Found where the answer was cut; read an
+/// absent `more` as `false`; say nothing of Found where a cut answer holds a
+/// row; count every cut answer as holding no row; leave a turn's counts out
+/// of the total. Each fails this. Watched under each.
 #[test]
-fn a_value_of_another_type_is_counted_and_matches_nothing() {
-    let mut run = Run::new("r-1");
-    run.turn(
-        "t-1",
-        &[query(
-            RESULTS,
-            answer(
-                &["id", "ok"],
-                json!([[1, 0], [2, 1], [3, null], [4, "0"], [true, 7]]),
-            ),
-        )],
-    )
-    .turn(
-        "t-2",
-        &[
-            query(
-                RESULTS,
-                answer(&["ok", "ok"], json!([["x", "y"], [0, "x"], [1, 1]])),
-            ),
-            query(RESULTS, answer(&["ok"], json!([[false], [null]]))),
-        ],
-    )
-    // Real numbers, which no integer equals.
-    .turn(
-        "t-3",
-        &[query(RESULTS, answer(&["ok"], json!([[0.0], [0.5]])))],
-    )
-    .unload();
-    let text = run.text();
-    let with = |value: &str| -> Vec<Value> {
-        read(
-            &text,
-            &[
-                "--results",
-                RESULTS,
-                "--failed-column",
-                "ok",
-                "--failed-value",
-                value,
+fn an_answer_cut_at_its_bound_says_nothing_where_it_holds_no_row() {
+    let of = |rows: Value, more: Option<Value>| {
+        let mut value = json!({"columns": ["title"], "rows": rows});
+        if let Some(more) = more {
+            value["more"] = more;
+        }
+        query(DOCS, value)
+    };
+    let (none, row) = (json!([]), json!([["a"]]));
+    let (t, f) = (Some(true), Some(false));
+    // The asks, Found, and `with_rows`, `empty`, `more`, `more_and_no_row`
+    // and `more_unsaid`.
+    let cases: Vec<(Vec<Value>, Option<bool>, [u64; 5])> = vec![
+        (
+            vec![of(none.clone(), Some(json!(false)))],
+            f,
+            [0, 1, 0, 0, 0],
+        ),
+        (
+            vec![of(none.clone(), Some(json!(true)))],
+            None,
+            [0, 0, 1, 1, 0],
+        ),
+        (vec![of(row.clone(), Some(json!(true)))], t, [1, 0, 1, 0, 0]),
+        (vec![of(none.clone(), None)], None, [0, 0, 0, 0, 1]),
+        (
+            vec![of(none.clone(), Some(json!("true")))],
+            None,
+            [0, 0, 0, 0, 1],
+        ),
+        (vec![of(row.clone(), None)], t, [1, 0, 0, 0, 1]),
+        // One search that found nothing and one that cannot say.
+        (
+            vec![
+                of(none.clone(), Some(json!(false))),
+                of(none.clone(), Some(json!(true))),
             ],
-        )
-    };
-    let counts = |lines: &[Value]| -> Vec<(Option<bool>, u64, u64)> {
-        lines[1..]
-            .iter()
-            .map(|line| {
-                (
-                    line["seen"].as_bool(),
-                    line["results"]["failed"].as_u64().unwrap(),
-                    line["results"]["other_type"].as_u64().unwrap(),
-                )
-            })
-            .collect()
-    };
-
-    // `false`: the integers and the strings are of another type, the `null`
-    // is not counted, and the one boolean matches.
-    let lines = with("false");
-    assert_eq!(lines[0]["results"]["value"], false);
-    assert_eq!(
-        counts(&lines),
-        [
-            (Some(false), 0, 4),
-            (Some(true), 1, 3),
-            (Some(false), 0, 2),
-            (None, 1, 9)
-        ]
-    );
-    assert_eq!(said(&lines[4], "seen"), [1, 2, 0]);
-
-    // `0`: the integer the column holds. The strings and the boolean are of
-    // another type.
-    let lines = with("0");
-    assert_eq!(lines[0]["results"]["value"], 0);
-    assert_eq!(
-        counts(&lines),
-        [
-            (Some(true), 1, 1),
-            (Some(true), 1, 3),
-            (Some(false), 0, 2),
-            (None, 2, 6)
-        ]
-    );
-    assert_eq!(said(&lines[4], "seen"), [2, 1, 0]);
-
-    // A string given: every integer is of another type.
-    let lines = with("x");
-    assert_eq!(
-        counts(&lines),
-        [
-            (Some(false), 0, 3),
-            (Some(true), 1, 3),
-            (Some(false), 0, 2),
-            (None, 1, 8)
-        ]
-    );
-
-    // **A real number given against a column of integers is of another
-    // type**: `0.0` equals no integer 0, and every row that holds an integer
-    // is counted. It equals the real 0.0 the third turn holds.
-    let lines = with("0.0");
-    assert_eq!(lines[0]["results"]["value"], 0.0);
-    assert_eq!(
-        counts(&lines),
-        [
-            (Some(false), 0, 4),
-            (Some(false), 0, 4),
-            (Some(true), 1, 0),
-            (None, 1, 8)
-        ]
-    );
-
-    // **`null` refuses**: it names no value, and every row that holds one
-    // would count as of another type.
-    let scratch = Scratch::new();
-    let path = scratch.write("record.ndjson", &text);
-    let mut arguments = vec![path.as_str(), "--results", RESULTS];
-    arguments.extend(["--failed-column", "ok", "--failed-value", "null"]);
-    assert_eq!(
-        refusal(&arguments),
-        "--failed-value null names no value: a `null` in a column is no value, so it says of \
-         no result that it failed"
-    );
-}
-
-/// **An answer the member cut at its bound is counted, by its role.** `more`
-/// is `true` where the member stopped before a row that would pass the
-/// bound (the loop contract's section 2.2), and a first row past it answers
-/// no row at all. **Such a docs answer is Asked and not Found**: the search
-/// matched a row, and the loop was shown none. It is counted apart,
-/// `more_and_no_row`. A results answer cut there may hold a failed result in
-/// a row it does not carry, and `more` says how many were cut: **where the
-/// part held shows no failed row, Seen has no member.** A `more` that is not
-/// `true` is not counted.
-///
-/// Perturbation: call an answer with no row and `more` found; count every
-/// answer that holds `more`; count every cut answer as holding no row; leave
-/// the results' count out; leave a turn's counts out of the total; say
-/// `false` of Seen where a results answer was cut. Each fails this. Watched
-/// under each.
-#[test]
-fn an_answer_cut_at_its_bound_is_counted() {
+            None,
+            [0, 1, 1, 1, 0],
+        ),
+        (
+            vec![of(none.clone(), None), of(row.clone(), Some(json!(false)))],
+            t,
+            [1, 0, 0, 0, 1],
+        ),
+    ];
     let mut run = Run::new("r-1");
-    run.turn(
-        "t-1",
-        &[
-            query(DOCS, cut_answer(&["title"], json!([]))),
-            query(RESULTS, cut_answer(&["ok"], json!([]))),
-        ],
-    )
-    .turn(
-        "t-2",
-        &[
-            query(DOCS, cut_answer(&["title"], json!([["a"]]))),
-            query(DOCS, answer(&["title"], json!([]))),
-            query(DOCS, json!({"columns": ["title"], "rows": [], "more": 1})),
-            query(DOCS, json!({"columns": ["title"], "rows": []})),
-            query(RESULTS, cut_answer(&["ok"], json!([[0]]))),
-            query(RESULTS, answer(&["ok"], json!([[1]]))),
-            query(
-                RESULTS,
-                json!({"columns": ["ok"], "rows": [], "more": "true"}),
-            ),
-        ],
-    )
-    .turn("t-3", &[query(DOCS, cut_answer(&["title"], json!([])))])
-    .turn("t-4", &[query(RESULTS, cut_answer(&["ok"], json!([[1]])))])
-    .unload();
+    for (at, (asks, _, _)) in cases.iter().enumerate() {
+        run.turn(&format!("t-{at}"), asks);
+    }
+    run.unload();
     let lines = read(&run.text(), &NAMED);
-    let turns = of_line(&lines, "turn");
-    let cut = |line: &Value| -> [u64; 4] {
+    let cut = |line: &Value| -> [u64; 5] {
         [
-            line["docs"]["with_rows"].as_u64().unwrap(),
-            line["docs"]["more"].as_u64().unwrap(),
-            line["docs"]["more_and_no_row"].as_u64().unwrap(),
-            line["results"]["more"].as_u64().unwrap(),
+            "with_rows",
+            "empty",
+            "more",
+            "more_and_no_row",
+            "more_unsaid",
         ]
+        .map(|count| line["docs"][count].as_u64().unwrap())
     };
-    // A results answer cut with no failed row in the part held says
-    // nothing of Seen; the docs answer cut before its first row says `false`
-    // of Found.
-    assert_eq!(stages_of(turns[0]), (None, Some(true), Some(false)));
-    assert_eq!(cut(turns[0]), [0, 1, 1, 1]);
-    assert_eq!(stages_of(turns[1]), (Some(true), Some(true), Some(true)));
-    assert_eq!(cut(turns[1]), [1, 1, 0, 1]);
-    assert_eq!(forms(&turns[1]["docs"]), [4, 4, 0, 0, 0]);
-    assert_eq!(stages_of(turns[2]), (Some(false), Some(true), Some(false)));
-    assert_eq!(cut(turns[2]), [0, 1, 1, 0]);
-    assert_eq!(stages_of(turns[3]), (None, Some(false), Some(false)));
-    assert_eq!(cut(turns[3]), [0, 0, 0, 1]);
+    let mut sum = [0u64; 5];
+    for (at, (line, (_, found, counts))) in of_line(&lines, "turn").iter().zip(&cases).enumerate() {
+        assert_eq!(stages_of(line), (f, t, *found), "t-{at}");
+        assert_eq!(cut(line), *counts, "t-{at}");
+        for (at, count) in counts.iter().enumerate() {
+            sum[at] += count;
+        }
+    }
     let total = of_line(&lines, "total")[0];
-    assert_eq!(cut(total), [1, 3, 2, 3]);
-    assert_eq!(said(total, "seen"), [1, 1, 2]);
-    assert_eq!(said(total, "asked"), [3, 1, 0]);
-    assert_eq!(said(total, "found"), [1, 3, 0]);
+    assert_eq!(cut(total), sum);
+    assert_eq!(said(total, "found"), [3, 1, 4]);
 }
 
 /// **A `loop.ask` whose ask cannot be read is counted.** Its payload is
@@ -1829,7 +1807,7 @@ fn a_loop_ask_whose_ask_cannot_be_read_is_counted() {
         .raw(
             "t-1",
             "loop.ask",
-            r#"{"ask":5,"arguments":{"name":"docs_search"}}"#,
+            r#"{"ask":5,"arguments":{"name":"find_docs"}}"#,
         )
         .raw("t-1", "loop.ask", r#"{"ask":null}"#)
         .put("t-1", "loop.ask", &decode())
@@ -1852,22 +1830,19 @@ fn a_loop_ask_whose_ask_cannot_be_read_is_counted() {
     let turn = of_line(&lines, "turn")[0];
     assert_eq!(turn["loop_asks_unread"], 7, "the turn's own");
     assert_eq!(turn["unnamed"], 0);
-    // An ask that cannot be read may have shown any stage: the one the
-    // docs ask shows is `true`, and the others are not said.
-    assert_eq!(stages_of(turn), (None, Some(true), None));
+    // An ask that cannot be read may have been a docs ask: Asked, which
+    // another shows, is `true`, and Found is not said.
+    assert_eq!(stages_of(turn), (Some(false), Some(true), None));
     assert_eq!(forms(&turn["docs"]), [1, 0, 0, 1, 0]);
 }
 
-/// **A total counts turns, and a tally counts answers.** A turn that holds
-/// two docs answers with rows is one turn found, and one that holds two
-/// failed results is one turn seen. An answer that holds three rows is one
-/// answer with rows. An answer whose `columns` lack the column named is
-/// counted so whether or not it holds a row.
+/// **A total counts turns, and a tally counts answers and calls.** A turn
+/// that holds two docs answers with rows is one turn found, and one that
+/// holds two failed calls is one turn seen. An answer that holds three rows
+/// is one answer with rows.
 ///
-/// Perturbation: sum Found over answers; sum Seen over answers; sum Asked
-/// over asks; count an answer's rows; pass an answer with no row over where
-/// it lacks the column; leave a turn's count of those out of the total. Each
-/// fails this. Watched under each.
+/// Perturbation: sum Found over answers; sum Seen over calls; sum Asked over
+/// asks; count an answer's rows. Each fails this. Watched under each.
 #[test]
 fn a_total_counts_turns_and_a_tally_counts_answers() {
     let mut run = Run::new("r-1");
@@ -1876,139 +1851,81 @@ fn a_total_counts_turns_and_a_tally_counts_answers() {
         &[
             query(DOCS, answer(&["title"], json!([["a"], ["b"], ["c"]]))),
             query(DOCS, answer(&["title"], json!([["d"]]))),
-            query(RESULTS, answer(&["ok"], json!([[0], [0]]))),
-            query(RESULTS, answer(&["ok"], json!([[0]]))),
-            query(RESULTS, answer(&["id"], json!([]))),
+            ran(1),
+            ran(2),
         ],
     )
     .turn(
         "t-2",
         &[
             query(DOCS, answer(&["title"], json!([["e"], ["f"]]))),
-            query(RESULTS, answer(&["ok"], json!([[1], [0]]))),
-            query(RESULTS, answer(&["id"], json!([[0]]))),
+            ran(1),
         ],
     )
     .unload();
     let lines = read(&run.text(), &NAMED);
     let turns = of_line(&lines, "turn");
     assert_eq!(turns[0]["docs"]["with_rows"], 2);
-    assert_eq!(turns[0]["results"]["failed"], 2);
-    assert_eq!(
-        turns[0]["results"]["without_column"], 1,
-        "no row, no column"
-    );
-    assert_eq!(turns[1]["results"]["without_column"], 1);
+    assert_eq!(calls(turns[0])[2], 2);
     let total = of_line(&lines, "total")[0];
     assert_eq!(total["turns"], 2);
-    assert_eq!(
-        (
-            said(total, "seen"),
-            said(total, "asked"),
-            said(total, "found")
-        ),
-        ([2, 0, 0], [2, 0, 0], [2, 0, 0]),
-        "turns, not answers"
-    );
+    for stage in ["seen", "asked", "found"] {
+        assert_eq!(said(total, stage), [2, 0, 0], "turns, not answers");
+    }
     assert_eq!(forms(&total["docs"]), [3, 3, 0, 0, 0]);
     assert_eq!(total["docs"]["with_rows"], 3);
-    assert_eq!(total["results"]["failed"], 3);
-    assert_eq!(total["results"]["without_column"], 2);
+    assert_eq!(calls(total)[2], 3);
 }
 
 /// **A stage is `false` only where every line that may have shown it was
-/// read to its end**, the one rule of section 11. In a whole turn of a run
-/// that holds the kind:
-/// - an ask that cannot be read and a query that names none say nothing of
-///   any stage, since either may have been the stage's own;
-/// - a docs ask whose value is unread says nothing of Found, and Asked is
-///   `true` of it;
-/// - a results ask whose value is unread, a results answer without the
-///   column named and a results answer cut at its bound say nothing of Seen;
-/// - a refusal and a `null` are read to their end: the loop was shown
-///   nothing, and the stage is `false`.
-///
-/// A stage another line of the turn shows is `true` all the same. One
-/// mistyped column name leaves every turn unsaid, and none "not seen". The
-/// turn's line counts its own asks that cannot be read and its own queries
-/// that name none.
+/// read to its end**, the one rule of section 11, and each stage is judged on
+/// its own road: an ask that cannot be read says nothing of Asked or Found
+/// and leaves Seen to stand, and a call that cannot say leaves Asked and
+/// Found to stand. A stage another line of the turn shows is `true` all the
+/// same.
 ///
 /// Perturbation: say `false` beside an ask that cannot be read; beside a
-/// query that names none; beside an unread docs value; beside an unread
-/// results value; beside an answer without the column; beside a cut results
-/// answer; say nothing of a stage a line shows; say nothing beside a refusal.
-/// Each fails this. Watched under each.
+/// query that names none; beside an unread docs value; say nothing of a stage
+/// a line shows; let an ask that cannot be read leave Seen unsaid; let a call
+/// that cannot say leave Asked unsaid. Each fails this. Watched under each.
 #[test]
 fn a_stage_is_false_only_where_every_line_was_read() {
-    let failed = || query(RESULTS, answer(&["ok"], json!([[0]])));
-    let passed = || query(RESULTS, answer(&["ok"], json!([[1]])));
     let hit = || query(DOCS, answer(&["title"], json!([["a"]])));
+    let miss = || query(DOCS, answer(&["title"], json!([])));
     let unread_ask = || json!({"tag": 3, "arguments": {"name": DOCS}});
     let unnamed = || json!({"ask": "query", "tag": 4, "arguments": {}, "value": null});
-    let t = Some(true);
-    let f = Some(false);
-    let cases: Vec<(&str, Vec<Value>, Three)> = vec![
-        // Every line read: each stage not shown is `false`.
-        ("t-01", vec![decode()], (f, f, f)),
-        (
-            "t-02",
-            vec![passed(), query(DOCS, answer(&["title"], json!([])))],
-            (f, t, f),
-        ),
-        // The member's own answer that it showed the loop nothing.
-        (
-            "t-03",
-            vec![
-                query(RESULTS, json!({"refused": "engine"})),
-                query(DOCS, Value::Null),
-            ],
-            (f, t, f),
-        ),
+    let lost = || call("run_python", json!({"outcome": "errored", "detail": "x"}));
+    let (t, f) = (Some(true), Some(false));
+    let cases: Vec<(Vec<Value>, Three)> = vec![
+        (vec![decode()], (f, f, f)),
+        (vec![ran(0), miss()], (f, t, f)),
         // An ask that cannot be read, and a query that names none.
-        ("t-04", vec![unread_ask()], (None, None, None)),
-        ("t-05", vec![unnamed()], (None, None, None)),
-        // An unread value, of each role.
-        ("t-06", vec![query(DOCS, json!("x"))], (f, t, None)),
-        ("t-07", vec![query(RESULTS, json!("x"))], (None, f, f)),
-        // No column of the name: a mistyped name, or another query's.
-        (
-            "t-08",
-            vec![query(RESULTS, answer(&["okk"], json!([[0]])))],
-            (None, f, f),
-        ),
-        // A results answer cut at its bound, no failed row in the part held.
-        (
-            "t-09",
-            vec![query(RESULTS, cut_answer(&["ok"], json!([[1]])))],
-            (None, f, f),
-        ),
+        (vec![unread_ask()], (f, None, None)),
+        (vec![unnamed()], (f, None, None)),
+        (vec![unread_ask(), miss()], (f, t, None)),
+        // An unread value.
+        (vec![query(DOCS, json!("x"))], (f, t, None)),
+        (vec![query(DOCS, json!("x")), miss()], (f, t, None)),
+        // A call that cannot say.
+        (vec![lost()], (None, f, f)),
+        (vec![lost(), miss()], (None, t, f)),
         // Another line of the turn shows the stage: it is `true`.
-        ("t-10", vec![unread_ask(), failed(), hit()], (t, t, t)),
-        ("t-11", vec![unnamed(), hit()], (None, t, t)),
-        ("t-12", vec![query(DOCS, json!("x")), hit()], (f, t, t)),
-        (
-            "t-13",
-            vec![
-                query(RESULTS, json!("x")),
-                query(RESULTS, answer(&["okk"], json!([[0]]))),
-                query(RESULTS, cut_answer(&["ok"], json!([[1]]))),
-                failed(),
-            ],
-            (t, f, f),
-        ),
+        (vec![unread_ask(), ran(1), hit()], (t, t, t)),
+        (vec![unnamed(), hit()], (f, t, t)),
+        (vec![query(DOCS, json!("x")), hit()], (f, t, t)),
+        (vec![lost(), ran(1)], (t, f, f)),
     ];
     let mut run = Run::new("r-1");
-    for (turn, asks, _) in &cases {
-        run.turn(turn, asks);
+    for (at, (held, _)) in cases.iter().enumerate() {
+        run.turn(&format!("t-{at}"), held);
     }
     run.unload();
     let lines = read(&run.text(), &NAMED);
     let turns = of_line(&lines, "turn");
     assert_eq!(turns.len(), cases.len());
-    for (line, (turn, _, stages)) in turns.iter().zip(&cases) {
-        assert_eq!(line["turn"], *turn);
-        assert_eq!(line["whole"], true, "{turn}");
-        assert_eq!(stages_of(line), *stages, "{turn}");
+    for (at, (line, (_, stages))) in turns.iter().zip(&cases).enumerate() {
+        assert_eq!(line["whole"], true, "t-{at}");
+        assert_eq!(stages_of(line), *stages, "t-{at}");
     }
     let own = |turn: usize| -> (u64, u64) {
         (
@@ -2016,51 +1933,19 @@ fn a_stage_is_false_only_where_every_line_was_read() {
             turns[turn]["unnamed"].as_u64().unwrap(),
         )
     };
-    assert_eq!((own(0), own(3), own(4)), ((0, 0), (1, 0), (0, 1)));
-    assert_eq!((own(9), own(10)), ((1, 0), (0, 1)));
+    assert_eq!((own(0), own(2), own(3)), ((0, 0), (1, 0), (0, 1)));
     let total = of_line(&lines, "total")[0];
-    assert_eq!(total["whole"], true);
-    assert_eq!(
-        (&total["turns"], &total["whole_turns"]),
-        (&json!(13), &json!(13))
-    );
     assert_eq!(
         (&total["loop_asks_unread"], &total["unnamed"]),
-        (&json!(2), &json!(2))
+        (&json!(3), &json!(2))
     );
-    assert_eq!(said(total, "seen"), [2, 5, 6]);
-    assert_eq!(said(total, "asked"), [6, 5, 2]);
-    assert_eq!(said(total, "found"), [3, 7, 3]);
-
-    // One mistyped column name: no turn that read results says "not seen".
-    let mut run = Run::new("r-1");
-    run.turn("t-1", &[failed()])
-        .turn("t-2", &[passed()])
-        .turn("t-3", &[decode()])
-        .unload();
-    let lines = read(
-        &run.text(),
-        &[
-            "--results",
-            RESULTS,
-            "--failed-column",
-            "okk",
-            "--failed-value",
-            "0",
-        ],
-    );
-    let seen: Vec<Option<bool>> = of_line(&lines, "turn")
-        .iter()
-        .map(|line| stages_of(line).0)
-        .collect();
-    assert_eq!(seen, [None, None, f]);
-    let total = of_line(&lines, "total")[0];
-    assert_eq!(said(total, "seen"), [0, 1, 2]);
-    assert_eq!(total["results"]["without_column"], 2);
+    assert_eq!(said(total, "seen"), [2, 9, 2]);
+    assert_eq!(said(total, "asked"), [8, 3, 2]);
+    assert_eq!(said(total, "found"), [3, 5, 5]);
 }
 
 /// **A run's total says of how many turns each stage is `true`, `false` and
-/// not said**, and the three sum to its turns. So a count of `true` is read
+/// not said**, and the three sum to its loop turns. So a count of `true` is read
 /// against the turns that said anything, and never against the whole turns:
 /// a turn that is not whole may say `true`, and a whole turn may say
 /// nothing.
@@ -2070,9 +1955,9 @@ fn a_stage_is_false_only_where_every_line_was_read() {
 #[test]
 fn a_total_says_of_how_many_turns_each_stage_is_true_false_and_unsaid() {
     let mut run = Run::new("r-1");
-    run.turn("t-1", &[query(DOCS, Value::Null)])
+    run.turn("t-1", &[query(DOCS, answer(&["title"], json!([])))])
         .turn("t-2", &[decode()])
-        .turn("t-3", &[query(RESULTS, answer(&["okk"], json!([[0]])))])
+        .turn("t-3", &[python(json!({}))])
         // The record ends inside the fourth turn, after its docs ask.
         .put("t-4", "turn.started", &json!({"request": "q"}))
         .put(

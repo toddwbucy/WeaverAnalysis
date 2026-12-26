@@ -105,6 +105,31 @@ fn record(load: &str, more: &str, flushes: &[&str]) -> String {
         ),
         (
             "t-1",
+            "tool.call.started",
+            r#"{"name":"run_python","arguments":"{}"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"killed","partial":null,"by":"clock"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"result","content":"{}"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"refused","reason":"{}"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"errored","detail":"{}"}"#,
+        ),
+        (
+            "t-1",
             "turn.closed",
             r#"{"close":"clean","reply":{"decode":1}}"#,
         ),
@@ -201,7 +226,8 @@ fn every_verb_names_what_the_crate_does_not_know() {
 
 /// **A member known and not read is not dropped, and where nothing is
 /// dropped nothing is said**: the envelope's `subsystem`, `causal_parent` and
-/// two clocks, the load's `schema`, `turn.started`'s `request`, and the whole
+/// two clocks, the load's `schema`, `turn.started`'s `request`, a tool call's
+/// `partial`, `reason` and `detail`, and the whole
 /// payload of a `loop.ask` and a `save_point`.
 ///
 /// Perturbation: take any of them from the known members and this fails;

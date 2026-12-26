@@ -110,7 +110,6 @@ fn main() -> std::process::ExitCode {
              | bar <manifest> [--json <path>] \
              | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
              | stages <record>... [--docs <query>] \
-             [--results <query> --failed-column <column> --failed-value <value>] \
              (each <record> or <trace> a run's file from Weaver Web's store or a bare record)",
         ),
     }
@@ -258,60 +257,35 @@ fn run_compare_cells(rest: &[String]) -> std::process::ExitCode {
 }
 
 /// **A turn's stages toward a docs lookup**, per `weaver-analysis-Spec`
-/// section 11 as of 2026-12-24: what the caller named first, then for each
-/// run a line for each turn and the run's total. The trace Spec names
-/// neither the docs search nor how a failed tool result shows, so each is
-/// the caller's to name, and a stage whose names are not given has no
-/// member. A `false` is written only where the record can say no: of a turn
-/// the copy holds whole, in a run that holds a `loop.ask`. A record holding
-/// no run refuses, and so does one holding a replay.
+/// section 11 as of 2026-12-26: what the caller named first, then for each
+/// run a line for each turn and the run's total. Seen is read from the
+/// tool's own events. The docs search is the caller's to name, and where it
+/// is not named Asked and Found have no member. A `false` is written only
+/// where the record can say no, by the one rule of that section. A record
+/// holding no run refuses, and so does one holding a replay.
 fn run_stages(rest: &[String]) -> std::process::ExitCode {
-    const USAGE: &str = "stages takes <record>... [--docs <query>] \
-                         [--results <query> --failed-column <column> --failed-value <value>], \
-                         the last three together, the value read as JSON where it is JSON \
-                         (a boolean column holds 0 or 1, and is named so)";
+    const USAGE: &str = "stages takes <record>... [--docs <query>]";
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
     };
     let mut paths: Vec<&str> = Vec::new();
-    let mut flags: [Option<&str>; 4] = [None; 4];
+    let mut docs: Option<String> = None;
     let mut arguments = rest.iter();
     while let Some(argument) = arguments.next() {
-        let at = match argument.as_str() {
-            "--docs" => 0,
-            "--results" => 1,
-            "--failed-column" => 2,
-            "--failed-value" => 3,
-            other if other == "-" || !other.starts_with("--") => {
-                paths.push(other);
-                continue;
-            }
-            _ => return refuse(USAGE.into()),
-        };
-        match arguments.next() {
-            Some(value) if flags[at].is_none() => flags[at] = Some(value),
+        match argument.as_str() {
+            "--docs" => match arguments.next() {
+                Some(name) if docs.is_none() => docs = Some(name.clone()),
+                _ => return refuse(USAGE.into()),
+            },
+            other if other == "-" || !other.starts_with("--") => paths.push(other),
             _ => return refuse(USAGE.into()),
         }
     }
-    let [docs, query, column, value] = flags;
-    let results = match (query, column, value) {
-        (Some(query), Some(column), Some(value)) => {
-            match weaver_analysis::stages::Results::new(query, column, value) {
-                Ok(results) => Some(results),
-                Err(why) => return refuse(why),
-            }
-        }
-        (None, None, None) => None,
-        _ => return refuse(USAGE.into()),
-    };
     if paths.is_empty() {
         return refuse(USAGE.into());
     }
-    let mut stages = weaver_analysis::stages::Stages::new(weaver_analysis::stages::Asked {
-        docs: docs.map(str::to_string),
-        results,
-    });
+    let mut stages = weaver_analysis::stages::Stages::new(weaver_analysis::stages::Asked { docs });
     let mut facts = weaver_analysis::header::Facts::default();
     let mut both = weaver_analysis::header::Both {
         facts: &mut facts,

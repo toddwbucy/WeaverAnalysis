@@ -1,5 +1,5 @@
 //! The watches of `compare-cells`, per `weaver-analysis-Spec` section 10 as
-//! of 2026-12-24.
+//! of 2026-12-26.
 //!
 //! **Every scoring line here is written in the test**, to the two shapes the
 //! section names, and every task's name is invented. The one real file is
@@ -616,7 +616,17 @@ fn the_exact_test_matches_values_computed_apart() {
         let read = pair["p"].as_f64().unwrap();
         assert!((read - p).abs() <= 1e-12, "{at}: {read} against {p}");
         assert!(read <= 1.0, "{at}");
+        let log10 = pair["log10_p"].as_f64().unwrap();
+        assert!((log10 - p.log10()).abs() <= 1e-12, "{at}: {log10}");
     }
+    // 1,200 gains and no loss: no f64 holds the p, and its logarithm stands,
+    // 1 - 1200 powers of two.
+    let (first, second) = table_of(1200, 0, 0, 0);
+    let lines = read(&[&scratch.cell("a", &first), &scratch.cell("b", &second)]);
+    let pair = of_line(&lines, "pair")[0];
+    assert_eq!(pair["p"], 0.0);
+    let log10 = pair["log10_p"].as_f64().unwrap();
+    assert!((log10 + 360.934_964_801_113_45).abs() <= 1e-10, "{log10}");
     // No discordant pair is exactly 1, and not a p near it.
     let (first, second) = table_of(0, 0, 3, 3);
     let lines = read(&[&scratch.cell("a", &first), &scratch.cell("b", &second)]);
@@ -829,7 +839,11 @@ fn two_cells_with_no_task_in_common_are_not_compared() {
             (&json!(first), &json!("c"))
         );
         assert!(
-            pair.as_object().unwrap().contains_key("p") && pair["p"].is_null(),
+            ["p", "log10_p", "first_rate", "second_rate"]
+                .iter()
+                .all(|member| {
+                    pair.as_object().unwrap().contains_key(*member) && pair[member].is_null()
+                }),
             "{pair}"
         );
         for count in ["tasks", "both_pass", "both_fail", "gained", "lost"] {
@@ -853,4 +867,88 @@ fn two_cells_with_no_task_in_common_are_not_compared() {
     assert_eq!(pair["tasks"], 1);
     assert_eq!((&pair["gained"], &pair["lost"]), (&json!(0), &json!(0)));
     assert_eq!(pair["p"], 1.0);
+}
+
+/// **A pair's two rates are over the tasks its test is over**, those both
+/// cells hold, and a cell's own rate is over its own tasks. Where the two
+/// stand over different tasks **the cell's line names the cells whose tasks
+/// are not its own**. Cells that hold the same tasks, in whatever order,
+/// carry no such member.
+///
+/// Perturbation: write the cells' own rates on the pair; swap the two; read
+/// a cell with as many tasks as another as holding the same; compare the
+/// tasks in their order; leave the member off. Each fails this. Watched under
+/// each.
+#[test]
+fn a_pair_s_rates_are_over_the_tasks_it_is_tested_on() {
+    let scratch = Scratch::new("rates");
+    let a = scratch.cell(
+        "a",
+        &scored(&[
+            ("inv/1", "pass"),
+            ("inv/2", "fail"),
+            ("inv/3", "pass"),
+            ("inv/4", "pass"),
+            ("inv/5", "pass"),
+        ]),
+    );
+    let b = scratch.cell(
+        "b",
+        &scored(&[
+            ("inv/4", "fail"),
+            ("inv/3", "fail"),
+            ("inv/2", "fail"),
+            ("inv/1", "pass"),
+        ]),
+    );
+    // As many tasks as `b`, and one of them another.
+    let c = scratch.cell(
+        "c",
+        &scored(&[
+            ("inv/1", "pass"),
+            ("inv/2", "pass"),
+            ("inv/3", "pass"),
+            ("inv/9", "fail"),
+        ]),
+    );
+    // The tasks of `b` in another order.
+    let d = scratch.cell(
+        "d",
+        &scored(&[
+            ("inv/1", "pass"),
+            ("inv/2", "pass"),
+            ("inv/3", "fail"),
+            ("inv/4", "fail"),
+        ]),
+    );
+    let lines = read(&[&a, &b, &c, &d, "--pair", "a,b", "--pair", "b,a"]);
+    let pairs = of_line(&lines, "pair");
+    assert_eq!(pairs[0]["tasks"], 4);
+    assert_eq!(
+        (&pairs[0]["first_rate"], &pairs[0]["second_rate"]),
+        (&json!(0.75), &json!(0.25))
+    );
+    assert_eq!(
+        (&pairs[1]["first_rate"], &pairs[1]["second_rate"]),
+        (&json!(0.25), &json!(0.75))
+    );
+    let cells = of_line(&lines, "cell");
+    assert_eq!(cells[0]["rate"], 0.8, "over its own five");
+    let differ: Vec<&Value> = cells
+        .iter()
+        .map(|cell| &cell["tasks_differ_from"])
+        .collect();
+    assert_eq!(
+        differ,
+        [
+            &json!(["b", "c", "d"]),
+            &json!(["a", "c"]),
+            &json!(["a", "b", "d"]),
+            &json!(["a", "c"])
+        ]
+    );
+    let lines = read(&[&b, &d]);
+    for cell in of_line(&lines, "cell") {
+        assert!(cell.get("tasks_differ_from").is_none(), "{cell}");
+    }
 }

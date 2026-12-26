@@ -11,7 +11,7 @@
 //! **It judges nothing.** No bar is approved for an experiment's cells, so
 //! the reading is the table, each pair's counts with the exact test's p, and
 //! each cell's rate with its interval. The exact test is the bar judge's own
-//! function, [`crate::bar::mcnemar`], so the two verbs cannot part on it.
+//! function, [`crate::bar::exact`], so the two verbs cannot part on it.
 //!
 //! **No cell is named here.** Which cells an experiment has is the
 //! operator's ruling, asked on 2026-12-24 and not made, so every name is the
@@ -23,7 +23,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::bar::mcnemar;
+use crate::bar::exact;
 use crate::header::RecordRead;
 
 /// The 0.975 quantile of the standard normal, to the sixteen digits an f64
@@ -109,6 +109,15 @@ pub struct Cell {
 impl Cell {
     fn get(&self, task: &str) -> Option<&Task> {
         self.at.get(task).map(|at| &self.tasks[*at])
+    }
+
+    /// Whether the two hold the same tasks, in whatever order.
+    fn same_tasks(&self, other: &Self) -> bool {
+        self.tasks.len() == other.tasks.len()
+            && self
+                .tasks
+                .iter()
+                .all(|task| other.at.contains_key(&task.task))
     }
 }
 
@@ -235,6 +244,14 @@ pub struct Pair {
     /// where the cells hold no task in common: no test was made, and a 1
     /// there would read as no difference found.
     pub p: Option<f64>,
+    /// The p's base-10 logarithm, `null` where `p` is: a p below the least
+    /// number an f64 holds is written `0.0`, and this still says its size.
+    pub log10_p: Option<f64>,
+    /// **The two cells' rates over the tasks both hold**, which are the tasks
+    /// the test is over, and `null` where there are none. A cell's own line
+    /// gives its rate over its own tasks.
+    pub first_rate: Option<f64>,
+    pub second_rate: Option<f64>,
     pub gains: Vec<String>,
     pub losses: Vec<String>,
     /// Tasks the first cell holds and the second lacks, which are in no
@@ -261,6 +278,12 @@ pub struct Summary {
     pub read: BTreeMap<&'static str, usize>,
     /// The tasks whose `status` is not their `first_status`.
     pub rerun_differs: Vec<String>,
+    /// The other cells whose tasks are not this cell's, by name. Absent
+    /// where every cell holds the same tasks. Where it stands, this line's
+    /// rate and that cell's are over different tasks: the pair's rates are
+    /// the two to read beside each other.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tasks_differ_from: Vec<String>,
 }
 
 /// The reading whole.
@@ -405,6 +428,11 @@ pub fn compare(cells: &[Cell], pairs: &[(usize, usize)], named: bool) -> Result<
                 verdicts,
                 read: cell.read.clone(),
                 rerun_differs: cell.rerun_differs.clone(),
+                tasks_differ_from: cells
+                    .iter()
+                    .filter(|other| !cell.same_tasks(other))
+                    .map(|other| other.name.clone())
+                    .collect(),
             }
         })
         .collect();
@@ -438,6 +466,9 @@ fn pair(order: &[&str], first: &Cell, second: &Cell) -> Pair {
         gained: 0,
         lost: 0,
         p: None,
+        log10_p: None,
+        first_rate: None,
+        second_rate: None,
         gains: Vec::new(),
         losses: Vec::new(),
         only_first: Vec::new(),
@@ -469,7 +500,12 @@ fn pair(order: &[&str], first: &Cell, second: &Cell) -> Pair {
     // discordant the exact test answers 1, which says the test found nothing
     // against the cells being alike and not that they are alike.
     if pair.tasks > 0 {
-        pair.p = Some(mcnemar(pair.lost as u64, pair.gained as u64));
+        let test = exact(pair.lost as u64, pair.gained as u64);
+        pair.p = Some(test.p);
+        pair.log10_p = Some(test.log10_p);
+        let over = |passed: usize| Some(passed as f64 / pair.tasks as f64);
+        pair.first_rate = over(pair.both_pass + pair.lost);
+        pair.second_rate = over(pair.both_pass + pair.gained);
     }
     pair
 }
