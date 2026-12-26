@@ -183,7 +183,7 @@ fn run_bar(rest: &[String]) -> std::process::ExitCode {
 }
 
 /// **The cells of an experiment, compared**, per `weaver-analysis-Spec`
-/// section 10 as of 2026-12-24: JSON lines on the standard output, the cells
+/// section 11 as of 2026-12-24: JSON lines on the standard output, the cells
 /// named first, then the table, each pair and each cell. Each cell is an
 /// operand, its name before the first `=` and its file after it, and no name
 /// is fixed here: the cells are the operator's to rule. The status is 0 where
@@ -257,7 +257,7 @@ fn run_compare_cells(rest: &[String]) -> std::process::ExitCode {
 }
 
 /// **A turn's stages toward a docs lookup**, per `weaver-analysis-Spec`
-/// section 11 as of 2026-12-26: what the caller named first, then for each
+/// section 12 as of 2026-12-26: what the caller named first, then for each
 /// run a line for each turn and the run's total. Seen is read from the
 /// tool's own events. The docs search is the caller's to name, and where it
 /// is not named Asked and Found have no member. A `false` is written only
@@ -299,7 +299,7 @@ fn run_stages(rest: &[String]) -> std::process::ExitCode {
     if runs.is_empty() {
         return refuse("the record holds no run".into());
     }
-    // **A diagnostic record refuses**, per section 11: its vocabulary does
+    // **A diagnostic record refuses**, per section 12: its vocabulary does
     // not name `loop.ask`, so a stage read from it would be a `false` of a
     // record that cannot hold the kind.
     if let Some(run) = stages.replay() {

@@ -1,7 +1,7 @@
 //! conforms: analysis-wind-down-turn-is-counted-apart
 //!
 //! A turn's stages toward a docs lookup, counted from the trace, per
-//! `weaver-analysis-Spec` section 11 as of 2026-12-26, on the planning
+//! `weaver-analysis-Spec` section 12 as of 2026-12-26, on the planning
 //! seat's request of 2026-12-24 and its rulings of that date: Seen, a tool
 //! call of the turn failed; Asked, the loop asked the docs search; Found,
 //! the search's answer holds a row.
@@ -647,7 +647,7 @@ impl Stages {
             .into_iter()
             .map(|mut run| {
                 // **A `false` is written only where the record can say
-                // no**, the one rule of section 11. A turn that is not a
+                // no**, the one rule of section 12. A turn that is not a
                 // loop's, or not known to be, says nothing. Of a loop's turn
                 // a stage is `true` where a line shows it, and `false` only
                 // where all of these hold, and it has no member otherwise:

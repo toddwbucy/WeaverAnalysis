@@ -1,6 +1,6 @@
 //! conforms: analysis-wind-down-turn-is-counted-apart
 //!
-//! The watches of `stages`, per `weaver-analysis-Spec` section 11 as of
+//! The watches of `stages`, per `weaver-analysis-Spec` section 12 as of
 //! 2026-12-26.
 //!
 //! **Every record here is built in the test, to the trace Spec**: a
@@ -1878,7 +1878,7 @@ fn a_total_counts_turns_and_a_tally_counts_answers() {
 }
 
 /// **A stage is `false` only where every line that may have shown it was
-/// read to its end**, the one rule of section 11, and each stage is judged on
+/// read to its end**, the one rule of section 12, and each stage is judged on
 /// its own road: an ask that cannot be read says nothing of Asked or Found
 /// and leaves Seen to stand, and a call that cannot say leaves Asked and
 /// Found to stand. A stage another line of the turn shows is `true` all the

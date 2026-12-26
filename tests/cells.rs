@@ -1,4 +1,4 @@
-//! The watches of `compare-cells`, per `weaver-analysis-Spec` section 10 as
+//! The watches of `compare-cells`, per `weaver-analysis-Spec` section 11 as
 //! of 2026-12-26.
 //!
 //! **Every scoring line here is written in the test**, to the two shapes the

@@ -68,8 +68,8 @@ diagnostic load, below.
     src/acts.rs       the admin acts a record carries, with their times, section 5
     src/clear.rs      where a `state.clear` stands, section 8.3
     src/bar.rs        the bar judge, a harness run's replies against its bar, section 9
-    src/cells.rs      the cells of an experiment, compared task by task, section 10
-    src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 11
+    src/cells.rs      the cells of an experiment, compared task by task, section 11
+    src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 12
 
 Twenty-eight rows for the twenty-eight files the tree holds: `src/lib.rs` and the
 twenty-six modules it declares beside itself, twenty-seven library files in all, and
@@ -154,7 +154,7 @@ opens no database.
 - **Two:** `compare`, a capture for each side.
 - **None:** `bar` reads no record. It takes a manifest naming a harness run's replies
   and their scores (section 9). `compare-cells` reads none either: each of its operands
-  names a cell and its scoring file (section 10).
+  names a cell and its scoring file (section 11).
 
 The usage line names these counts, as of 2026-12-21.
 
@@ -389,7 +389,7 @@ kinds the trace contract names and this crate does not read yet, read from
 `replay.closed` and `residual.column`, which are the diagnostic record's, and
 `tool.return_rejected`, which the serving vocabulary holds. A kind joins `KNOWN` in the
 act that begins to read it, or that decides not to. `tool.call.started` and
-`tool.call.completed` joined on 2026-12-26, when `stages` began to read them (section 11):
+`tool.call.completed` joined on 2026-12-26, when `stages` began to read them (section 12):
 the start's `name` and `arguments`, and the completion's `outcome`, `content`, `reason`,
 `detail`, `partial` and `by`. So no verb names them on this line any more.
 
@@ -2062,7 +2062,7 @@ asked for it. Three readings say which turn it is:
   points and the spikes are as before.
 
 `stages` writes the same `turn_kind` on a turn's line, says no stage of the turn and counts
-it apart (section 11).
+it apart (section 12).
 No other reader counts turns. `compare-runs` pairs generations, and the wind-down's is
 compared as any other is: two loads of one seat run it alike.
 
@@ -2126,7 +2126,7 @@ one. Section 7 says what WeaverAgent would write to settle the first two.
 names it, its `turn.closed` landed, and no line of the run failed to follow the one
 before it while the turn's bracket was the open one. It is the second condition of the
 rule above with the close beside it, and no reading of this section changes by it.
-`stages` reads it, since it too reads what a turn does not hold (section 11). **The
+`stages` reads it, since it too reads what a turn does not hold (section 12). **The
 open bracket is the turn last started, until a close lands**, so a line lost is laid to
 that turn alone. The harness runs one turn at a time, and on its records that is every
 line from a turn's start to its close. A record that held two turns open at once is
@@ -3009,7 +3009,7 @@ trace dependency, rather than through a new link from this crate.
 
   `s121`'s replies and the rate's token count are read by provisional readings, so the
   watches over them hold the judge's logic and not a real file's spelling.
-- The cells of an experiment are compared (`tests/cells.rs`, section 10), as of
+- The cells of an experiment are compared (`tests/cells.rs`, section 11), as of
   2026-12-24, over scoring lines written in the test under invented task names, and
   over `s121`'s real scored file read as a cell:
   - the reading is the cells, the table, each pair and each cell, the table in the order
@@ -3065,7 +3065,7 @@ trace dependency, rather than through a new link from this crate.
 
   The values computed apart are a script's that shares no code with the crate. It is
   not in this repository, and each table is written in the test.
-- A turn's stages are counted from the trace (`tests/stages.rs`, section 11), as of
+- A turn's stages are counted from the trace (`tests/stages.rs`, section 12), as of
   2026-12-26, over records built in the test to `weaver-trace-Spec` section 3,
   `weaver-harness-loop-contract` section 2.2 and `weaver-gate-runner-contract` section 3.
   No real trace that holds a query or a tool call is read:
@@ -3237,26 +3237,26 @@ section 4.
   loop's turn would let its presence settle a turn from its first line; a mark on the
   wind-down's own `turn.started` would settle both ways, an absence included. That is
   WeaverAgent's to write.
-- **The cells of the docs lookup experiment, opened 2026-12-24** (section 10). Which
+- **The cells of the docs lookup experiment, opened 2026-12-24** (section 11). Which
   cells it has, and which pairs are planned, is the operator's ruling, asked that day.
   `compare-cells` fixes no name, so the ruling changes no code.
-- **Which member is a cell's verdict, opened 2026-12-24** (section 10). `first_status`
+- **Which member is a cell's verdict, opened 2026-12-24** (section 11). `first_status`
   where a line holds one, read from the failure-text step's files and its summary and
   from no document of WeaverTrain's. A statement of the four status members by
   WeaverTrain would settle it.
 - **What `stages` was told and the agent's documents do not say, opened 2026-12-24 and
-  narrowed the same day** (section 11), on WeaverAgent's answers and the planning seat's
+  narrowed the same day** (section 12), on WeaverAgent's answers and the planning seat's
   rulings. Closed: the docs search is a query the loop asks, `find_docs`, whose name
   stays the caller's to give; Seen is read from the tool's own event, since no column of
   a query's answer marks a failure; and an answer cut before its first row leaves Found
   unsaid. Open: **no laid schema holds that query yet**, so the name is a proposal and
   no real record holds an ask of it.
-- **How a failed shell call shows, opened 2026-12-26** (section 11). The shell's result
+- **How a failed shell call shows, opened 2026-12-26** (section 12). The shell's result
   is its output as text, and no table given says how a nonzero exit shows in it, so such
   a call leaves Seen unsaid and is counted, `other_tool`.
-- **Used and Flipped, opened 2026-12-24** (section 11). Both wait on the grader's
+- **Used and Flipped, opened 2026-12-24** (section 12). Both wait on the grader's
   verdict and its shape. The join of a turn to a task is by the driver's reply line,
-  whose `gate` names the run and the turn (section 11).
+  whose `gate` names the run and the turn (section 12).
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
@@ -3339,7 +3339,7 @@ reads them was written on 2026-12-16 in `src/clear.rs` and `src/transcript.rs`.
 - A `translate` ask's `loop.ask` carries `translate_ns`, and a `script` ask's carries
   `script_ns`. **No reader here reads either**: section 5 reads only that a turn holds a
   `loop.ask`, and `stages` reads a query ask's `ask`, `arguments.name` and `value`
-  and counts the `script` and `translate` asks of a turn (section 11), as of 2026-12-26.
+  and counts the `script` and `translate` asks of a turn (section 12), as of 2026-12-26.
   The diagnostic vocabulary does not name the kind, so nothing changes. The contract's set-aside of the two (its section 6,
   step 1) is the replay comparison's, which this crate does not run. The preload
   carries `loop.ask` by the election, as before.
@@ -4034,7 +4034,7 @@ p = min(1, 2 * P(X <= min(lost, gained))), X ~ Bin(n, 1/2), and p = 1 where n = 
 tail is summed in log space, so 1,116 pairs neither underflow nor lose their small
 terms. **Its base-10 logarithm stands beside it, `log10_p`**, in the text and in the
 JSON, as of 2026-12-26: a p below the least number an f64 holds is written `0.0`, and
-the logarithm, taken from the same sum, still says its size (section 10). The bar is
+the logarithm, taken from the same sum, still says its size (section 11). The bar is
 judged by the p alone.
 
 **The output.** The text goes to standard output: a block per configuration, then one
@@ -4045,7 +4045,7 @@ refused too. The
 status is 0 where the bar holds, 1 where it fails and 2 where the verb refuses, so a
 scoring step tells a failed bar from an input it could not read.
 
-## 10. The cells of an experiment, compared
+## 11. The cells of an experiment, compared
 
 **`compare-cells` reads two or more scoring files, each one cell of an experiment, and
 compares them task by task, as of 2026-12-24**, on the planning seat's request of that
@@ -4212,7 +4212,7 @@ refusal being one typed line on standard error, as for every reading verb. There
 third status: no verdict is given. It reads no record, so it says no line of what the
 crate does not know (section 2).
 
-## 11. A turn's stages, counted from the trace
+## 12. A turn's stages, counted from the trace
 
 **`stages` counts, for each turn of a run, how far the turn went toward a docs lookup,
 as of 2026-12-26**, on the planning seat's request of 2026-12-24 and its rulings of that

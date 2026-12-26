@@ -1,5 +1,5 @@
 //! The cells of an experiment, compared task by task, per
-//! `weaver-analysis-Spec` section 10 as of 2026-12-24, on the planning
+//! `weaver-analysis-Spec` section 11 as of 2026-12-24, on the planning
 //! seat's request of that date.
 //!
 //! **It reads scoring files and nothing else.** Each cell is one file of
@@ -42,7 +42,7 @@ pub const WHOLE: [&str; 4] = [PASS, "fail", "timeout", "no_reply"];
 pub const NAMED: [&str; 3] = ["error", "killed", "exit"];
 
 /// **The Wilson score interval at 95 percent for `passed` of `tasks`**, per
-/// section 10: with p the rate, n the count and z [`Z_95`], the centre is
+/// section 11: with p the rate, n the count and z [`Z_95`], the centre is
 /// (p + z^2/2n) / (1 + z^2/n) and the half width
 /// z * sqrt(p(1-p)/n + z^2/4n^2) / (1 + z^2/n). It is computed in f64 and
 /// written unrounded. **The end that is exact is written exact**: the low
@@ -122,7 +122,7 @@ impl Cell {
 }
 
 /// **A line's verdict is its `first_status` where it holds one, and its
-/// `status` where it holds none**, per section 10. The failure-text step
+/// `status` where it holds none**, per section 11. The failure-text step
 /// runs each task a second time, apart from the scoring: `first_status` is
 /// the scoring's verdict and `status` that second run's. A scored line holds
 /// `status` alone, and there it is the scoring's.
