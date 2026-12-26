@@ -434,7 +434,7 @@ fn a_sha256_of_another_shape_is_no_sum_for_a_capture() {
         whole(format!(r#""{}""#, &SUM_ONE[1..])),
         (
             format!(r#""{SUM_ONE}c""#),
-            format!(r#""{SUM_ONE}" (the first 64 of its 65 characters)"#),
+            format!(r#"(the first 64 of its 65 characters) "{SUM_ONE}""#),
         ),
         whole(format!(r#""{upper}""#)),
         whole(format!(r#""{}g""#, &SUM_ONE[1..])),
@@ -854,7 +854,7 @@ fn a_composer_that_is_no_object_refuses_for_a_capture() {
         (
             long.as_str(),
             format!(
-                r#""{}" (the first 64 of its 5000 characters)"#,
+                r#"(the first 64 of its 5000 characters) "{}""#,
                 "w".repeat(64)
             ),
         ),
@@ -918,7 +918,7 @@ fn a_refusal_spells_a_bounded_part_of_a_member_for_a_capture() {
     assert_eq!(
         detail_of(&out),
         format!(
-            r#"the left record's composer names the sha256 "{}" (the first 64 of its 5000 characters), which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named"#,
+            r#"the left record's composer names the sha256 (the first 64 of its 5000 characters) "{}", which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named"#,
             "c".repeat(64)
         )
     );
@@ -935,9 +935,9 @@ fn a_refusal_spells_a_bounded_part_of_a_member_for_a_capture() {
     assert_eq!(
         detail_of(&compare_under("bounded-file", &listed, &listed)),
         format!(
-            "the left record's composer names the file {} (the first 64 of its {} characters), which is not a string, so it is not a path and the composer is not one this crate reads",
-            &numbers[..64],
-            numbers.len()
+            "the left record's composer names the file (the first 64 of its {} characters) {}, which is not a string, so it is not a path and the composer is not one this crate reads",
+            numbers.len(),
+            &numbers[..64]
         )
     );
 }

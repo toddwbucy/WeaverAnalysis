@@ -344,7 +344,12 @@ unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
 `schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
-known with all beneath it.
+known with all beneath it, but for a load's `composer`. **The composer is known by its
+`binary`, its `file` and its `sha256`, and any other member of it is named**,
+`payload.composer.runtime` say, as of 2026-12-26, on the Planner's ruling of 2026-12-24.
+`runs` splices it whole and both comparisons hold every member of it to agree (section
+5), but no verb knows what another member means, and one the agent adds should not pass
+unseen. Until that date it was known whole.
 
 **A key that holds a `.` is not known, as of 2026-12-24.** A known path steps by `.` from
 one object's key to the next, as every key path this crate reads does (`value_at` in
@@ -389,8 +394,8 @@ act that begins to read it, or that decides not to.
 
 **A member in a shape that is not the one known is named `(shape)`, as of 2026-12-24.**
 The crate knows every payload as an object, and knows some members only by a path
-beneath them: `stop.max_tokens` of a `model.request`, and `adapter.scale` and the two
-`timings` of a `model.measurement`. A payload that is no object, or such a member that is
+beneath them: the three of a load's `composer`, `stop.max_tokens` of a
+`model.request`, and `adapter.scale` and the two `timings` of a `model.measurement`. A payload that is no object, or such a member that is
 no object, holds none of what the crate reads there, so the value was passed over
 whole. Until that date the walk named nothing of it. It is named by its own path as
 spelled, closed by the mark with no `.` before it, as `[]` closes an element's:
@@ -1515,7 +1520,7 @@ nothing where it holds no `binary` that is a string and not empty, no `file` and
 `{}`, `{"binary":""}` and `{"binary":7}` name nothing, and so does a composer that
 holds only a member this crate does not know: such a member names no loop. Two equal
 composers that name nothing still compare in `compare-runs`, which is the one place the
-two verbs part on a pair of composers. Two composers that name one sum and no
+two verbs part on a pair of composers that both parse. Two composers that name one sum and no
 `binary` are compared, where until that date `compare` refused each as older than the
 fact. **The `binary` member still has to agree over one sum, as it does in
 `compare-runs`**: a `binary` on one side alone refuses as two composers', and so do two
@@ -1980,15 +1985,20 @@ The rule, each choice with its reason:
   none is set aside on a guess. **One function decides it for `compare` and for
   `compare-runs`, as of 2026-12-24** (`parted` in `src/capture.rs`), on the Planner's
   rulings of that date: `compare` compares a composer as `compare-runs` does, and a
-  match that is false is worse than a fault of wording. Until that date `compare` read
-  the `binary` and the `sha256` and no other member, so two composers that differed at
-  another member, a `runtime` say, compared there and refused in `compare-runs`, under
+  match that is false is worse than a fault of wording. **This reverses a clause this
+  section took earlier the same day** (pull request #51), that `compare` reads the
+  `binary`, the `file` and the `sha256` "and no other member, as before". The clause
+  kept what `compare` did and was wrong to: two composers that differed at another
+  member, a `runtime` say, compared there and refused in `compare-runs`, under
   one `binary` and, from the ruling on a composer with none, under none. No writer this
   crate knows writes such a member: `weaver-trace-Spec` section 3 writes `binary`,
   `file` and `sha256` and no further member, so no pair of that writer's records
   answers otherwise than it did.
 - **A member is matched by its value and not by its text**, in both verbs: the order of
-  an object's keys decides nothing, and `0.0` is `-0.0`. Until 2026-12-24 `compare`
+  an object's keys decides nothing, and `0.0` is `-0.0`. **A known false match stands
+  here**: two numbers that differ past the precision the parser holds,
+  `18446744073709551616` and `18446744073709551617` say, have one value and compare, in
+  both verbs. The Planner ruled on 2026-12-24 that an act of its own ends it. Until 2026-12-24 `compare`
   matched a `binary` that is no string by its text and `compare-runs` by its value.
 - **The sums compare as the records spelled them.** A sum is a `sha256` that is a string
   of 64 characters, each of `0-9a-f`, in both verbs, which read the member by one reading
@@ -2028,11 +2038,15 @@ The rule, each choice with its reason:
   is the length of a sum. A string of 64 characters or fewer is spelled whole, as JSON,
   as before, so the refusal of a short sum, or of an upper-case one, is the bytes it
   was. A longer string is spelled by its first 64 characters, quoted, and a longer
-  member of another shape by the first 64 characters of its JSON text, each followed by
-  "(the first 64 of its {count} characters)". A string is counted and cut by its own
+  member of another shape by the first 64 characters of its JSON text, each after the
+  words "(the first 64 of its {count} characters)". **The count stands ahead of the
+  part**, as of 2026-12-26: a string of 65 characters can open with 64 that are a sum's,
+  and a reader who copies it has read first that it is a part. A string is counted and cut by its own
   characters, which is the count the sum's rule speaks of, and is quoted after the cut,
   so the part spelled is a whole JSON string and no cut falls inside an escape. A cut
-  falls between characters and never inside the bytes of one. One reading spells the
+  falls between characters and never inside the bytes of one. The bound is of the
+  value's characters and not of the text printed: 64 control characters are written as
+  escapes and take some 386 bytes. One reading spells the
   member for both verbs (`spelled` in `src/capture.rs`), so the two say it alike.
   The same reading spells a composer that is no object.
   **Every other refusal of the two verbs spells what it names whole**, on the Planner's
@@ -2558,6 +2572,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - a line with no `session` is counted and a line that is no event is not, watched to
     fail when a `session` is asked of it, when no `sequence` is, and when a member given
     twice is taken;
+  - a member of a composer past its three is named, and a composer that is no object is
+    `payload.composer(shape)`, watched to fail when the composer is known whole;
   - a member known and not read is not named, watched to fail when one leaves the list,
     and nothing is said where nothing is dropped;
   - a map whose keys are data keeps its first 32 names and counts the rest under `*`,
@@ -2742,7 +2758,7 @@ crate depending on this one, read from cargo's declared dependencies of every me
     in `compare`, when a member that is wrong is said first and when such a composer is
     read as an object that holds nothing;
   - a refusal spells no more than 64 characters of a `sha256` that is no sum or of a
-    `file` that is no string, with the length of the whole, in both verbs
+    `file` that is no string, with the length of the whole ahead of the part, in both verbs
     (`src/capture.rs` too), watched to fail when the member is spelled whole, when the
     cut is at 63 or at 65, when the member is counted or cut by bytes, and when a string
     is cut and counted in its JSON text;

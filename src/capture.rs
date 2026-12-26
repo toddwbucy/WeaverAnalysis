@@ -67,7 +67,9 @@ const SPELLED: usize = 64;
 /// a JSON string whole and the count is the one the sum's rule speaks of. A
 /// member that is no string is counted and cut by the characters of its
 /// JSON text. **The cut is between characters**, never inside the bytes of
-/// one.
+/// one. **The count stands ahead of the part**, as of 2026-12-26: the first
+/// 64 characters of a longer string can be a sum's, and one copied from a
+/// refusal should be read as a part first.
 fn spelled(member: &serde_json::Value) -> String {
     let text: std::borrow::Cow<'_, str> = match member {
         serde_json::Value::String(text) => text.into(),
@@ -82,7 +84,7 @@ fn spelled(member: &serde_json::Value) -> String {
         serde_json::Value::String(_) => serde_json::json!(part).to_string(),
         _ => part,
     };
-    format!("{part} (the first {SPELLED} of its {whole} characters)")
+    format!("(the first {SPELLED} of its {whole} characters) {part}")
 }
 
 impl<'a> Sum<'a> {
@@ -1061,7 +1063,7 @@ mod tests {
             (
                 long.as_str(),
                 format!(
-                    r#""{}" (the first 64 of its 70 characters)"#,
+                    r#"(the first 64 of its 70 characters) "{}""#,
                     "w".repeat(64)
                 ),
             ),
@@ -1174,14 +1176,14 @@ mod tests {
             whole(format!(r#""{}""#, &SUM[1..])),
             (
                 format!(r#""{SUM}0""#),
-                format!(r#""{SUM}" (the first 64 of its 65 characters)"#),
+                format!(r#"(the first 64 of its 65 characters) "{SUM}""#),
             ),
             whole(format!(r#""{upper}""#)),
             whole(format!(r#""{}g""#, &SUM[1..])),
             whole("12".to_string()),
             (
                 listed.clone(),
-                format!("{} (the first 64 of its 68 characters)", &listed[..64]),
+                format!("(the first 64 of its 68 characters) {}", &listed[..64]),
             ),
         ] {
             assert_eq!(
@@ -1239,13 +1241,13 @@ mod tests {
         assert_eq!(
             said(serde_json::json!("z".repeat(65))),
             format!(
-                r#""{}" (the first 64 of its 65 characters)"#,
+                r#"(the first 64 of its 65 characters) "{}""#,
                 "z".repeat(64)
             )
         );
         assert_eq!(
             said(serde_json::json!(format!("{wide}\u{e9}"))),
-            format!(r#""{wide}" (the first 64 of its 65 characters)"#)
+            format!(r#"(the first 64 of its 65 characters) "{wide}""#)
         );
         assert_eq!(
             said(serde_json::json!(format!(
@@ -1253,7 +1255,7 @@ mod tests {
                 "a".repeat(63)
             ))),
             format!(
-                r#""{}{}" (the first 64 of its 65 characters)"#,
+                r#"(the first 64 of its 65 characters) "{}{}""#,
                 "a".repeat(63),
                 "\u{1F600}"
             )
@@ -1262,7 +1264,7 @@ mod tests {
         assert_eq!(
             said(serde_json::json!("\"".repeat(70))),
             format!(
-                r#""{}" (the first 64 of its 70 characters)"#,
+                r#"(the first 64 of its 70 characters) "{}""#,
                 r#"\""#.repeat(64)
             )
         );
@@ -1271,16 +1273,16 @@ mod tests {
         assert_eq!(
             said(numbers),
             format!(
-                "{} (the first 64 of its {} characters)",
-                &text[..64],
-                text.len()
+                "(the first 64 of its {} characters) {}",
+                text.len(),
+                &text[..64]
             )
         );
         let nested = serde_json::json!({ "k": "\u{e9}".repeat(80) });
         let cut: String = nested.to_string().chars().take(64).collect();
         assert_eq!(
             said(nested),
-            format!("{cut} (the first 64 of its 88 characters)")
+            format!("(the first 64 of its 88 characters) {cut}")
         );
     }
 }

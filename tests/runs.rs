@@ -687,7 +687,7 @@ fn a_sha256_of_another_shape_is_no_sum() {
         whole(format!(r#""{}""#, &SUM_ONE[1..])),
         (
             format!(r#""{SUM_ONE}a""#),
-            format!(r#""{SUM_ONE}" (the first 64 of its 65 characters)"#),
+            format!(r#"(the first 64 of its 65 characters) "{SUM_ONE}""#),
         ),
         whole(format!(r#""{upper}""#)),
         whole(format!(r#""{}g""#, &SUM_ONE[1..])),
@@ -768,14 +768,14 @@ fn a_refusal_spells_a_bounded_part_of_a_member_that_is_wrong() {
         (
             format!(r#""{}""#, "c".repeat(5000)),
             format!(
-                r#""{}" (the first 64 of its 5000 characters)"#,
+                r#"(the first 64 of its 5000 characters) "{}""#,
                 "c".repeat(64)
             ),
         ),
         (
             format!(r#""{}""#, "\u{e9}".repeat(200)),
             format!(
-                r#""{}" (the first 64 of its 200 characters)"#,
+                r#"(the first 64 of its 200 characters) "{}""#,
                 "\u{e9}".repeat(64)
             ),
         ),
@@ -783,7 +783,7 @@ fn a_refusal_spells_a_bounded_part_of_a_member_that_is_wrong() {
         (
             format!(r#""{}{}""#, "a".repeat(63), "\u{1F600}".repeat(9)),
             format!(
-                r#""{}{}" (the first 64 of its 72 characters)"#,
+                r#"(the first 64 of its 72 characters) "{}{}""#,
                 "a".repeat(63),
                 "\u{1F600}"
             ),
@@ -792,16 +792,16 @@ fn a_refusal_spells_a_bounded_part_of_a_member_that_is_wrong() {
         (
             format!(r#""{}""#, r#"\""#.repeat(65)),
             format!(
-                r#""{}" (the first 64 of its 65 characters)"#,
+                r#"(the first 64 of its 65 characters) "{}""#,
                 r#"\""#.repeat(64)
             ),
         ),
         (
             numbers.clone(),
             format!(
-                "{} (the first 64 of its {} characters)",
-                &numbers[..64],
-                numbers.len()
+                "(the first 64 of its {} characters) {}",
+                numbers.len(),
+                &numbers[..64]
             ),
         ),
     ] {
@@ -819,9 +819,9 @@ fn a_refusal_spells_a_bounded_part_of_a_member_that_is_wrong() {
     assert_eq!(
         incomparable(&composed_pair(&composer, &composer)),
         format!(
-            "run a's composer names the file {} (the first 64 of its {} characters), which is not a string, so it is not a path and the composer is not one this crate reads",
-            &numbers[..64],
-            numbers.len()
+            "run a's composer names the file (the first 64 of its {} characters) {}, which is not a string, so it is not a path and the composer is not one this crate reads",
+            numbers.len(),
+            &numbers[..64]
         )
     );
 }
@@ -908,7 +908,7 @@ fn a_composer_that_is_no_object_refuses() {
         (
             long.as_str(),
             format!(
-                r#""{}" (the first 64 of its 5000 characters)"#,
+                r#"(the first 64 of its 5000 characters) "{}""#,
                 "w".repeat(64)
             ),
         ),
