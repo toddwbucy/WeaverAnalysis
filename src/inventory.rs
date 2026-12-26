@@ -79,6 +79,7 @@ struct Held {
 // The index admits a line with no session, as the signals reader does: a
 // record written before the envelope carried one is still a record of runs.
 #[derive(Deserialize)]
+#[serde(remote = "Self")]
 struct Line {
     sequence: String,
     session: Option<String>,
@@ -87,6 +88,7 @@ struct Line {
     kind: String,
     payload: Option<Box<RawValue>>,
 }
+crate::record::object_only!(Line);
 
 /// The index, gathered on the drain.
 #[derive(Debug, Default)]
@@ -176,5 +178,9 @@ impl Reader for Inventory {
             self.observe(parsed, line);
         }
         Step::Continue
+    }
+
+    fn asks_session(&self) -> bool {
+        false
     }
 }
