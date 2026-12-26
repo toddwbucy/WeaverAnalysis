@@ -1,3 +1,4 @@
+//! conforms: analysis-member-not-read-refuses
 //! conforms: analysis-captures-compare-exactly
 //! conforms: analysis-compare-refuses-across-loops-and-members
 //! conforms: analysis-loop-file-matches-by-its-sha256
@@ -50,8 +51,8 @@ pub enum Sum<'a> {
     Other(String),
 }
 
-/// The most characters of a composer's member that a refusal spells: the
-/// length of a sum.
+/// The most characters of a member that a refusal spells: the length of a
+/// sum.
 const SPELLED: usize = 64;
 
 /// A composer's member that is not what its name says, as a refusal spells
@@ -71,20 +72,29 @@ const SPELLED: usize = 64;
 /// 64 characters of a longer string can be a sum's, and one copied from a
 /// refusal should be read as a part first.
 fn spelled(member: &serde_json::Value) -> String {
-    let text: std::borrow::Cow<'_, str> = match member {
-        serde_json::Value::String(text) => text.into(),
-        other => other.to_string().into(),
-    };
-    let whole = text.chars().count();
-    if whole <= SPELLED {
-        return member.to_string();
+    match member {
+        serde_json::Value::String(text) => {
+            bounded(text, SPELLED, |part| serde_json::json!(part).to_string())
+        }
+        other => bounded(&other.to_string(), SPELLED, str::to_owned),
     }
-    let part: String = text.chars().take(SPELLED).collect();
-    let part = match member {
-        serde_json::Value::String(_) => serde_json::json!(part).to_string(),
-        _ => part,
-    };
-    format!("(the first {SPELLED} of its {whole} characters) {part}")
+}
+
+/// A text as a refusal spells it by `said`: whole where it is no longer than
+/// `most` characters, else how long the whole is and then its first `most`.
+/// Every cut a refusal makes is this one: of a member that is wrong
+/// ([`spelled`]), of one that did not read and of the parser's ground
+/// ([`read`]). The cut is between characters, never inside the bytes of one.
+fn bounded(text: &str, most: usize, said: impl Fn(&str) -> String) -> String {
+    let whole = text.chars().count();
+    if whole <= most {
+        return said(text);
+    }
+    let part: String = text.chars().take(most).collect();
+    format!(
+        "(the first {most} of its {whole} characters) {}",
+        said(&part)
+    )
 }
 
 impl<'a> Sum<'a> {
@@ -156,6 +166,68 @@ impl<'a> File<'a> {
         format!(
             "composer names the file {spelled}, which is not a string, so it is not a path and the composer is not one this crate reads"
         )
+    }
+}
+
+/// A payload member a comparison reads, as `T`, per `weaver-analysis-Spec`
+/// section 5 as of 2026-12-24, on the planning seat's ruling of that date: a
+/// false match is worse than any refusal. `compare` and `compare-runs` both
+/// read by this, so the two say one sentence.
+///
+/// **A member that is there and does not read is not a member that is
+/// absent.** A payload is held as raw text, so a line stands though one
+/// member of it is JSON this crate's parser refuses: a number past a
+/// float's range (`1e999`), a nesting past the parser's depth, a string
+/// holding half of a surrogate pair, or a value of a shape the member does
+/// not take. Until that date each read as no member at all, and two of
+/// them, one on each side, compared as two absences do: equal, or not
+/// asked. So two composers that named two loops compared. **A payload
+/// whose own member names do not read, or that is no object, is read the
+/// same way**: until that date it held no member at all. The first such
+/// member is kept in `not_read`, as the close of the refusal that names it,
+/// and both verbs refuse on it before they compare anything. **A `null` is
+/// absent only where `T` says so**: a caller that reads an `Option` reads a
+/// `null` as none, as before.
+///
+/// **The refusal names the event, its turn, the member, what the record
+/// spelled and the parser's own ground.** The text is spelled by its first
+/// [`SPELLED`] characters. The ground is the parser's sentence, and the
+/// place it names is a line and a column of the member's own text. It can
+/// quote the text, so it is bounded too, at twice [`SPELLED`]: the parser's
+/// own words, and as much of the text as the refusal spells.
+pub fn read<T: serde::de::DeserializeOwned>(
+    event: &Event,
+    key: &str,
+    not_read: &mut Option<String>,
+) -> Option<T> {
+    type Members<'a> = BTreeMap<std::borrow::Cow<'a, str>, &'a serde_json::value::RawValue>;
+    let said = |member: &str, text: &str, ground: &serde_json::Error| {
+        let turn = event
+            .envelope
+            .turn
+            .as_ref()
+            .map_or_else(String::new, |turn| format!(" in turn {turn}"));
+        format!(
+            "{}{turn} names the {member} {}, which this crate could not read ({}), so the pair cannot be compared",
+            event.envelope.kind,
+            bounded(text, SPELLED, str::to_owned),
+            bounded(&ground.to_string(), 2 * SPELLED, str::to_owned)
+        )
+    };
+    let payload = event.payload.as_deref()?.get();
+    let raw = match serde_json::from_str::<Members>(payload) {
+        Ok(members) => members.get(key)?.get(),
+        Err(ground) => {
+            not_read.get_or_insert_with(|| said("payload", payload, &ground));
+            return None;
+        }
+    };
+    match serde_json::from_str(raw) {
+        Ok(member) => Some(member),
+        Err(ground) => {
+            not_read.get_or_insert_with(|| said(key, raw, &ground));
+            None
+        }
     }
 }
 
@@ -385,6 +457,9 @@ impl Provenance {
 pub struct Capture {
     pub columns: BTreeMap<Key, Vec<Vec<f32>>>,
     pub drawn: BTreeMap<Key, u32>,
+    /// The first member that is there and did not read ([`read`]), as the
+    /// close of the refusal that names it.
+    pub not_read: Option<String>,
     pub provenance: Option<Provenance>,
 }
 
@@ -396,6 +471,7 @@ impl Capture {
         Capture {
             columns: self.columns.clone(),
             drawn: self.drawn.clone(),
+            not_read: self.not_read.clone(),
             provenance: self.provenance.clone(),
         }
     }
@@ -414,41 +490,44 @@ impl Capture {
                 // **The load names the loop and the member**, per
                 // `weaver-trace-Spec` section 3 as of 2026-09-03, and a
                 // record naming neither is one whose loop cannot be known.
+                // **A `state_member` that is there and is no boolean is
+                // noted too** ([`read`]), as of 2026-12-24: it read as a load
+                // that does not say whether the member stood, which a later
+                // `load` of a record is passed over for, so the provenance of
+                // an earlier one stood and matched. An absent one and a
+                // `null` are as they were.
                 "load" => {
-                    let Some(payload) = event.payload.as_deref() else {
-                        continue;
-                    };
-                    let composer = value_at(payload, "composer")
-                        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok());
-                    let state_member = value_at(payload, "state_member")
-                        .and_then(|raw| raw.get().parse::<bool>().ok());
+                    let composer =
+                        read::<serde_json::Value>(event, "composer", &mut capture.not_read);
+                    let state_member =
+                        read::<Option<bool>>(event, "state_member", &mut capture.not_read)
+                            .flatten();
                     if let (Some(composer), Some(state_member)) = (composer, state_member) {
                         capture.provenance = Provenance::of(&composer, state_member);
                     }
                 }
+                // **A column or a measurement whose member does not read is
+                // passed over as before, and noted** ([`read`]), as of
+                // 2026-12-24: two records that each passed over one column
+                // compared over the rest, and were called identical.
                 "residual.column" => {
-                    let Some(payload) = event.payload.as_deref() else {
-                        continue;
-                    };
-                    let Some(position) =
-                        value_at(payload, "position").and_then(|raw| raw.get().parse::<u64>().ok())
-                    else {
-                        continue;
-                    };
-                    let Some(values) = value_at(payload, "values")
-                        .and_then(|raw| serde_json::from_str::<Vec<Vec<f32>>>(raw.get()).ok())
-                    else {
+                    let not_read = &mut capture.not_read;
+                    // Both are read before either passes the column over, as
+                    // of 2026-12-26: a column with no position left its
+                    // values unread, so values that do not read were not
+                    // noted.
+                    let position = read::<Option<u64>>(event, "position", not_read).flatten();
+                    let values = read::<Option<Vec<Vec<f32>>>>(event, "values", not_read).flatten();
+                    let (Some(position), Some(values)) = (position, values) else {
                         continue;
                     };
                     capture.columns.insert((turn.clone(), position), values);
                     pending.entry(turn).or_default().push(position);
                 }
                 "model.measurement" => {
-                    let Some(payload) = event.payload.as_deref() else {
-                        continue;
-                    };
-                    let Some(out) = value_at(payload, "output_tokens")
-                        .and_then(|raw| serde_json::from_str::<Vec<u32>>(raw.get()).ok())
+                    let not_read = &mut capture.not_read;
+                    let Some(out) =
+                        read::<Option<Vec<u32>>>(event, "output_tokens", not_read).flatten()
                     else {
                         continue;
                     };
@@ -499,6 +578,18 @@ pub enum Comparison {
 /// or widths refuse rather than comparing what happens to align, and an
 /// empty set refuses rather than verdicting over no evidence.
 pub fn compare(left: &Capture, right: &Capture) -> Comparison {
+    // **A member that is there and did not read refuses before anything is
+    // compared**, as of 2026-12-24 ([`read`]), the left record's first: what
+    // it holds is not known, so neither a match nor a difference past it is
+    // the records'. Until that date a composer that did not read was called
+    // a record older than the fact, which was false of it.
+    for (side, capture) in [("left", left), ("right", right)] {
+        if let Some(close) = &capture.not_read {
+            return Comparison::Incomparable {
+                detail: format!("the {side} record's {close}"),
+            };
+        }
+    }
     // **The load is read before any value**, per `weaver-analysis-Spec`
     // section 5 as of 2026-09-07 and issue #381: a prompt assembled by
     // another loop diverges at the first token, and the token-path refusal

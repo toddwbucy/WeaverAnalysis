@@ -1,3 +1,4 @@
+//! conforms: analysis-member-not-read-refuses
 //! conforms: analysis-loop-file-matches-by-its-sha256
 //!
 //! The watches of `compare-runs`, per `weaver-analysis-Spec` section 5 as of
@@ -1065,5 +1066,337 @@ fn a_divergence_before_a_count_difference_is_named() {
     assert_eq!(
         (v["generation"].as_u64(), v["ordinal"].as_u64()),
         (Some(0), Some(1))
+    );
+}
+
+/// `compare-runs` over runs `a` and `b` as `two_turns` writes them, the
+/// first `from` of each replaced by what is given, or left as written.
+fn member_pair(from: &str, left: Option<&str>, right: Option<&str>) -> Output {
+    let scratch = Scratch::new();
+    let under = |run: &str, to: Option<&str>| {
+        let text = two_turns(run, SECOND);
+        assert!(text.contains(from), "{from} in run {run}");
+        to.map_or(text.clone(), |to| text.replacen(from, to, 1))
+    };
+    let path = scratch.write("pair.ndjson", &(under("a", left) + &under("b", right)));
+    compare_runs(&[&path])
+}
+
+/// A text as the refusal's JSON line carries it.
+fn escaped(text: &str) -> String {
+    let quoted = serde_json::json!(text).to_string();
+    quoted[1..quoted.len() - 1].to_string()
+}
+
+/// **The state member stood for both runs or for neither**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-26 (issue #56): a pair
+/// where it stood for one refuses, and so does one where a single `load`
+/// says, an absent member and a `null` alike. Two that agree compare, and
+/// two that do not say compare as before. A member that is no boolean did
+/// not read. Until that date `compare-runs` did not read the member, and
+/// each of these pairs was identical.
+///
+/// Perturbations: drop the check and the differing pairs are identical; ask
+/// only two that say and the mute ones are; refuse two that do not say and
+/// the last pairs fail. Each watched.
+#[test]
+fn the_state_member_stood_for_both_runs_or_for_neither() {
+    let from = r#""composer":{"binary":"worker"}"#;
+    let load = |member: &str| format!(r#"{from}{member}"#);
+    let (yes, no, null) = (
+        load(r#","state_member":true"#),
+        load(r#","state_member":false"#),
+        load(r#","state_member":null"#),
+    );
+    let mute = load("");
+    for (left, right, words) in [
+        (
+            &yes,
+            &no,
+            "the state member stood for the left run and not the right, so one session's past",
+        ),
+        (
+            &no,
+            &yes,
+            "the state member stood for the right run and not the left, so one session's past",
+        ),
+        (
+            &no,
+            &mute,
+            "the left run's load says whether the state member stood and the right run's does not",
+        ),
+        (
+            &null,
+            &yes,
+            "the right run's load says whether the state member stood and the left run's does not",
+        ),
+    ] {
+        let stderr = refusal(&member_pair(from, Some(left), Some(right)));
+        assert!(stderr.contains(words), "{left} {right}: {stderr}");
+    }
+    for (left, right) in [(&yes, &yes), (&no, &no), (&mute, &mute), (&null, &mute)] {
+        let out = member_pair(from, Some(left), Some(right));
+        assert_eq!(out.status.code(), Some(0), "{left} {right}");
+    }
+    let wrong = load(r#","state_member":"true""#);
+    let stderr = refusal(&member_pair(from, Some(&wrong), Some(&wrong)));
+    assert!(
+        stderr.contains("run a's load names the state_member"),
+        "{stderr}"
+    );
+}
+
+/// **A member that is there and does not read refuses, naming its run**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24: the composer, the
+/// rendered prompt, the sampling, the weights hash, the entropies and the
+/// drawn tokens, each JSON the line's own parse lets stand and the member's
+/// does not, a number past a float's range, half of a surrogate pair or a
+/// value of another shape; and a payload whose own member name does not
+/// read, or that is no object. Each on both sides, where the two differ in
+/// what could not be read, and on either side alone. The refusal names the
+/// run, the event and its turn, the member as spelled and the parser's
+/// ground. Until that date each pair that held one on both sides was called
+/// identical, the composers of two binaries among them, and drawn tokens on
+/// one side alone were a divergence from `absent`.
+///
+/// Perturbations: drop the refusal in `compare_runs` and every case that
+/// holds one on both sides is identical; read any one member as before,
+/// absent where it does not read, and its cases fail, the composer's among
+/// them; read a payload that does not read as one holding no member and the
+/// last two fail; ask the right run first and each first case names run
+/// `b`; ask for the composer first and a `load` whose payload does not read
+/// is said to name none. Each watched.
+#[test]
+fn a_member_that_does_not_read_refuses_naming_its_run() {
+    for (event, key, good, left, right, ground) in [
+        (
+            "load",
+            "composer",
+            r#"{"binary":"worker"}"#,
+            r#"{"binary":"one","n":1e999}"#,
+            r#"{"binary":"two","n":1e999}"#,
+            "number out of range",
+        ),
+        (
+            "model.request in turn t-1",
+            "rendered",
+            r#""prompt""#,
+            r#""one \ud800""#,
+            r#""two \ud800""#,
+            "hex escape",
+        ),
+        (
+            "model.request in turn t-1",
+            "sampling",
+            r#"{"seed":7,"temperature":0.5,"generation_seed":11}"#,
+            r#"{"seed":7,"temperature":1e999,"generation_seed":11}"#,
+            r#"{"seed":8,"temperature":1e999,"generation_seed":11}"#,
+            "number out of range",
+        ),
+        (
+            "model.measurement in turn t-1",
+            "weights_hash",
+            r#""w""#,
+            "7",
+            "8",
+            "expected a string",
+        ),
+        (
+            "model.measurement in turn t-2",
+            "entropies",
+            "[0.5,0.25,0.125]",
+            r#"{"0":0.5}"#,
+            r#"{"0":0.75}"#,
+            "expected a sequence",
+        ),
+        (
+            "model.measurement in turn t-2",
+            "output_tokens",
+            "[7,8,9]",
+            "[7,8,1e999]",
+            "[1,8,1e999]",
+            "number out of range",
+        ),
+        (
+            "model.request in turn t-1",
+            "payload",
+            r#"{"rendered":"prompt","sampling":{"seed":7,"temperature":0.5,"generation_seed":11}}"#,
+            r#"{"rendered":"one","\ud800":1}"#,
+            r#"{"rendered":"two","\ud800":1}"#,
+            "hex escape",
+        ),
+        (
+            "model.measurement in turn t-2",
+            "payload",
+            SECOND,
+            "[7]",
+            "[8]",
+            "expected a map",
+        ),
+    ] {
+        let member = |value: &str| format!(r#""{key}":{value}"#);
+        let (from, left, right) = (member(good), member(left), member(right));
+        let whole = verdict(&member_pair(&from, None, None));
+        assert_eq!(whole["verdict"], "identical", "{key} as written");
+        for (l, r, run, bad) in [
+            (Some(&left), Some(&right), "a", &left),
+            (Some(&left), None, "a", &left),
+            (None, Some(&right), "b", &right),
+        ] {
+            let out = member_pair(&from, l.map(String::as_str), r.map(String::as_str));
+            let stderr = refusal(&out);
+            assert!(stderr.contains("incomparable"), "{stderr}");
+            let spelled = escaped(&bad[key.len() + 3..]);
+            let named = format!(
+                "run {run}'s {event} names the {key} {spelled}, which this crate could not read ("
+            );
+            assert!(stderr.contains(&named), "{named}: {stderr}");
+            assert!(stderr.contains(ground), "{ground}: {stderr}");
+            assert!(
+                stderr.contains("so the pair cannot be compared"),
+                "{stderr}"
+            );
+        }
+    }
+    // A `load` whose payload does not read names no composer, and it is the
+    // payload that is said.
+    let stderr = refusal(&member_pair(
+        r#""payload":{"composer":{"binary":"worker"}}"#,
+        Some(r#""payload":{"composer":{"binary":"worker"},"\ud800":1}"#),
+        None,
+    ));
+    assert!(
+        stderr.contains("run a's load names the payload "),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("names no composer"), "{stderr}");
+}
+
+/// **A `null` is a member that is absent, as before, and the first member
+/// that does not read is the one named.** Two runs whose first request
+/// holds `"rendered":null` compare as two that hold none, and a `null`
+/// composer is no composer named. A run whose composer and whose drawn
+/// tokens both do not read is refused on its composer, which landed first.
+///
+/// Perturbations: read the rendered prompt as a string and no `Option`, so
+/// a `null` does not read, and the first pair refuses; keep the last
+/// member that does not read and the last case names the tokens. Each
+/// watched.
+#[test]
+fn a_null_member_is_absent_and_the_first_not_read_is_named() {
+    let null = r#""rendered":null"#;
+    let out = member_pair(r#""rendered":"prompt""#, Some(null), Some(null));
+    assert_eq!(
+        verdict(&out)["verdict"],
+        "identical",
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let null = r#""composer":null"#;
+    let stderr = refusal(&member_pair(
+        r#""composer":{"binary":"worker"}"#,
+        Some(null),
+        Some(null),
+    ));
+    assert!(
+        stderr.contains("run a's load names no composer"),
+        "{stderr}"
+    );
+
+    let scratch = Scratch::new();
+    let twice = two_turns("a", SECOND)
+        .replace(r#"{"binary":"worker"}"#, r#"{"binary":"worker","n":1e999}"#)
+        .replace("[7,8,9]", "[7,8,1e999]");
+    let path = scratch.write("twice.ndjson", &(twice + &two_turns("b", SECOND)));
+    let stderr = refusal(&compare_runs(&[&path]));
+    assert!(
+        stderr.contains("run a's load names the composer "),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("output_tokens"), "{stderr}");
+}
+
+/// **The refusal spells no more than 64 characters of a member that does
+/// not read, and says how long the whole is**: nothing bounds what a record
+/// spells there. A composer nested past the parser's depth is JSON the
+/// line's own parse lets stand, and is spelled by its first 64 characters.
+/// **The cut is between characters**: a composer whose 64th character
+/// begins in the middle of the bytes of one is cut after it. **The parser's
+/// ground is bounded too**, at 128, since it can quote the member: drawn
+/// tokens that are one string of 300 characters are quoted by their first
+/// characters in both places. **A member of 64 characters is spelled
+/// whole.**
+///
+/// Perturbations: spell the member whole and the first two cases fail; cut
+/// at the 64th byte and the second fails; spell the ground whole and the
+/// third does; cut a text of 64 characters and the last does. Each watched.
+#[test]
+fn a_member_that_does_not_read_is_spelled_by_its_first_characters() {
+    let from = r#""composer":{"binary":"worker"}"#;
+    let deep = format!(
+        r#"{{"binary":"one","n":{}{}}}"#,
+        "[".repeat(200),
+        "]".repeat(200)
+    );
+    let stderr = refusal(&member_pair(
+        from,
+        Some(&format!(r#""composer":{deep}"#)),
+        None,
+    ));
+    let part = escaped(&deep[..64]);
+    assert!(
+        stderr.contains(&format!(
+            "run a's load names the composer (the first 64 of its {} characters) {part}, which this crate could not read (recursion limit exceeded",
+            deep.len()
+        )),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(&"[".repeat(64)), "{stderr}");
+
+    let wide = format!(r#"{{"binary":"{}","n":1e999}}"#, "\u{e9}".repeat(100));
+    let stderr = refusal(&member_pair(
+        from,
+        None,
+        Some(&format!(r#""composer":{wide}"#)),
+    ));
+    let part: String = wide.chars().take(64).collect();
+    assert!(
+        stderr.contains(&format!(
+            "run b's load names the composer (the first 64 of its {} characters) {}, which",
+            wide.chars().count(),
+            escaped(&part)
+        )),
+        "{stderr}"
+    );
+
+    let long = format!(r#""output_tokens":["{}"]"#, "a".repeat(300));
+    let stderr = refusal(&member_pair(
+        r#""output_tokens":[7,8,9]"#,
+        Some(&long),
+        None,
+    ));
+    assert!(
+        stderr.contains("names the output_tokens (the first 64 of its 304 characters) ["),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("which this crate could not read ((the first 128 of its "),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(&"a".repeat(107)), "{stderr}");
+
+    let even = format!(r#"{{"binary":"{}","n":1e999}}"#, "w".repeat(41));
+    assert_eq!(even.len(), 64);
+    let stderr = refusal(&member_pair(
+        from,
+        Some(&format!(r#""composer":{even}"#)),
+        None,
+    ));
+    assert!(
+        stderr.contains(&format!(
+            "run a's load names the composer {}, which this crate could not read (",
+            escaped(&even)
+        )),
+        "{stderr}"
     );
 }
