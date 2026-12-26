@@ -161,14 +161,17 @@ pub struct Turns {
 }
 
 impl Turns {
-    /// One line of the run, in landing order.
+    /// One line of the run, in landing order. **The answer is whether it
+    /// follows the line before it**, for a reader that holds a state of its
+    /// own from one line to a later one: past a missing line such a state may
+    /// be of something that was lost.
     pub fn observe(
         &mut self,
         kind: &str,
         turn: Option<&str>,
         sequence: &str,
         payload: Option<&RawValue>,
-    ) {
+    ) -> bool {
         self.replay |= kind == "replay.opened";
         let sequence: Option<u64> = sequence.parse().ok();
         let follows = match (self.last, sequence) {
@@ -211,7 +214,7 @@ impl Turns {
                 if matches!(kind, "turn.started" | "turn.closed") {
                     self.open = None;
                 }
-                return;
+                return follows;
             }
         };
         let held = &mut self.turns[at];
@@ -234,6 +237,7 @@ impl Turns {
             "model.output" => held.generated = true,
             _ => {}
         }
+        follows
     }
 
     fn judged(&self, at: usize) -> TurnKind {

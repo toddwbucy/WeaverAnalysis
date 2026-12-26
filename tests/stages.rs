@@ -2034,3 +2034,73 @@ fn a_word_is_read_as_the_string_it_holds() {
     assert_eq!(stages_of(turns[2]), (None, f, f));
     assert_eq!(turns[2]["calls"]["other_tool"], 1);
 }
+
+/// **A completion takes a name only from a start in its own stretch of the
+/// run.** Past a line that was lost, or a tool line that names no turn, another
+/// call may have started, so a shell's text would be read as the runner's
+/// answer. The start then stands as a call whose end is not on the record, and
+/// the completion as one whose tool no start named. A start after the gap
+/// names its own, and what the clock killed failed whatever its tool.
+///
+/// Perturbation: keep the name across a gap; keep it across a tool line that
+/// names no turn; drop the start with its name; drop the name of a start that
+/// follows the gap. Each fails this. Watched under each.
+#[test]
+fn a_completion_takes_no_name_across_a_gap() {
+    let start = |tool: &str| json!({"name": tool, "arguments": "{}"});
+    let exited = ran(1)["ended"].clone();
+    let killed = json!({"outcome": "killed", "partial": "", "by": "clock"});
+    let close = json!({"close": "clean", "reply": {"decode": 1}});
+    // A runner's start, its end, a shell's start and the shell's end, with
+    // the lines at `lost` taken out, and what follows in the turn.
+    let of = |ended: &Value, lost: &[usize], after: &[Value]| {
+        let mut run = Run::new("r-1");
+        run.put("t-1", "turn.started", &json!({}))
+            .put("t-1", "tool.call.started", &start("run_python"))
+            .put("t-1", "tool.call.completed", &ran(0)["ended"])
+            .put("t-1", "tool.call.started", &start("shell"))
+            .put("t-1", "tool.call.completed", ended)
+            .hold("t-1", after)
+            .put("t-1", "turn.closed", &close)
+            .unload();
+        for at in lost.iter().rev() {
+            run.lines.remove(*at);
+        }
+        let lines = read(&run.text(), &[]);
+        let turn = of_line(&lines, "turn")[0].clone();
+        (stages_of(&turn).0, calls(&turn))
+    };
+    // Whole, the shell's text is the shell's.
+    assert_eq!(
+        of(&exited, &[], &[]),
+        (None, [2, 1, 0, 0, 0, 0, 1, 0, 0, 0])
+    );
+    // The two lines between are lost: a start unanswered, an end unread.
+    assert_eq!(
+        of(&exited, &[3, 4], &[]),
+        (None, [2, 0, 0, 0, 0, 0, 0, 0, 1, 1])
+    );
+    // A start after the gap names its own.
+    assert_eq!(
+        of(&exited, &[3, 4], &[ran(1)]),
+        (Some(true), [3, 0, 1, 0, 0, 0, 0, 0, 1, 1])
+    );
+    assert_eq!(
+        of(&killed, &[3, 4], &[]),
+        (Some(true), [2, 0, 1, 0, 0, 0, 0, 0, 0, 1])
+    );
+
+    // The shell's start names no turn, and no line is lost.
+    let mut run = Run::new("r-1");
+    run.put("t-1", "turn.started", &json!({}))
+        .put("t-1", "tool.call.started", &start("run_python"))
+        .put("", "tool.call.started", &start("shell"))
+        .put("t-1", "tool.call.completed", &exited)
+        .put("t-1", "turn.closed", &close)
+        .unload();
+    let lines = read(&run.text(), &[]);
+    let turn = of_line(&lines, "turn")[0];
+    assert_eq!(turn["whole"], true);
+    assert_eq!(stages_of(turn).0, None);
+    assert_eq!(calls(turn), [2, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
+}

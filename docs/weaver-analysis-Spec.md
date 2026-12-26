@@ -3828,7 +3828,8 @@ trace dependency, rather than through a new link from this crate.
     when a `task_id` that is a number is read by its spelling, when a task twice is
     taken, when an empty file is read as a cell, and when the lines are counted from 0;
   - the operands name the cells and no name is fixed, watched to fail when an operand is
-    split at its last `=`, when one cell is taken, and when a name stands twice;
+    split at its last `=`, when one cell is taken, when a name stands twice, and when a
+    flag misspelled is taken as a cell;
   - every pair is tested where none is named, and the pairs named where some are, each
     in its direction, watched to fail when only the first pair is tested, when a named
     pair is turned to the cells' order, and when a pair stands twice;
@@ -3879,6 +3880,9 @@ trace dependency, rather than through a new link from this crate.
     failure, when a kill by the clock is unsaid, when `false` is said beside an errored
     call, when a refused one leaves Seen unsaid, when the shell's text is read as an
     answer, and when a real number is an exit;
+  - a completion takes no name across a line lost or a tool line that names no turn,
+    watched to fail when the name is kept across either, when the start is dropped with
+    its name, and when a start after the gap names nothing;
   - a completion ends the call its turn started last, a start with none is counted, and
     a tool line that names no turn is given to none, watched to fail when a completion
     takes no name from its start, when such a start is passed over, when one call of
@@ -5388,8 +5392,9 @@ name, and no count but the least, two. The names follow the ruling when it is ma
 no act here.
 
 **Each cell is an operand, `<cell>=<scores>`**: the name before the first `=` and the
-file's path after it, so a path may hold an `=`. A name is not empty and holds no `,`,
-and a path is not empty. A name given twice refuses, as does one cell alone. One file
+file's path after it, so a path may hold an `=`. A name is not empty, holds no
+`,` and does not begin with `--`, and a path is not empty. What begins with `--` is a
+flag, so a flag misspelled, `--pair=a,b`, refuses and is never read as a cell. A name given twice refuses, as does one cell alone. One file
 may stand under two names. **Arguments are chosen over the manifest `bar` takes**
 (section 9): a cell is one file under one name, so the invocation holds the whole input
 and no second file is written to name it. A configuration of `bar` has nine members,
@@ -5597,7 +5602,7 @@ the name. An ask's `params` are not read: the name decides.
 | `other_tool` | a `result` of a tool that is neither of the two | cannot say |
 | `other_type` | an `exit` that is no integer, or a `signal` that is neither an integer nor a string | cannot say |
 | `unread` | any other completion, and a `result` whose tool no start named | cannot say |
-| `unanswered` | a `tool.call.started` no completion followed | cannot say |
+| `unanswered` | a `tool.call.started` no completion is known to answer | cannot say |
 
 - **The outcome `result` alone is no success.** It says the program ran to its own end,
   and a program that failed did.
@@ -5609,7 +5614,11 @@ the name. An ask's `params` are not read: the name decides.
   like the runner's among them, so it is never read as an answer. How a nonzero exit
   shows in it is open (section 7).
 - **A completion ends the call its turn started last**, since the harness makes one call
-  at a time.
+  at a time. **It takes that start's name only where no line between them may have
+  started another**: past a line of the run that does not follow the one before it, by
+  section 5's rule, or a tool line that names no turn, the start is `unanswered` and the
+  completion has no name. One call may so count as two, and neither is read by a name
+  that may be another call's.
 - `message.tool_result` holds what the model was shown of the same call and not its
   outcome, so it is not read. No column of a query's answer marks a failure either, on
   WeaverAgent's answer, so no query is read for Seen.

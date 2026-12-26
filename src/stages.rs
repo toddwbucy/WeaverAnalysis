@@ -121,7 +121,8 @@ pub struct Forms {
 /// after the first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Calls {
-    /// The calls: each completion, and each start no completion followed.
+    /// The calls: each completion, and each start no completion is known to
+    /// answer.
     pub calls: usize,
     /// `run_python` that exited 0, and `write_file` that wrote its path.
     pub passed: usize,
@@ -142,7 +143,7 @@ pub struct Calls {
     pub other_type: usize,
     /// Completions of no form above, or whose tool is not named.
     pub unread: usize,
-    /// Starts no completion followed.
+    /// Starts no completion is known to answer.
     pub unanswered: usize,
 }
 
@@ -413,13 +414,21 @@ pub struct RunStages {
     pub total: Total,
 }
 
+/// A call started and not completed.
+#[derive(Debug)]
+struct Open {
+    /// The name its start gave, where it gave one.
+    tool: Option<String>,
+    /// The run's stretch its start stands in, [`Run::stretch`].
+    stretch: usize,
+}
+
 #[derive(Debug, Default)]
 struct Turn {
     turn: String,
     calls: Calls,
-    /// The call started and not completed: the name its start gave, where it
-    /// gave one.
-    open: Option<Option<String>>,
+    /// The call started and not completed.
+    open: Option<Open>,
     docs: DocsTally,
     loop_asks_unread: usize,
     unnamed: usize,
@@ -444,6 +453,11 @@ struct Run {
     at: HashMap<String, usize>,
     /// Whose each turn is.
     judge: Turns,
+    /// Which stretch of the run is being read. A new one begins where a line
+    /// does not follow the one before it, by the rule of `turns.rs`, and at a
+    /// tool line that names no turn. **A completion is a start's only within
+    /// one stretch**: across two, another call may have started between them.
+    stretch: usize,
     queries: Vec<Named>,
     named: HashMap<String, usize>,
     without_turn: usize,
@@ -532,8 +546,10 @@ impl Stages {
         let run = &mut self.runs[at];
         run.replay |= line.kind == "replay.opened";
         let payload = line.payload.as_deref();
-        run.judge
+        let follows = run
+            .judge
             .observe(&line.kind, line.turn.as_deref(), &line.sequence, payload);
+        run.stretch += usize::from(!follows);
         // **Every turn the run's lines name has a line**, as `runs` counts
         // them, whether or not it holds an ask.
         let turn = line.turn.as_ref().map(|turn| {
@@ -548,17 +564,30 @@ impl Stages {
         if line.kind == STARTED || line.kind == COMPLETED {
             // **The harness makes one call at a time**, so a completion ends
             // the call the turn started last, and the start alone names the
-            // tool.
+            // tool. **A start of an earlier stretch names none**: the lines
+            // between may have held its end and another call's start, so it
+            // stands as a call whose end is not on the record.
             let Some(turn) = turn else {
                 run.tool_lines_without_turn += 1;
+                run.stretch += 1;
                 return;
             };
             let held = &mut run.turns[turn];
             if line.kind == STARTED {
                 held.close_open();
-                held.open = Some(payload.and_then(|payload| string_at(payload, "name")));
+                held.open = Some(Open {
+                    tool: payload.and_then(|payload| string_at(payload, "name")),
+                    stretch: run.stretch,
+                });
             } else {
-                let tool = held.open.take().flatten();
+                if held
+                    .open
+                    .as_ref()
+                    .is_some_and(|open| open.stretch != run.stretch)
+                {
+                    held.close_open();
+                }
+                let tool = held.open.take().and_then(|open| open.tool);
                 held.calls.complete(tool.as_deref(), payload);
             }
             return;

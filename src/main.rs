@@ -209,13 +209,15 @@ fn run_failures(text: &str) -> std::process::ExitCode {
 /// section 11 as of 2026-12-24: JSON lines on the standard output, the cells
 /// named first, then the table, each pair and each cell. Each cell is an
 /// operand, its name before the first `=` and its file after it, and no name
-/// is fixed here: the cells are the operator's to rule. The status is 0 where
+/// is fixed here: the cells are the operator's to rule. An operand that begins
+/// with `--` is a flag and never a cell, so a flag misspelled refuses. The status is 0 where
 /// the reading is written and 1 where the verb refuses. It judges nothing, so
 /// no status says a verdict. Cells that hold no task in common are not
 /// compared: `cells::compare` says which of them refuse.
 fn run_compare_cells(rest: &[String]) -> std::process::ExitCode {
     const USAGE: &str = "compare-cells takes <cell>=<scores> <cell>=<scores>... \
-                         [--pair <first>,<second>]..., a cell's name holding no comma";
+                         [--pair <first>,<second>]..., a cell's name holding no comma \
+                         and not beginning with --";
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE

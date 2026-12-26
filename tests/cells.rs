@@ -423,7 +423,8 @@ fn a_file_that_is_no_cell_refuses() {
 /// file may stand under two names, and then no pair is discordant.
 ///
 /// Perturbation: split an operand at its last `=`; take one cell; let a name
-/// stand twice. Each fails this. Watched under each.
+/// stand twice; take an operand that begins with `--` as a cell. Each fails
+/// this. Watched under each.
 #[test]
 fn the_operands_name_the_cells() {
     let scratch = Scratch::new("operands");
@@ -431,7 +432,8 @@ fn the_operands_name_the_cells() {
     let a = scratch.cell("a", &text);
     let path = scratch.path("a");
     let usage = "compare-cells takes <cell>=<scores> <cell>=<scores>... \
-                 [--pair <first>,<second>]..., a cell's name holding no comma";
+                 [--pair <first>,<second>]..., a cell's name holding no comma and not \
+                 beginning with --";
     let no_file = "none=/nonexistent/weaver-analysis-cells";
     for arguments in [
         vec![],
@@ -441,6 +443,10 @@ fn the_operands_name_the_cells() {
         vec![a.as_str(), "b="],
         vec![a.as_str(), "b,c=x"],
         vec![a.as_str(), no_file, "--other"],
+        // A flag misspelled is no cell, though it holds an `=` and a path.
+        vec![a.as_str(), no_file, "--pair=a,none"],
+        vec![a.as_str(), no_file, "--pairs=x"],
+        vec![a.as_str(), no_file, "--=x"],
         vec![a.as_str(), no_file, "--pair"],
         vec![a.as_str(), no_file, "--pair", "a"],
         vec![a.as_str(), no_file, "--pair", "a,"],
