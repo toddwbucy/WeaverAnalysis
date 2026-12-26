@@ -1924,6 +1924,14 @@ comparison's discipline: **what was put in is read before what came out.**
 - Each run's `load` names its `composer`, the loop that composed its prompts. A run
   with no `load`, or one naming no composer, refuses: its loop cannot be known. Two
   composers are one loop's by the loop-file rule below.
+- **The state member stood for both runs or for neither**, as of 2026-12-26, on the
+  Planner's ruling of 2026-12-24 (this repository's issue #56). A pair where it stood for
+  one refuses in the words `compare` uses, after the composers agree, since one
+  session's past reached a prompt the other's did not. Until that date `compare-runs`
+  did not read the member, and such a pair could answer `identical`. A `load` that does
+  not say, beside one that does, refuses as well: what the first did is not known. **Two
+  that do not say compare as before**, where `compare` calls each a record older than
+  the fact. Whether the two verbs should agree there is the open part of that issue.
 - Each run's measurements name one weights hash.
 - Each generation's `model.request` carries the declared sampling (the block less
   its per-generation derived seed, per `weaver-spu-Spec` section 8.5) and the rendered
@@ -1979,7 +1987,7 @@ compare, as equal or as not asked. So two runs whose composers named two binarie
 beside such a number, were called identical, and so were two captures that each passed
 over one column. The rule, each choice with its reason:
 - **The members are those the two comparisons read.** In `compare-runs`: the `load`'s
-  `composer`, a `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
+  `composer` and, as of 2026-12-26, its `state_member`, a `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
   `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s `composer`
   and `state_member`, a `residual.column`'s `position` and `values`, and a
   `model.measurement`'s `output_tokens`. A `state_member` that is no boolean read, until
@@ -2754,6 +2762,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - an equal pair is identical, watched to fail when every pair refuses;
   - a different composer, weights hash, declared sampling member or rendered prompt
     refuses naming it, each watched to fail when its check is dropped;
+  - a state member that stood for one run, and one said of one run alone, refuse, and two
+    loads that do not say compare, watched to fail when the check is dropped, when only
+    two that say are asked, and when two that do not say refuse;
   - a changed entropy is a divergence naming its turn and position, watched to fail
     when entropies compare as parsed floats, a second spelling of one value then
     answering identical;

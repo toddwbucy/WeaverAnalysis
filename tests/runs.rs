@@ -1088,6 +1088,64 @@ fn escaped(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_string()
 }
 
+/// **The state member stood for both runs or for neither**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-26 (issue #56): a pair
+/// where it stood for one refuses, and so does one where a single `load`
+/// says, an absent member and a `null` alike. Two that agree compare, and
+/// two that do not say compare as before. A member that is no boolean did
+/// not read. Until that date `compare-runs` did not read the member, and
+/// each of these pairs was identical.
+///
+/// Perturbations: drop the check and the differing pairs are identical; ask
+/// only two that say and the mute ones are; refuse two that do not say and
+/// the last pairs fail. Each watched.
+#[test]
+fn the_state_member_stood_for_both_runs_or_for_neither() {
+    let from = r#""composer":{"binary":"worker"}"#;
+    let load = |member: &str| format!(r#"{from}{member}"#);
+    let (yes, no, null) = (
+        load(r#","state_member":true"#),
+        load(r#","state_member":false"#),
+        load(r#","state_member":null"#),
+    );
+    let mute = load("");
+    for (left, right, words) in [
+        (
+            &yes,
+            &no,
+            "the state member stood for the left run and not the right, so one session's past",
+        ),
+        (
+            &no,
+            &yes,
+            "the state member stood for the right run and not the left, so one session's past",
+        ),
+        (
+            &no,
+            &mute,
+            "the left run's load says whether the state member stood and the right run's does not",
+        ),
+        (
+            &null,
+            &yes,
+            "the right run's load says whether the state member stood and the left run's does not",
+        ),
+    ] {
+        let stderr = refusal(&member_pair(from, Some(left), Some(right)));
+        assert!(stderr.contains(words), "{left} {right}: {stderr}");
+    }
+    for (left, right) in [(&yes, &yes), (&no, &no), (&mute, &mute), (&null, &mute)] {
+        let out = member_pair(from, Some(left), Some(right));
+        assert_eq!(out.status.code(), Some(0), "{left} {right}");
+    }
+    let wrong = load(r#","state_member":"true""#);
+    let stderr = refusal(&member_pair(from, Some(&wrong), Some(&wrong)));
+    assert!(
+        stderr.contains("run a's load names the state_member"),
+        "{stderr}"
+    );
+}
+
 /// **A member that is there and does not read refuses, naming its run**, per
 /// `weaver-analysis-Spec` section 5 as of 2026-12-24: the composer, the
 /// rendered prompt, the sampling, the weights hash, the entropies and the

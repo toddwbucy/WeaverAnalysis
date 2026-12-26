@@ -61,6 +61,8 @@ pub struct Held {
     pub loaded: bool,
     /// The `load` event's `composer`, as the record spelled it.
     pub composer: Option<Box<RawValue>>,
+    /// Whether the state member stood, where the `load` says so.
+    pub state_member: Option<bool>,
     pub generations: Vec<Generation>,
     /// The first member of the run that is there and did not read
     /// (`capture::read`), as the close of the refusal that names it.
@@ -148,6 +150,8 @@ impl Reader for Collector {
                 held.composer = member("composer")
                     .filter(|v| v.get() != "null")
                     .map(RawValue::to_owned);
+                held.state_member =
+                    read::<Option<bool>>(event, "state_member", &mut held.not_read).flatten();
             }
             "model.request" => {
                 let not_read = &mut held.not_read;
@@ -427,6 +431,33 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
     }
     if let Err(why) = same_loop(left, right) {
         return refuse(why);
+    }
+    // **The state member stood for both runs or for neither**, per
+    // `weaver-analysis-Spec` section 5 as of 2026-12-26, on the Planner's
+    // ruling of 2026-12-24 (issue #56), in the words `capture::compare` says
+    // it in. A `load` beside one that says, and that does not say itself, is
+    // refused too: what it did is not known. Two that do not say compare.
+    if left.state_member != right.state_member {
+        let sides = |stands: bool| {
+            if stands {
+                ("left", "right")
+            } else {
+                ("right", "left")
+            }
+        };
+        let (stood, not) = sides(left.state_member == Some(true));
+        let (says, mute) = sides(left.state_member.is_some());
+        return refuse(
+            if left.state_member.is_some() && right.state_member.is_some() {
+                format!(
+                    "the state member stood for the {stood} run and not the {not}, so one session's past reached a prompt the other's did not"
+                )
+            } else {
+                format!(
+                    "the {says} run's load says whether the state member stood and the {mute} run's does not, so whether one session's past reached both runs' prompts cannot be known"
+                )
+            },
+        );
     }
     let (weights_left, weights_right) = match (weights_of(left), weights_of(right)) {
         (Ok(l), Ok(r)) => (l, r),
