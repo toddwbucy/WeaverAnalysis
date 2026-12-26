@@ -360,13 +360,13 @@ impl Capture {
                 // compared over the rest, and were called identical.
                 "residual.column" => {
                     let not_read = &mut capture.not_read;
-                    let Some(position) = read::<Option<u64>>(event, "position", not_read).flatten()
-                    else {
-                        continue;
-                    };
-                    let Some(values) =
-                        read::<Option<Vec<Vec<f32>>>>(event, "values", not_read).flatten()
-                    else {
+                    // Both are read before either passes the column over, as
+                    // of 2026-12-26: a column with no position left its
+                    // values unread, so values that do not read were not
+                    // noted.
+                    let position = read::<Option<u64>>(event, "position", not_read).flatten();
+                    let values = read::<Option<Vec<Vec<f32>>>>(event, "values", not_read).flatten();
+                    let (Some(position), Some(values)) = (position, values) else {
                         continue;
                     };
                     capture.columns.insert((turn.clone(), position), values);

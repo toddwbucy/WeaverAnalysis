@@ -758,7 +758,8 @@ fn compare_changed(
 /// whose `state_member` is no boolean refuses**: until that date it was
 /// passed over, so a capture holding one, under another binary, kept its
 /// first load's composer and was identical to a capture of the first load
-/// alone.
+/// alone. **Values that do not read refuse beside no position too**, as of
+/// 2026-12-26, where the column was passed over with its values unread.
 ///
 /// Perturbations: drop the refusal in `compare` and the composer's cases
 /// are called older than the fact and the others' first are identical; read
@@ -767,7 +768,9 @@ fn compare_changed(
 /// record first and each first case names the right; read the tokens, the
 /// position, the values or the `state_member` as no `Option` and its `null`
 /// pair answers otherwise; read a `state_member` that is no boolean as a
-/// `load` that does not say and the last pair is identical. Each watched.
+/// `load` that does not say and the last pair is identical; pass a column
+/// with no position over before its values are read and that pair is
+/// identical. Each watched.
 #[test]
 fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
     for (event, key, good, left, right, ground) in [
@@ -868,6 +871,22 @@ fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
             Some(0),
             "{key}: {}",
             String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let column = r#""position":3,"values":[[0.5,0.25],[1.5,2.5]]"#;
+    for (case, place) in [("absent", ""), ("null", r#""position":null,"#)] {
+        let bad = format!(r#"{place}"values":[[0.5,0.25],[1.5,1e999]]"#);
+        let stderr = incomparable(&compare_changed(
+            &format!("not-read-values-position-{case}"),
+            column,
+            Some(&bad),
+            Some(&bad),
+        ));
+        assert!(
+            stderr.contains(
+                "the left record's residual.column in turn t-1 names the values [[0.5,0.25],[1.5,1e999]], which this crate could not read ("
+            ),
+            "{case}: {stderr}"
         );
     }
     let null = r#""state_member":null"#;

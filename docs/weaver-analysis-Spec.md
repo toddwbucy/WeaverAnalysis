@@ -1930,7 +1930,9 @@ over one column. The rule, each choice with its reason:
   And the payload of each of those events, where one of its own member names does not
   read or it is no object: until that date such a payload held no member at all. An
   entropy is compared as spelled and never parsed, so no spelling of one fails
-  to read. Both verbs read by one reading (`read` in `src/capture.rs`).
+  to read. Both verbs read by one reading (`read` in `src/capture.rs`). **A column's
+  `values` are read whether or not it holds a `position`**, as of 2026-12-26: one with
+  none is passed over, and until that date its values went unread and unsaid.
 - **A `null` is absent, as before**, and so is a member the payload does not hold.
   Neither says anything, and what two absences come to is each comparison's own rule
   (above). A `null` composer names no composer in either verb, as before.
@@ -2657,6 +2659,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - a `null` is absent and the first member that does not read is the one named, watched
     to fail when a `null` rendered prompt, drawn tokens, position, values or
     `state_member` does not read, and when the last such member is kept;
+  - a column's values that do not read refuse beside an absent and a `null` position,
+    watched to fail when the column is passed over before its values are read;
   - a later `load` whose `state_member` is no boolean refuses under `compare`, watched to
     fail when it is read as a `load` that does not say;
   - the member is spelled by its first 64 characters and the ground by its first 128, and
