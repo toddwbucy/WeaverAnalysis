@@ -342,23 +342,76 @@ element by element in the order the members are declared. So the line
 `["2","s","r","t-9","turn.started",{}]` read under `runs` as an event of a run `r`, and
 `runs` wrote a second run. Which array read so differed by reader, each envelope
 declaring its own order: that of `src/inventory.rs` and `src/signals.rs`, and that of
-`src/transcript.rs`. `src/record.rs` took none, since its envelope is flattened and a
+`src/transcript.rs`. `src/record.rs` took none, since its envelope was flattened and a
 flattened struct is read as a map. Each such type now asks its input for a map
 (`object_only` in `src/record.rs`), wherever the type stands: at the top of a line, as
 a member, or as an element of a list.
 
-**An array line is passed over, as a line that is not JSON is, and is not refused.**
-The choice is the one this section already makes for a line that is no event, road by
-road (below):
-- in a bare record such a line is skipped by every reader and is not counted on the
-  `dropped` line, as a blank line and a line that is not JSON are. A refusal would make
-  a bare record with one stray line unreadable, which no other stray line does;
+**An array line is a line that is not read, as a line that is not JSON is.** What a verb
+does over one is what it does over any other (below), road by road:
+- in a bare record no reader reads it, and it is not counted on the `dropped` line. A
+  verb that compares refuses, and every other goes on and says the line was passed over;
 - in a run's file an `event` body that is no object is an `unparsed` break, by the test
   `src/feed.rs` made of it before that date. So it is said, and a verb that reads no
   run across a break refuses.
 
-So the readers and the `dropped` line agree that an array is no event. No count is kept
-of a bare record's lines that are no event, an array among them.
+So the readers and the `dropped` line agree that an array is no event.
+
+**A line a verb's reader did not read is never passed over in silence, as of
+2026-12-26**, on the Planner's ruling of that date (issue #62). Such a line is one that
+is not one JSON object, or one whose envelope the reader does not take: a member it asks
+for that is absent, that is not a string, or that is given twice, a `turn` that is
+neither a string nor `null`, or a `payload` given twice. Until that date the line was
+skipped with nothing said, so two runs that differed by a turn whose lines did not read
+answered `identical` under `compare-runs`.
+- **A verb that compares refuses**, naming the input, how many such lines it holds and
+  the number of the first: `compare` and `compare-runs`. What the record says there is
+  not known, so a match would be of what was left. It refuses before it counts or picks
+  runs, since the line may be of any run, one `--runs` does not name among them. The
+  refusal is an `analysis_refusal`, as `compare`'s over a break is.
+- **Every other verb that reads a record goes on**, and says in one line on standard
+  error, after its report and before the `dropped` line, each input that held one:
+
+      {"passed_over":[{"input":"r.ndjson","lines":2,"first":7,"cut":19,"sentence":"..."}]}
+
+  `lines` is how many and `first` the number of the first, both absent where the only
+  one is a last line cut short, and `cut` is that line's number, absent where there is
+  none. Those verbs are `derive`, `preload`, `read`, `runs`, `acts`, `transcript`,
+  `stages`, `signals`, `field` and `lens`. Standard output and the status are as they
+  were, and a refusal says no such line, as it says no `dropped` one. A verb that stops
+  before its input's end says the lines up to there.
+- **A last line cut short is told apart**: the input has no newline at its end, and what
+  stands of the line is the beginning of a JSON value and no whole one, or ends inside a
+  character. The input "ends in the middle of a line", in those words from either kind
+  of verb. A copy taken while the record was being written ends so. A record cut inside
+  a character refused under every verb until that date, as not UTF-8, and one that holds
+  other bytes that are not UTF-8 refuses still. A last line that is whole and has no
+  newline reads as before.
+- **A number is the line's place in the input**, counted from 1 over every line of it,
+  the envelope's own among them in a run's file, as a break's position is.
+- **A blank line is none of these**: it holds nothing. **Nor is a line of a run's file
+  that its check did not hand on**, which is a break and is said as one.
+- **What a line is asked is what its verb's reader asks.** An event with no `session`
+  is read by `runs` and is a line not read under `compare-runs`, which refuses on it.
+  Under a verb that goes on it is counted here and, by its kind, under `(no session)`.
+- `bar`, `failures` and `compare-cells` read no record. Each has its own rule for a line
+  it does not read (sections 9, 10 and 11).
+
+**A member no verb reads never loses the line, as of 2026-12-26.** Each reader's envelope
+names the members it reads and passes the rest by unparsed. That of `src/record.rs` was
+flattened until that date, which makes `serde` hold every other member as a value first,
+so a `wall_ms` of `1e999` lost the event; and it named a `subsystem` nothing read, which
+lost the event where it was no string.
+
+```graph
+node: analysis-a-line-not-read-is-said
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-line-not-read-is-said
+```
 
 **What was skipped is said, as of 2026-12-24, in `src/dropped.rs`.** A verb that wrote its
 reading says on standard error what its inputs held and this crate does not know, each by
@@ -534,8 +587,8 @@ each says what such a record holds. One envelope is kept for every verb and not 
 each road, because readers of two envelopes share one drain, as `runs` does with the
 header's reader, and because the line says what the inputs held, which the reader a verb
 chose does not change. So a verb whose reader asks a `session` names the members of a
-line it passed over for want of one. A line that is no event is not counted: every
-reader passes it over whole.
+line it passed over for want of one. A line that is no event is not counted here: no
+reader reads it, and it is said as a line passed over (above).
 
 **An event passed over for want of a `session` is said, as of 2026-12-24.** The
 envelope of `src/record.rs` holds a `session`, so the verbs that read through it read
@@ -561,9 +614,9 @@ holds none is counted on the `dropped` line under `(no session)`, by its kind:
 - **A verb that refuses says no `dropped` line, so the mark stands only beside an
   answer.** Of a record none of whose events holds a `session`, `acts` and `preload`
   say so in the refusal itself (below). `read`, `compare-runs` and `field` refuse
-  such a record on another ground, as before: that it is no diagnostic-trace, that it
-  holds no run, that it holds no `model.field` event. Those sentences do not name the
-  `session`, and this act does not change them.
+  such a record on another ground: that it is no diagnostic-trace, that it holds lines
+  that are not read (above), that it holds no `model.field` event. Those sentences do
+  not name the `session`.
 - **What `derive` answers is as it was**: of a record none of whose events holds a
   `session` it refuses naming the member, `MemberAbsent`.
 
@@ -733,7 +786,7 @@ above binds the event inside it unchanged.
   takes it: `signals` and `runs` read a record written before the envelope carried
   `session`, so the form asks for no `session` either.
 - Lines of neither form before that line are what each form makes of them: a bare
-  record skips them, as the reader rules above skip a malformed line, and a run's file
+  record holds them as lines not read, by the rules above, and a run's file
   says each as a break.
 - **A bare record holding a feed line is neither form, and refuses**, naming the input
   and the feed line's position. A stray event before a run's file would otherwise make
@@ -753,7 +806,8 @@ above binds the event inside it unchanged.
 file is read as bytes, split at each newline, and UTF-8 is judged line by line. So a line
 whose bytes are not UTF-8 is a `not_feed` break, or a `partial` one where it is the last
 line and has no newline. A copy cut inside a character, as a copy taken mid-write can
-be, still reads to that line. The bare record's road is unchanged.
+be, still reads to that line. A bare record cut inside a character reads to that line
+too, as of 2026-12-26, by the rule above for a last line cut short.
 - **Its shape:** it begins `{"n":`, a decimal integer from 1 with no leading zero,
   `,"prev":"`, 64 lowercase hexadecimal digits, `","`, the body's name and `":`, and it
   ends `}`. The service writes each line once with no whitespace and in that order, so a
@@ -797,7 +851,7 @@ be, still reads to that line. The bare record's road is unchanged.
   That covers a body that is not JSON, a `run`, `gap`, `end` or `on_full` lacking a
   member section 8.5.1 names, and an `event` body that is not one event with its
   envelope, by the same test a bare line's form takes, so both roads admit the same
-  events. **It never falls to the bare record's skip of a malformed line**: a silent
+  events. **It never falls to the bare record's rule for a line not read**: a silent
   skip of an unreadable event is the defect this part exists to end.
 - **An `end` naming a reason this crate does not know** still ends the run. Its reason
   crosses as spelled, and it is counted with the unknown bodies. Section 8.5.1 adds a
@@ -2765,9 +2819,9 @@ does not know is compared without being parsed.
 
 **An `admin.act` event whose payload is not an act record refuses**, naming its run and
 sequence. The floor judged every record before the harness wrote it, so a malformed one
-is a defect of the record. A line that is not an event at all is skipped, as the drain
-skips it for every reader by section 2's rule, since without a parsed envelope no kind
-is known to have been written. The reading requires a JSON object, since serde would
+is a defect of the record. A line that is not an event at all is passed over and said by
+section 2's rule, since without a parsed envelope no kind is known to have been
+written. The reading requires a JSON object, since serde would
 read a positional array into the record's members in order. The object holds `act` (16
 lowercase hexadecimal characters), `verb`, exactly one of `answer` and `refused`, both
 wall readings, and both monotonic readings, each the decimal spelling of an integer,
@@ -2975,13 +3029,31 @@ crate depending on this one, read from cargo's declared dependencies of every me
 - What is decoded as a record is one JSON object, as of 2026-12-24 (`tests/objects.rs`):
   - an array line is an event to no reader, in the order of each envelope, under
     `runs`, `transcript`, `signals`, `stages`, `acts`, `derive` and `preload`, and
-    nothing is said of it. Watched to fail when the trait is derived as before on the
-    envelope of `src/inventory.rs`, of `src/transcript.rs`, of `src/signals.rs` and of
-    `src/stages.rs`. The verbs that read through `src/record.rs` stand there as a
-    guard, that envelope having taken no array before;
+    is said as a line passed over. Watched to fail when the trait is derived as before
+    on the envelope of `src/inventory.rs`, of `src/transcript.rs`, of `src/signals.rs` and of
+    `src/stages.rs`. The verbs that read through `src/record.rs` stand there too, that
+    envelope having taken no array before;
   - a `lineage`, a `tee` and an entry of its `keys`, a verdict and its `ratio`, and a
     candidate of `ranked` that is an array are each refused or passed over as malformed,
     each watched to fail when the trait is derived as before on its type.
+- A line that is not read is never passed over in silence, as of 2026-12-26
+  (`tests/unread.rs`):
+  - a run with a turn the other does not hold is never `identical` to it, where the
+    turn's lines hold a `wall_ms` no f64 holds, a `turn` that is a number or a `payload`
+    given twice, and where a line is not JSON. Watched to fail when `compare-runs`
+    refuses on no line, and when the envelope is flattened again;
+  - `compare` refuses the same way on either side, watched to fail when it does not;
+  - every verb that goes on says the count and the first line's number, watched to fail
+    when a blank line is counted, when lines are counted from the first event, and when
+    `runs` or `preload` says nothing;
+  - a last line cut short is told apart, beside a character and inside one, watched to
+    fail when every last line with no newline is taken for one, when none is, and when a
+    cut character refuses;
+  - a run's file's line is said by its place in the file, watched to fail when it is
+    said by its place among the events;
+  - each input is said by its own name, on both roads.
+  `derive`, `read`, `field` and `lens` say it by the same call, and no test watches
+  those four.
 - What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
   - every verb but `lens`, `bar`, `failures` and `compare-cells` names it once and last
     with a count, `stages` among them, watched to fail when either road leaves a line
@@ -3972,6 +4044,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/lineage.rs`, `src/selection.rs`, `src/field.rs`, `tests/driver.rs`, `tests/objects.rs` |
+| `analysis-a-line-not-read-is-said` | perturbation: `src/input.rs`, `src/record.rs`, `src/stream.rs`, `src/main.rs`, `tests/unread.rs`, `tests/dropped.rs`, `tests/objects.rs` |
 | `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/stream.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |

@@ -40,9 +40,6 @@ use serde_json::value::RawValue;
 /// `Serialize`, which the attribute moves the same way, is handed back
 /// unchanged. A value of another shape is refused in the derive's own words,
 /// `expected struct Election`, so no refusal of one is reworded.
-///
-/// [`Event`] needs none: it flattens its envelope, and a flattened struct is
-/// read as a map already.
 macro_rules! object_only {
     ($name:ty) => {
         impl<'de> serde::Deserialize<'de> for $name {
@@ -79,31 +76,66 @@ pub(crate) use object_only;
 /// The sequence stays the decimal string the canonical form elects, parsed
 /// to a number only where an order is compared, so what crosses onward is
 /// the record's own spelling.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct Envelope {
     pub session: String,
     pub run: String,
-    #[serde(default)]
     pub turn: Option<String>,
     pub sequence: String,
     pub kind: String,
-    #[serde(default)]
-    pub subsystem: String,
 }
 
 /// One record line: the envelope eager, the payload raw.
 #[derive(Debug, Deserialize)]
+#[serde(from = "Line")]
 pub struct Event {
-    #[serde(flatten)]
     pub envelope: Envelope,
-    #[serde(default)]
     pub payload: Option<Box<RawValue>>,
+}
+
+/// The line as it is read. **It names the members this crate reads and no
+/// other, so no other can lose the line**, per `weaver-analysis-Spec` section
+/// 2 as of 2026-12-26: `serde` passes a member that is not named here by
+/// without parsing its value. Until that date the envelope was flattened into
+/// [`Event`], which makes `serde` hold every other member as a value first,
+/// so a `wall_ms` of `1e999`, which no verb reads, lost the event it stood
+/// in. A `subsystem` was named too, and lost the event where it was no
+/// string, and nothing read it.
+#[derive(Deserialize)]
+#[serde(remote = "Self")]
+struct Line {
+    session: String,
+    run: String,
+    #[serde(default)]
+    turn: Option<String>,
+    sequence: String,
+    kind: String,
+    #[serde(default)]
+    payload: Option<Box<RawValue>>,
+}
+object_only!(Line);
+
+impl From<Line> for Event {
+    fn from(line: Line) -> Self {
+        Event {
+            envelope: Envelope {
+                session: line.session,
+                run: line.run,
+                turn: line.turn,
+                sequence: line.sequence,
+                kind: line.kind,
+            },
+            payload: line.payload,
+        }
+    }
 }
 
 impl Event {
     /// The line parsed, or `None` for a line that is not an event: a
     /// malformed line answers nothing rather than failing the record, the
-    /// reader rule's own posture toward what it does not know.
+    /// reader rule's own posture toward what it does not know. **Whoever reads
+    /// a record's lines says which it did not read** (`input.rs`), and a verb
+    /// that compares refuses on one.
     pub fn parse(line: &str) -> Option<Event> {
         serde_json::from_str(line).ok()
     }

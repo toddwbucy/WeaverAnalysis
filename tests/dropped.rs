@@ -927,9 +927,11 @@ fn a_line_with_no_session_is_counted_and_a_line_that_is_no_event_is_not() {
         assert!(out.status.success(), "{arguments:?}: {lines:?}");
         assert!(!out.stdout.is_empty(), "{arguments:?} wrote its reading");
         let more = usize::from(arguments[0] == "signals");
-        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        // The four lines are said as passed over, and named nowhere.
+        assert_eq!(lines.len(), 2 + more, "{arguments:?}: {lines:?}");
+        assert!(lines[more].contains(r#""lines":4,"#), "{lines:?}");
         assert_eq!(
-            names(&lines[more]),
+            names(&lines[1 + more]),
             ["load added 1", "load payload.new 1", "load payload.new.a 1",],
             "{arguments:?}"
         );
@@ -1448,9 +1450,11 @@ fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
             assert_eq!(lines.len(), more, "{arguments:?}: {lines:?}");
             continue;
         }
-        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        // The two are lines passed over as well, said by their number.
+        assert_eq!(lines.len(), 2 + more, "{arguments:?}: {lines:?}");
+        assert!(lines[more].contains(r#""lines":2,"#), "{lines:?}");
         assert_eq!(
-            names(&lines[more]),
+            names(&lines[1 + more]),
             ["admin.act (no session) 1", "flush (no session) 1"],
             "{arguments:?}"
         );

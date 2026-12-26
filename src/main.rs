@@ -16,7 +16,7 @@
 //! The signals summary carries recorded run conditions and an explicitly
 //! named deposit, with absent members omitted and raw values spliced.
 
-use weaver_analysis::{AnalystInputs, Gated, parse_record};
+use weaver_analysis::{AnalystInputs, Gated};
 
 /// Every write to the standard output goes through here, the line form
 /// adding the newline.
@@ -67,8 +67,15 @@ fn emit(text: std::fmt::Arguments<'_>, newline: bool) {
 /// says it, a divergence included: a refusal read nothing for a caller to
 /// act on, and its one typed line stays alone. A standard error that takes
 /// no line loses this one and changes no status, the reading being written.
-fn say_dropped(names: &[weaver_analysis::dropped::Name]) {
+///
+/// **The lines passed over are said just before it**, in a line of their own,
+/// per the same section as of 2026-12-26, so what the inputs held is said in
+/// one place and the `dropped` line stays the last.
+fn say_held(inputs: &weaver_analysis::input::Inputs, names: &[weaver_analysis::dropped::Name]) {
     use std::io::Write;
+    if let Some(line) = inputs.passed_over() {
+        let _ = writeln!(std::io::stderr(), "{line}");
+    }
     if let Some(line) = weaver_analysis::dropped::said(names) {
         let _ = writeln!(std::io::stderr(), "{line}");
     }
@@ -362,7 +369,7 @@ fn run_stages(rest: &[String]) -> std::process::ExitCode {
             serde_json::to_string(&run.total).expect("a total serializes")
         );
     }
-    say_dropped(&inputs.dropped().names());
+    say_held(&inputs, &inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -469,22 +476,23 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         );
         return std::process::ExitCode::FAILURE;
     };
-    let text = match weaver_analysis::input::read_all(&[trace.as_str()]) {
+    let mut whole = match weaver_analysis::input::read_all(&[trace.as_str()]) {
         Ok(mut wholes) => wholes.remove(0),
         Err(why) => return refused(why),
     };
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
-    if let Some(why) = text.entry.refusal("derive", true) {
+    if let Some(why) = whole.entry.refusal("derive", true) {
         return refused(why);
     }
-    let dropped = text.entry.dropped.names();
-    let text = text.text;
-    match weaver_analysis::derive(&parse_record(&text), &inputs) {
+    let (events, _) = whole.events();
+    let held = wholes_read(std::slice::from_ref(&whole));
+    let dropped = held.dropped().names();
+    match weaver_analysis::derive(&events, &inputs) {
         Ok(declaration) => match out {
             Some(path) => match std::fs::write(&path, declaration) {
                 Ok(()) => {
-                    say_dropped(&dropped);
+                    say_held(&held, &dropped);
                     std::process::ExitCode::SUCCESS
                 }
                 Err(_) => {
@@ -497,7 +505,7 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
             },
             None => {
                 out!("{declaration}");
-                say_dropped(&dropped);
+                say_held(&held, &dropped);
                 std::process::ExitCode::SUCCESS
             }
         },
@@ -569,7 +577,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // **The lines are counted below, beside the projection**, and so not as
     // they are read: what a preload dropped of a line is what its distillate
     // did not carry.
-    let wholes = match weaver_analysis::input::read_all_uncounted(traces) {
+    let mut wholes = match weaver_analysis::input::read_all_uncounted(traces) {
         Ok(wholes) => wholes,
         Err(why) => return refused(why),
     };
@@ -580,31 +588,31 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     {
         return refused(why);
     }
-    // **Each input's lines are its own**, per `weaver-analysis-Spec` section
-    // 1 as of 2026-12-21: a bare record whose last line has no newline ends
-    // that line at its input's end, and the next input opens a line of its own.
-    let mut text = String::new();
-    // How many of the record's lines each input gave, in order.
-    let mut held: Vec<usize> = Vec::new();
-    for whole in &wholes {
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(&whole.text);
-        held.push(whole.text.lines().count());
-    }
     let feeds: Vec<weaver_analysis::input::FeedsEntry> = wholes
         .iter()
         .map(|whole| whole.entry.feeds_entry())
         .collect();
-    let (events, marks) = weaver_analysis::record::parse_record_marked(&text);
+    // **The inputs are one record, in the order given**, and each input's
+    // lines are its own, per `weaver-analysis-Spec` section 1 as of
+    // 2026-12-21: a bare record whose last line has no newline ends that line
+    // at its input's end.
+    let mut events = Vec::new();
+    // For each input, which of its lines are events of the record.
+    let mut marks = Vec::new();
+    for whole in &mut wholes {
+        let (own, marked) = whole.events();
+        events.extend(own);
+        marks.push(marked);
+    }
+    let inputs = wholes_read(&wholes);
     // **A record whose events hold no `session` is refused for that**, per
     // `weaver-analysis-Spec` section 2 as of 2026-12-24, and not as holding
     // no event: the inputs are of a form, so they hold events, and this
     // verb's reader passed each over. The refusal says how many.
     if events.is_empty() {
         let mut held = weaver_analysis::dropped::Dropped::asking_session();
-        text.lines().for_each(|line| held.line(line));
+        let lines = wholes.iter().flat_map(|whole| whole.text.lines());
+        lines.for_each(|line| held.line(line));
         if let Some(why) = held.none_read("preload") {
             return refused(why);
         }
@@ -674,11 +682,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             // how the projection read them, so `event` runs on from one
             // input to the next.
             let mut dropped = weaver_analysis::dropped::Dropped::default();
-            let mut lines = text.lines().zip(marks);
             let mut event = 0;
-            for held in held {
+            for (whole, marks) in wholes.iter().zip(&marks) {
                 let mut own = weaver_analysis::dropped::Dropped::asking_session();
-                for (line, marked) in lines.by_ref().take(held) {
+                for (line, marked) in whole.text.lines().zip(marks) {
                     let crossed = marked.then(|| {
                         event += 1;
                         projection.carried(event - 1)
@@ -687,8 +694,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                 }
                 dropped.take(own);
             }
-            debug_assert!(lines.next().is_none(), "every line is some input's");
-            say_dropped(&dropped.names());
+            say_held(&inputs, &dropped.names());
             std::process::ExitCode::SUCCESS
         }
         // A reader that closed early ends this verb as it ends every verb.
@@ -704,11 +710,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
 }
 
 fn run_read(trace: &str) -> std::process::ExitCode {
-    let (whole, inputs) = match weaver_analysis::input::read_all(&[trace]) {
+    let (events, inputs) = match weaver_analysis::input::read_all(&[trace]) {
         Ok(mut wholes) => {
-            let whole = wholes.remove(0);
-            let inputs = wholes_read(std::slice::from_ref(&whole));
-            (whole, inputs)
+            let (events, _) = wholes[0].events();
+            (events, wholes_read(&wholes))
         }
         Err(why) => {
             eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
@@ -721,8 +726,6 @@ fn run_read(trace: &str) -> std::process::ExitCode {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }
-    let text = whole.text;
-    let events = parse_record(&text);
     match weaver_analysis::gate(&events) {
         Gated::Produces { passes } => {
             let header = weaver_analysis::header::Header::new("read")
@@ -751,7 +754,7 @@ fn run_read(trace: &str) -> std::process::ExitCode {
                     outln!("{line}");
                 }
             }
-            say_dropped(&inputs.dropped().names());
+            say_held(&inputs, &inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         Gated::Nothing { why } => {
@@ -765,13 +768,14 @@ fn run_read(trace: &str) -> std::process::ExitCode {
 /// certification step 3's own check performed where both records are held,
 /// and what it licenses is the discard.
 fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
-    let wholes = match weaver_analysis::input::read_all(&[left, right]) {
+    let mut wholes = match weaver_analysis::input::read_all(&[left, right]) {
         Ok(wholes) => wholes,
         Err(why) => {
             eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
             return std::process::ExitCode::FAILURE;
         }
     };
+    let ((a_events, _), (b_events, _)) = (wholes[0].events(), wholes[1].events());
     let inputs = wholes_read(&wholes);
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
@@ -779,8 +783,11 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }
-    let (a, b) = (&wholes[0].text, &wholes[1].text);
-    let (a_events, b_events) = (parse_record(a), parse_record(b));
+    // **Nor over a line it did not read**, per section 2 as of 2026-12-26.
+    if let Some(why) = inputs.unread_refusal() {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        return std::process::ExitCode::FAILURE;
+    }
     let mut facts = weaver_analysis::header::Facts::of(&a_events);
     for event in &b_events {
         weaver_analysis::stream::Reader::event(&mut facts, event);
@@ -812,7 +819,7 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
                 "verdict": "identical", "positions": positions, "values": values,
             }));
             outln!("{}", header.first(&verdict.to_string()));
-            say_dropped(&inputs.dropped().names());
+            say_held(&inputs, &inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         weaver_analysis::Comparison::Diverged {
@@ -827,7 +834,7 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
                 "layer": layer, "left": left, "right": right,
             }));
             outln!("{}", header.first(&verdict.to_string()));
-            say_dropped(&inputs.dropped().names());
+            say_held(&inputs, &inputs.dropped().names());
             std::process::ExitCode::FAILURE
         }
         weaver_analysis::Comparison::Incomparable { detail } => {
@@ -882,7 +889,7 @@ fn run_runs(records: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
-    say_dropped(&inputs.dropped().names());
+    say_held(&inputs, &inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -935,7 +942,7 @@ fn run_acts(records: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
-    say_dropped(&inputs.dropped().names());
+    say_held(&inputs, &inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1001,7 +1008,7 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
-    say_dropped(&inputs.dropped().names());
+    say_held(&inputs, &inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1057,12 +1064,16 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
         };
         let (drained, inputs) =
             weaver_analysis::input::drain_opened(&[path], vec![source], &mut both);
+        // **No run is compared from an input holding a line that was not
+        // read**, per `weaver-analysis-Spec` section 2 as of 2026-12-26, asked
+        // before its runs are counted: the line may be of any run of it.
+        let unread = inputs.unread_refusal();
         let mut read = read.borrow_mut();
         read.entries.extend(inputs.entries);
         read.records.extend(inputs.records);
         match drained {
             weaver_analysis::Drained::Refused(why) => Err(why),
-            _ => Ok(collector),
+            _ => unread.map_or(Ok(collector), Err),
         }
     };
     let names = |c: &weaver_analysis::runs::Collector| {
@@ -1194,7 +1205,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
                 "generations": generations, "entropies": entropies,
             }));
             outln!("{}", header.first(&verdict.to_string()));
-            say_dropped(&inputs.dropped().names());
+            say_held(&inputs, &inputs.dropped().names());
             std::process::ExitCode::SUCCESS
         }
         weaver_analysis::RunComparison::Diverged(d) => {
@@ -1214,7 +1225,7 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
                 object.insert("ordinal".into(), ordinal.into());
             }
             outln!("{}", header.first(&verdict.to_string()));
-            say_dropped(&inputs.dropped().names());
+            say_held(&inputs, &inputs.dropped().names());
             std::process::ExitCode::FAILURE
         }
         weaver_analysis::RunComparison::Incomparable { detail } => {
@@ -1577,7 +1588,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         outln!("{line}");
     }
     close();
-    say_dropped(&inputs.dropped().names());
+    say_held(&inputs, &inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1767,7 +1778,7 @@ fn run_signals(record: &str, spike_bar: f64, deposit: Option<&str>) -> std::proc
             })).collect::<Vec<_>>(),
         })
     );
-    say_dropped(&inputs.dropped().names());
+    say_held(&inputs, &inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 
@@ -1898,7 +1909,7 @@ fn run_field(rest: &[String]) -> std::process::ExitCode {
     // envelope showed rides a closing line, per `weaver-analysis-Spec`
     // section 5 as of 2026-12-21.
     outln!("{}", inputs.closing_line());
-    say_dropped(&inputs.dropped().names());
+    say_held(&inputs, &inputs.dropped().names());
     std::process::ExitCode::SUCCESS
 }
 

@@ -174,9 +174,10 @@ impl Reader for Inventory {
     }
 
     fn line(&mut self, line: &str) -> Step {
-        if let Ok(parsed) = serde_json::from_str::<Line>(line) {
-            self.observe(parsed, line);
-        }
+        let Ok(parsed) = serde_json::from_str::<Line>(line) else {
+            return Step::NotRead;
+        };
+        self.observe(parsed, line);
         Step::Continue
     }
 

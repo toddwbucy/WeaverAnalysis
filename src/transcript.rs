@@ -810,7 +810,7 @@ impl Reader for Transcript {
     fn line(&mut self, line: &str) -> Step {
         match serde_json::from_str::<Envelope>(line) {
             Ok(envelope) => self.observe(envelope),
-            Err(_) => Step::Continue,
+            Err(_) => Step::NotRead,
         }
     }
 

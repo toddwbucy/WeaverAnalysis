@@ -803,11 +803,21 @@ impl Checker {
 /// A whole run's file read: the `event` bodies that cross, in order, and
 /// the report.
 pub fn read(bytes: &[u8]) -> Result<(Vec<&str>, Report), Refusal> {
+    let (events, report) = read_placed(bytes)?;
+    Ok((events.into_iter().map(|(_, event)| event).collect(), report))
+}
+
+/// An `event` body with its line's place in the copy.
+pub type Placed<'a> = (u64, &'a str);
+
+/// [`read`], each body with its line's place in the copy, counted from 1 over
+/// every line as a break's `position` is.
+pub fn read_placed(bytes: &[u8]) -> Result<(Vec<Placed<'_>>, Report), Refusal> {
     let mut checker = Checker::new();
     let mut events = Vec::new();
-    for raw in bytes.split_inclusive(|byte| *byte == b'\n') {
+    for (position, raw) in (1..).zip(bytes.split_inclusive(|byte| *byte == b'\n')) {
         if let Some(event) = checker.push(raw)? {
-            events.push(event);
+            events.push((position, event));
         }
     }
     Ok((events, checker.finish()?))
