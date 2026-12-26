@@ -279,24 +279,19 @@ impl Laid {
                 }
             };
             let named = serde_json::json!(name);
-            // What [`Sum`] and [`File`] hold of a wrong member is its whole
-            // text, so the member itself is spelled here, by its bound.
-            let wrong = |key: &str| members.get(key).map_or_else(String::new, spelled);
             let sum = match Sum::of(members.get("sha256")) {
-                Sum::Other(_) => {
+                Sum::Other(spelled) => {
                     return Laid::Other(format!(
-                        "lays the loop {named} under the sha256 {}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named",
-                        wrong("sha256")
+                        "lays the loop {named} under the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named"
                     ));
                 }
                 Sum::Named(sum) => Some(sum),
                 Sum::None => None,
             };
             let file = match File::of(members.get("file")) {
-                File::Other(_) => {
+                File::Other(spelled) => {
                     return Laid::Other(format!(
-                        "lays the loop {named} at the file {}, which is not a string, so it is not a path and the loop {unread}",
-                        wrong("file")
+                        "lays the loop {named} at the file {spelled}, which is not a string, so it is not a path and the loop {unread}"
                     ));
                 }
                 File::Named(path) => Some(path),
