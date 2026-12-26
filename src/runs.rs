@@ -1,4 +1,5 @@
 //! conforms: analysis-member-not-read-refuses
+//! conforms: analysis-numbers-compare-exactly
 //! conforms: analysis-loop-file-matches-by-its-sha256
 //! conforms: analysis-laid-loops-match-by-their-sha256
 //!
@@ -55,7 +56,8 @@ use std::collections::BTreeMap;
 
 use serde_json::value::RawValue;
 
-use crate::capture::{File, Laid, Parted, Provenance, Sum, parted, same_laid};
+use crate::capture::{Composer, File, Laid, Parted, Provenance, Sum, member, parted, same_laid};
+use crate::exact::{Json, Members};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -83,7 +85,7 @@ pub struct Generation {
     pub turn: Option<String>,
     pub requested: bool,
     pub rendered: Option<String>,
-    pub sampling: Option<serde_json::Map<String, serde_json::Value>>,
+    pub sampling: Option<Members>,
     pub measured: bool,
     pub weights_hash: Option<String>,
     /// Each entropy's own JSON text, in position order.
@@ -154,20 +156,25 @@ impl Reader for Collector {
                 // **A composer that is there and does not read is noted**,
                 // as of 2026-12-24, and so is each member below: until that
                 // date each read as absent, and two absences compared.
-                let _ = read::<serde_json::Value>(event, "composer", &mut held.not_read);
+                let _ = read::<Json>(event, "composer", &mut held.not_read);
                 held.composer = member("composer")
                     .filter(|v| v.get() != "null")
                     .map(RawValue::to_owned);
                 held.state_member =
                     read::<Option<bool>>(event, "state_member", &mut held.not_read).flatten();
-                held.laid = Laid::of(
-                    read::<serde_json::Value>(event, "loops", &mut held.not_read).as_ref(),
-                );
+                held.laid = Laid::of(read::<Json>(event, "loops", &mut held.not_read).as_ref());
             }
             "model.request" => {
                 let not_read = &mut held.not_read;
                 let rendered = read::<Option<_>>(event, "rendered", not_read).flatten();
-                let sampling = read::<Option<_>>(event, "sampling", not_read).flatten();
+                // Read as an object first, so one that is none refuses in
+                // the words it did, and then with its numbers whole.
+                let sampling = read::<Option<serde_json::Map<String, serde_json::Value>>>(
+                    event, "sampling", not_read,
+                )
+                .flatten()
+                .and_then(|_| read::<Json>(event, "sampling", not_read))
+                .and_then(|sampling| sampling.as_object().cloned());
                 let generation = Collector::open(held, &turn, true);
                 generation.requested = true;
                 generation.rendered = rendered;
@@ -243,9 +250,7 @@ fn weights_of(held: &Held) -> Result<&str, String> {
 
 /// The declared sampling: the block less its per-generation derived seed,
 /// which `weaver-spu-Spec` section 8.5 derives from the declared one.
-fn declared(
-    sampling: &serde_json::Map<String, serde_json::Value>,
-) -> BTreeMap<&str, &serde_json::Value> {
+fn declared(sampling: &Members) -> BTreeMap<&str, &Json> {
     sampling
         .iter()
         .filter(|(key, _)| key.as_str() != "generation_seed")
@@ -253,18 +258,12 @@ fn declared(
         .collect()
 }
 
-fn spelled(value: Option<&serde_json::Value>) -> String {
-    value.map_or_else(|| "absent".to_string(), serde_json::Value::to_string)
-}
-
 /// A run's composer as parsed, where its `load` named one.
-fn composer_of(held: &Held) -> Option<serde_json::Value> {
+fn composer_of(held: &Held) -> Option<Json> {
     held.composer
         .as_ref()
-        .and_then(|raw| serde_json::from_str(raw.get()).ok())
+        .and_then(|raw| Json::read(raw.get()).ok())
 }
-
-type Composer = serde_json::Map<String, serde_json::Value>;
 
 /// The bytes a composer names for its loop file: its `sha256`, where that
 /// is a sum as [`Sum::of`] reads one. Anything else names no bytes.
@@ -337,8 +336,8 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
         }
     }
     let (Some(l), Some(r)) = (
-        a.as_ref().and_then(serde_json::Value::as_object),
-        b.as_ref().and_then(serde_json::Value::as_object),
+        a.as_ref().and_then(Json::as_object),
+        b.as_ref().and_then(Json::as_object),
     ) else {
         return if a == b { Ok(()) } else { Err(whole()) };
     };
@@ -386,8 +385,8 @@ fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
         }
         Some(Parted::Member { key, left, right }) => Err(format!(
             "the composers differ at {key}: {} on the left run and {} on the right, over one loop file by its sha256, so the prompts are two composers'",
-            spelled(left),
-            spelled(right)
+            member(left),
+            member(right)
         )),
     }
 }
@@ -532,8 +531,8 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                     return refuse(format!(
                         "{}: the sampling differs at sampling.{key}: {} on the left, {} on the right",
                         at(index, l),
-                        spelled(ld.get(key).copied()),
-                        spelled(rd.get(key).copied())
+                        member(ld.get(key).copied()),
+                        member(rd.get(key).copied())
                     ));
                 }
             }
@@ -590,16 +589,14 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                 right,
             })
         };
-        let seed = |s: &Option<serde_json::Map<String, serde_json::Value>>| {
-            s.as_ref().and_then(|m| m.get("generation_seed")).cloned()
-        };
+        let seed = |s: &Option<Members>| s.as_ref().and_then(|m| m.get("generation_seed")).cloned();
         let (ls, rs) = (seed(&l.sampling), seed(&r.sampling));
         if ls != rs {
             return diverged(
                 None,
                 "sampling.generation_seed",
-                spelled(ls.as_ref()),
-                spelled(rs.as_ref()),
+                member(ls.as_ref()),
+                member(rs.as_ref()),
             );
         }
         let (le, re): (&[Box<RawValue>], &[Box<RawValue>]) = (

@@ -993,6 +993,32 @@ fn sampling_agrees_on_declared_members_and_not_the_generation_seed() {
     }
 }
 
+/// **A run's declared sampling agrees by its numbers' exact values**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-26: two seeds that one
+/// float holds disagree, and two spellings of one value agree.
+///
+/// Perturbation: read the sampling through `serde_json`'s value and the
+/// first pair agrees, and `7` and `7.0` do not. Watched.
+#[test]
+fn declared_sampling_agrees_by_exact_value() {
+    let full = prefix_record();
+    for (first, rest, agrees) in [
+        ("18446744073709551616", "18446744073709551617", false),
+        ("18446744073709551616", "1.8446744073709551616e19", true),
+        ("7", "7.0", true),
+        ("7.0", "7.00", true),
+    ] {
+        let seed = |n: &str| format!("\"seed\":{n}");
+        let text = full
+            .replacen("\"seed\":7", "\"seed\":FIRST", 1)
+            .replace("\"seed\":7", &seed(rest))
+            .replace("\"seed\":FIRST", &seed(first));
+        assert!(text.contains(&seed(first)) && text.contains(&seed(rest)));
+        let out = signals_from_pipe(&text, &[]);
+        assert_eq!(out.status.success(), agrees, "{first} and {rest}: {out:?}");
+    }
+}
+
 #[test]
 fn a_summary_without_a_run_names_the_older_emitter() {
     use weaver_analysis::signals::GenerationSummary;

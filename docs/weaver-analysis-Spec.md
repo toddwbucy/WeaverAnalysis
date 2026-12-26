@@ -59,6 +59,7 @@ diagnostic load, below.
     src/stream.rs     the drain, one road under every reader, section 5
     src/signals.rs    the per-position series, read on the drain, section 5
     src/dropped.rs    the members a record holds that the crate does not know, section 2
+    src/exact.rs      a member with its numbers whole, for a comparison, section 5
     src/deposit.rs    the explicitly named device and code identity, section 5
     src/runs.rs       two serving runs compared, read on the drain, section 5
     src/inventory.rs  the runs a record holds, listed on the drain, section 5
@@ -72,8 +73,8 @@ diagnostic load, below.
     src/cells.rs      the cells of an experiment, compared task by task, section 11
     src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 12
 
-Twenty-nine rows for the twenty-nine files the tree holds: `src/lib.rs` and the
-twenty-seven modules it declares beside itself, twenty-eight library files in all, and
+Thirty rows for the thirty files the tree holds: `src/lib.rs` and the
+twenty-eight modules it declares beside itself, twenty-nine library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -2191,6 +2192,62 @@ from: weaver-analysis
 to: analysis-member-not-read-refuses
 ```
 
+**Numbers compare by their exact value, as of 2026-12-26**, on the planning seat's
+ruling of 2026-12-24. `serde_json`'s value holds a number as a `u64`, an `i64` or the
+float nearest it, so `18446744073709551616` and `18446744073709551617` were one value,
+and a verb said same where the two records differ. A member that is compared is now held
+with each number as the record spelled it, and two numbers are equal where their
+spellings name one decimal value, with no float between (`src/exact.rs`). The rule, each
+choice with its reason:
+- **The spelling is no difference.** `1`, `1.0`, `1.00` and `10e-1` are one number, as
+  `100` and `1e2` are. Which of them a writer chose says nothing of the run. A zero is a
+  zero under any sign, as before.
+- **It holds wherever this crate compares a number it reads as a value**: every member
+  of a composer and every member of a laid loop beyond its three, in `compare` and in
+  `compare-runs`, at any depth; `compare-runs`' declared sampling and its derived seed;
+  and in `signals` the declared sampling a run's requests have to agree on.
+- **What changes of a pair that differs in spelling alone.** A whole number beside the
+  same one spelled with a point or an exponent, `1` and `1.0` or `100` and `1e2`, was
+  two values and refused, since the parser holds an integer and a float as two kinds.
+  It compares now. Two spellings with a point or an exponent, `1.0` and `1.00`, compared
+  and still do.
+- **A refusal and a divergence spell a number as the record did.** They wrote the value
+  the parser held, which for the two integers above is one text. So `1e2` is said as
+  `1e2`, where it was `100.0`.
+- **What the parser refuses is refused as before**, in its words: a number past a
+  float's range, `1e999`, is a member that does not read, though its value could be
+  held. To take it would be another act.
+- **One pair is said to differ that does not**: two spellings of one value whose
+  exponent is past 128 bits, which only a value below any float's least can be. It is a
+  refusal and never a false match, and no writer known makes one.
+
+**Where a number is compared otherwise, on its own ground**, each looked at on
+2026-12-26 and left:
+- **An entropy** compares as its text in `compare-runs`, so `0.5` and `0.50` part there.
+  That is this section's election (above), stricter than a value and never a false
+  match.
+- **A `residual.column`'s values** compare in `compare` by the bits of the f32 each is
+  read to. An f32 is what the engine measured and the emitter wrote, so the bar is the
+  measurement's bits, by which `0.0` and `-0.0` part.
+- **A transcript's `scale`** names a context by the f32 it narrows to, since the harness
+  keys one so (`src/transcript.rs`).
+- **`derive`'s agreement** on a member across a run's events, and an `admin.act` that
+  stands twice, compare as text: a second spelling refuses.
+- **Tokens, positions and a lineage's sequence** are integers read whole or not at all.
+- **`bar`** compares the `card` and five members of two replies by `serde_json`'s value
+  (section 9). A reply is the driver's and no record, and none of the six is a number
+  that could stand past a float's precision. One that did would compare as one.
+
+```graph
+node: analysis-numbers-compare-exactly
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-numbers-compare-exactly
+```
+
 **A loop file is matched by its sha256 and never by its path, as of 2026-12-24**, on the
 operator's approval of 2026-12-24, in `compare-runs` and in `compare`. Same bytes is the
 stronger test, and the baseline ladder compares two agents of one loop, each of which
@@ -2218,11 +2275,9 @@ The rule, each choice with its reason:
   `file` and `sha256` and no further member, so no pair of that writer's records
   answers otherwise than it did.
 - **A member is matched by its value and not by its text**, in both verbs: the order of
-  an object's keys decides nothing, and `0.0` is `-0.0`. **A known false match stands
-  here**: two numbers that differ past the precision the parser holds,
-  `18446744073709551616` and `18446744073709551617` say, have one value and compare, in
-  both verbs. The Planner ruled on 2026-12-24 that an act of its own ends it. Until 2026-12-24 `compare`
-  matched a `binary` that is no string by its text and `compare-runs` by its value.
+  an object's keys decides nothing, and a number is its exact decimal value ("Numbers
+  compare by their exact value", below). Until 2026-12-24 `compare` matched a `binary`
+  that is no string by its text and `compare-runs` by its value.
 - **The sums compare as the records spelled them.** A sum is a `sha256` that is a string
   of 64 characters, each of `0-9a-f`, in both verbs, which read the member by one reading
   (`Sum` in `src/capture.rs`). That is the digest as WeaverAgent's admin renders it, in
@@ -2501,17 +2556,16 @@ section 7).
 **What the rule does not do.** It does not ask that the composer's loop be among the
 laid loops, or that its sum be the sum of the laid loop of its name: that is the agent's
 to hold, and both are compared here, each by its own rule. It does not hold a cap to its
-range. **It does not compare an entry's other members as spelled.** They compare as the
-values this crate reads, as a composer's other members do, so two spellings of one
-value agree, two numbers past a float's precision can, and the refusal says the value
-read and not the spelling. A key given twice in an entry is read as its last, as in a
-composer. It sets no bound on `laid_loop_files`, which holds one entry for each laid
-loop at most, and the agent lays 8 at most. **The two lists are paired in one pass**,
-each being in name order, so a record of many thousands of loops costs their sum and
-not their product. `runs` does not splice `loops`. And it has no record of the agent's
-to stand on in `compare`: at the commit above a diagnostic run lays no loop and writes
-no `loops`, so the rule is held there by records built in the test, so that the two
-verbs do not part on it.
+range. **It does not compare an entry's other members as spelled.** They compare by
+value, a number by its exact one, as a composer's other members do, so two spellings of
+one value agree. A key given twice in an entry is read as its last, as in a composer. It
+sets no bound on `laid_loop_files`, which holds one entry for each laid loop at most,
+and the agent lays 8 at most. **The two lists are paired in one pass**, each being in
+name order, so a record of many thousands of loops costs their sum and not their
+product. `runs` does not splice `loops`. And it has no record of the agent's to stand on
+in `compare`: at the commit above a diagnostic run lays no loop and writes no `loops`,
+so the rule is held there by records built in the test, so that the two verbs do not
+part on it.
 
 ```graph
 node: analysis-laid-loops-match-by-their-sha256
@@ -3159,6 +3213,19 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - every drawn token is compared, watched to fail when tokens are compared only
     beside entropies; a divergence before a count difference is named, watched to
     fail when the count refuses before the walk.
+- Numbers compare by their exact value, as of 2026-12-26:
+  - over nineteen values in their several spellings, each spelling is equal to its own
+    row's and to no other's (`src/exact.rs`), watched to fail when the texts are compared,
+    when a float stands between, when a zero keeps its sign or its exponent, when the
+    zeros at an end are kept, and when the point is counted from the wrong digit;
+  - what the parser refuses is refused in its words, watched to fail when it is not
+    asked first;
+  - two integers that one float holds part, each as spelled, and two spellings of one
+    value compare: a composer's member, one inside it, a compiled loop's and a laid
+    loop's under both verbs (`tests/lens.rs`), the sampling, the derived seed and a laid
+    loop's under `compare-runs` (`tests/runs.rs`), and a run's own sampling under
+    `signals` (`tests/stream.rs`). Each watched to fail when read through a float and
+    when compared as text;
 - A member that is there and does not read refuses, as of 2026-12-24, under
   `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
   the test:

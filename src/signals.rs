@@ -24,6 +24,7 @@
 //! run in flight, and shares nothing with the lens but the road.
 
 use crate::deposit::{CodeIdentity, Deposit};
+use crate::exact::{Json, Members};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 use crate::turns::{TurnKind, Turns};
@@ -238,7 +239,7 @@ struct Run {
     prefix: Option<u64>,
     entries: Vec<usize>,
     turns: Turns,
-    sampling: Option<serde_json::Value>,
+    sampling: Option<Members>,
     weights: Option<String>,
     verdict: Option<Verdict>,
     /// The run's latest measured generation: its turn, and the entry it
@@ -416,13 +417,12 @@ impl Signals {
                 run.begin(event.turn);
                 let sampling = member("sampling").filter(|v| v.get() != "null");
                 if let Some(raw) = sampling {
-                    let Ok(mut declared) = serde_json::from_str::<
-                        serde_json::Map<String, serde_json::Value>,
-                    >(raw.get()) else {
+                    // Its numbers whole, so two declared samplings agree by
+                    // their exact values, as in `compare-runs`.
+                    let Some(Json::Object(mut declared)) = Json::read(raw.get()).ok() else {
                         return Step::Refuse(format!("run {} has unreadable sampling", event.run));
                     };
                     declared.remove("generation_seed");
-                    let declared = serde_json::Value::Object(declared);
                     if run.sampling.as_ref().is_some_and(|held| held != &declared) {
                         return Step::Refuse(format!(
                             "run {} disagrees on declared sampling",
