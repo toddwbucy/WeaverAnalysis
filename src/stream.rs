@@ -35,6 +35,10 @@ pub enum Step {
     Done,
     /// The reader refuses, naming why. The drain stops and carries it.
     Refuse(String),
+    /// The line is no event this reader reads, so it passed it over. The
+    /// drain goes on, and who holds the input counts it (`input.rs`), per
+    /// `weaver-analysis-Spec` section 2 as of 2026-12-26.
+    NotRead,
 }
 
 /// A reader over a drained record. One method, called per event in
@@ -51,7 +55,7 @@ pub trait Reader {
     fn event(&mut self, event: &Event) -> Step;
 
     fn line(&mut self, line: &str) -> Step {
-        Event::parse(line).map_or(Step::Continue, |event| self.event(&event))
+        Event::parse(line).map_or(Step::NotRead, |event| self.event(&event))
     }
 
     fn end(&mut self) -> Step {
@@ -88,10 +92,11 @@ pub enum Drained {
     Refused(String),
 }
 
-/// Drain a record's lines through a reader. **A malformed line is skipped
+/// Drain a record's lines through a reader. **A malformed line is passed over
 /// rather than fatal**, per section 2's reader rules: what a reader does
 /// not know it does not read, and a line that is not an event is exactly
-/// that.
+/// that. It is counted by no one here: a verb drains through `input.rs`,
+/// which counts it.
 pub fn drain<R: BufRead>(mut source: R, reader: &mut dyn Reader) -> Drained {
     let mut line = String::new();
     loop {
@@ -107,7 +112,7 @@ pub fn drain<R: BufRead>(mut source: R, reader: &mut dyn Reader) -> Drained {
             Err(error) => return Drained::Refused(format!("the stream failed: {error}")),
         }
         match reader.line(&line) {
-            Step::Continue => {}
+            Step::Continue | Step::NotRead => {}
             Step::Done => {
                 return match reader.end() {
                     Step::Refuse(why) => Drained::Refused(why),

@@ -550,7 +550,7 @@ impl Reader for Signals {
     fn line(&mut self, line: &str) -> Step {
         match serde_json::from_str(line) {
             Ok(event) => self.observe(event, Some(line)),
-            Err(_) => Step::Continue,
+            Err(_) => Step::NotRead,
         }
     }
 

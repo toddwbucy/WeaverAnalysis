@@ -831,10 +831,11 @@ impl Reader for Stages {
     }
 
     fn line(&mut self, line: &str) -> Step {
-        if let Ok(parsed) = serde_json::from_str::<Line>(line) {
-            self.inventory.line(line);
-            self.observe(parsed);
-        }
+        let Ok(parsed) = serde_json::from_str::<Line>(line) else {
+            return Step::NotRead;
+        };
+        self.inventory.line(line);
+        self.observe(parsed);
         Step::Continue
     }
 }

@@ -32,6 +32,11 @@
 //! alone reads its inputs uncounted, through [`read_all_uncounted`]: what it
 //! dropped of a line depends on what its projection carried of that line, so
 //! its lines are counted once, beside the projection, and not twice.
+//!
+//! **A line the verb's reader did not read is said here too**, as of
+//! 2026-12-26 ([`PassedOver`]), by its place in the input. A verb that
+//! compares refuses on one ([`Inputs::unread_refusal`]) and any other says
+//! how many beside its reading ([`Inputs::passed_over`]).
 
 use std::io::BufRead;
 
@@ -40,6 +45,7 @@ use serde::Serialize;
 use crate::dropped::Dropped;
 use crate::feed::{self, Checker, Form};
 use crate::header::{Counted, RecordRead};
+use crate::record::Event;
 use crate::stream::{Drained, Reader, Step};
 
 /// One input as read: its form, what the envelope showed where it is a
@@ -56,8 +62,77 @@ pub struct Entry {
     pub path: String,
     /// What the lines handed on held that the crate does not know.
     pub dropped: Dropped,
+    /// The lines handed on that the reader did not read.
+    pub passed: PassedOver,
     /// How many of the check's breaks the reader was told of.
     told: usize,
+}
+
+/// The lines of one input that the verb's reader did not read, per
+/// `weaver-analysis-Spec` section 2 as of 2026-12-26: a line that is not one
+/// JSON object, and one whose envelope the reader cannot read. A place is
+/// counted from 1 over every line of the input. **A blank line is none**: it
+/// is framing and holds nothing. A line a run's file check did not hand on is
+/// none either, being one of the file's breaks.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PassedOver {
+    /// How many, but for a last line cut short.
+    pub lines: u64,
+    /// The place of the first of them.
+    pub first: Option<u64>,
+    /// The place of a last line cut short, which is told apart: the input
+    /// ends in the middle of it, as a copy taken while the record was being
+    /// written does.
+    pub cut: Option<u64>,
+}
+
+impl PassedOver {
+    /// Note the line at `position`, given as read with its newline where it
+    /// has one.
+    fn note(&mut self, position: u64, raw: &[u8]) {
+        if raw.trim_ascii().is_empty() {
+            return;
+        }
+        if cut_short(raw) {
+            self.cut = Some(position);
+            return;
+        }
+        self.lines += 1;
+        self.first.get_or_insert(position);
+    }
+
+    /// What was passed over, in words that follow the input's name, or
+    /// nothing where every line was read.
+    fn said(&self) -> Option<String> {
+        let lines = self.first.map(|first| match self.lines {
+            1 => format!("holds 1 line that is not read, line {first}"),
+            lines => format!("holds {lines} lines that are not read, the first line {first}"),
+        });
+        let cut = self
+            .cut
+            .map(|line| format!("ends in the middle of a line, line {line}"));
+        match (lines, cut) {
+            (Some(lines), Some(cut)) => Some(format!("{lines}, and {cut}")),
+            (lines, cut) => lines.or(cut),
+        }
+    }
+}
+
+/// Whether a line is an input's last cut short: it has no newline, and what
+/// stands of it is the beginning of a JSON value and not a whole one. **It is
+/// asked of a line that did not read**, so it costs a record nothing. A last
+/// line that is whole and has no newline reads as before.
+fn cut_short(raw: &[u8]) -> bool {
+    if raw.ends_with(b"\n") {
+        return false;
+    }
+    match std::str::from_utf8(raw) {
+        Ok(text) => {
+            serde_json::from_str::<serde::de::IgnoredAny>(text).is_err_and(|why| why.is_eof())
+        }
+        // Cut inside a character, and never a byte that begins none.
+        Err(why) => why.error_len().is_none(),
+    }
 }
 
 /// What keeps a run's file from vouching for its run, where the reading
@@ -68,6 +143,16 @@ pub enum Flaw<'a> {
 }
 
 impl Entry {
+    /// A reader's answer to the line at `position`, a line it did not read
+    /// noted and passed.
+    fn answered(&mut self, step: Step, position: u64, raw: &[u8]) -> Step {
+        if step != Step::NotRead {
+            return step;
+        }
+        self.passed.note(position, raw);
+        Step::Continue
+    }
+
     /// Whether the input vouches for the runs it carried: a bare record
     /// always, as before, and a run's file only with its `run` line, its
     /// `end` and no break.
@@ -247,6 +332,61 @@ impl Inputs {
         .expect("a closing line serializes")
     }
 
+    /// **What a verb that does not compare says of the lines it passed
+    /// over**, in one line, or nothing where it read every one: each input
+    /// that held one by its name, with the count and the first's place, and
+    /// the place of a last line cut short.
+    pub fn passed_over(&self) -> Option<String> {
+        #[derive(Serialize)]
+        struct Said<'a> {
+            input: String,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            lines: Option<u64>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            first: Option<u64>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            cut: Option<&'a u64>,
+            sentence: String,
+        }
+        #[derive(Serialize)]
+        struct Line<'a> {
+            passed_over: Vec<Said<'a>>,
+        }
+        let passed_over: Vec<Said<'_>> = self
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let input = shown(&entry.path);
+                let sentence = format!("the input {input} {}", entry.passed.said()?);
+                Some(Said {
+                    input,
+                    lines: entry.passed.first.map(|_| entry.passed.lines),
+                    first: entry.passed.first,
+                    cut: entry.passed.cut.as_ref(),
+                    sentence,
+                })
+            })
+            .collect();
+        (!passed_over.is_empty())
+            .then(|| serde_json::to_string(&Line { passed_over }).expect("the line serializes"))
+    }
+
+    /// **The refusal of a verb that compares, where an input holds a line it
+    /// did not read**, the first such input in invocation order, or nothing.
+    /// What the record says on that line is not known, so neither a match nor
+    /// a difference is the record's, and a false match is the one answer such
+    /// a verb may never give.
+    pub fn unread_refusal(&self) -> Option<String> {
+        self.entries.iter().find_map(|entry| {
+            Some(format!(
+                "the input {} {}, so what the record says there is not known and the pair \
+                 cannot be compared",
+                shown(&entry.path),
+                entry.passed.said()?
+            ))
+        })
+    }
+
     /// The first refusal any input gives, in invocation order.
     pub fn refusal(&self, verb: &str, ends: bool) -> Option<String> {
         refusal(&self.entries, verb, ends)
@@ -373,7 +513,8 @@ pub fn drain_opened(
         inputs.records.push(source.record());
         inputs.entries.push(entry);
         match step {
-            Ok(Step::Continue) => {}
+            // A line not read is noted where it is handed on.
+            Ok(Step::Continue | Step::NotRead) => {}
             Ok(Step::Done) => stopped = true,
             Ok(Step::Refuse(why)) | Err(why) => return (Drained::Refused(why), inputs),
         }
@@ -449,7 +590,7 @@ fn drain_lines(
     entry: &mut Entry,
     checker: &mut Option<Checker>,
 ) -> Result<Step, String> {
-    let mut undecided: Vec<Vec<u8>> = Vec::new();
+    let mut undecided: Vec<(u64, Vec<u8>)> = Vec::new();
     let mut raw = Vec::new();
     let mut position = 0u64;
     let mut step = Step::Continue;
@@ -465,7 +606,7 @@ fn drain_lines(
             let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
             match feed::line_form(line) {
                 None => {
-                    undecided.push(raw.clone());
+                    undecided.push((position, raw.clone()));
                     continue;
                 }
                 Some(form) => {
@@ -473,8 +614,8 @@ fn drain_lines(
                     if form == Form::Feed {
                         *checker = Some(Checker::new());
                     }
-                    for held in std::mem::take(&mut undecided) {
-                        step = hand(path, &held, None, checker.as_mut(), reader, entry)?;
+                    for (at, held) in std::mem::take(&mut undecided) {
+                        step = hand(path, &held, at, checker.as_mut(), reader, entry)?;
                         if step != Step::Continue {
                             break;
                         }
@@ -485,7 +626,7 @@ fn drain_lines(
                 }
             }
         }
-        step = hand(path, &raw, Some(position), checker.as_mut(), reader, entry)?;
+        step = hand(path, &raw, position, checker.as_mut(), reader, entry)?;
         if step != Step::Continue {
             break;
         }
@@ -513,12 +654,12 @@ fn tell(checker: &Checker, reader: &mut dyn Reader, entry: &mut Entry, at_end: b
 
 /// One line handed on: through the feed check where the input is a run's
 /// file, as read where it is a bare record. `position` is the line's place
-/// in the input, given for a line read after the form was decided: a line
-/// held before it is of neither form, so never a feed line.
+/// in the input. **A line the reader did not read is noted by it**, and the
+/// drain goes on.
 fn hand(
     path: &str,
     raw: &[u8],
-    position: Option<u64>,
+    position: u64,
     checker: Option<&mut Checker>,
     reader: &mut dyn Reader,
     entry: &mut Entry,
@@ -548,30 +689,60 @@ fn hand(
             let mut line = String::with_capacity(body.len() + 1);
             line.push_str(body);
             line.push('\n');
-            Ok(reader.line(&line))
+            Ok(entry.answered(reader.line(&line), position, raw))
         }
         None => {
-            if let Some(position) = position
-                && feed::line_form(raw.strip_suffix(b"\n").unwrap_or(raw)) == Some(Form::Feed)
-            {
+            if feed::line_form(raw.strip_suffix(b"\n").unwrap_or(raw)) == Some(Form::Feed) {
                 return Err(bare_holds_feed_line(path, position));
             }
-            let line = std::str::from_utf8(raw)
-                .map_err(|_| "the stream failed: stream did not contain valid UTF-8".to_string())?;
+            let line = match std::str::from_utf8(raw) {
+                Ok(line) => line,
+                // A record cut inside a character ends in the middle of a
+                // line, as one cut beside it does.
+                Err(_) if cut_short(raw) => {
+                    return Ok(entry.answered(Step::NotRead, position, raw));
+                }
+                Err(_) => {
+                    return Err("the stream failed: stream did not contain valid UTF-8".to_string());
+                }
+            };
             entry.dropped.line(line);
-            Ok(reader.line(line))
+            Ok(entry.answered(reader.line(line), position, raw))
         }
     }
 }
 
 /// One input read whole, for the verbs that hold their record whole: the
-/// digest and size of the bytes as read, the record text its events make,
-/// and its entry. **The bytes are not kept beside the text**: a bare
-/// record's bytes become its text, so an input is held once.
+/// digest and size of the bytes as read, the record text its events make, and
+/// its entry. **The bytes are not kept beside the text**: a
+/// bare record's bytes become its text, so an input is held once.
 pub struct Whole {
     pub record: RecordRead,
     pub text: String,
+    /// The place in the input of each line of a run's file's text, and
+    /// nothing for a bare record, whose text is the input line for line.
+    places: Vec<u64>,
     pub entry: Entry,
+}
+
+impl Whole {
+    /// The events `record.rs` reads of the text, in landing order, and for
+    /// each line of the text whether it is one of them. **A line that is not
+    /// is noted in the entry**, so a verb parses here before it asks its
+    /// inputs what was passed over. The parse is the verb's step and not the
+    /// unwrap's, so an input unwrapped is held once.
+    pub fn events(&mut self) -> (Vec<Event>, Vec<bool>) {
+        let (events, marks) = crate::record::parse_record_marked(&self.text);
+        if events.len() < marks.len() {
+            for (at, (line, read)) in self.text.split_inclusive('\n').zip(&marks).enumerate() {
+                if !read {
+                    let place = self.places.get(at).copied().unwrap_or(at as u64 + 1);
+                    self.entry.passed.note(place, line.as_bytes());
+                }
+            }
+        }
+        (events, marks)
+    }
 }
 
 /// Read every input whole, in order, or refuse naming the first that does
@@ -623,13 +794,15 @@ fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String>
         ..Entry::default()
     };
     let record = RecordRead::of_bytes(&bytes);
+    let mut places: Vec<u64> = Vec::new();
     let text = match form {
         Form::Record => {
             if let Some(position) = feed_line_in(&bytes) {
                 return Err(bare_holds_feed_line(path, position));
             }
-            let text = String::from_utf8(bytes)
-                .map_err(|_| format!("the input {} does not read: it is not UTF-8", shown(path)))?;
+            let text = text_of(bytes, &mut entry.passed).ok_or_else(|| {
+                format!("the input {} does not read: it is not UTF-8", shown(path))
+            })?;
             if counted {
                 for line in text.lines() {
                     entry.dropped.line(line);
@@ -638,11 +811,12 @@ fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String>
             text
         }
         Form::Feed => {
-            let (events, report) = feed::read(&bytes).map_err(|refusal| {
+            let (events, report) = feed::read_placed(&bytes).map_err(|refusal| {
                 format!("the input {} is not a run's file: {refusal}", shown(path))
             })?;
             let mut text = String::new();
-            for body in events {
+            for (place, body) in events {
+                places.push(place);
                 if let Some(run) = run_of(body)
                     && !entry.runs.contains(&run)
                 {
@@ -661,8 +835,28 @@ fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String>
     Ok(Whole {
         record,
         text,
+        places,
         entry,
     })
+}
+
+/// A bare record's bytes as text, or nothing where they are not UTF-8. **A
+/// record cut inside a character ends in the middle of a line**: the line is
+/// noted and leaves the text, which holds every line before it.
+fn text_of(bytes: Vec<u8>, passed: &mut PassedOver) -> Option<String> {
+    let mut bytes = match String::from_utf8(bytes) {
+        Ok(text) => return Some(text),
+        Err(why) if why.utf8_error().error_len().is_none() => why.into_bytes(),
+        Err(_) => return None,
+    };
+    let last = bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |at| at + 1);
+    let place = bytes.iter().filter(|byte| **byte == b'\n').count() as u64 + 1;
+    passed.note(place, &bytes[last..]);
+    bytes.truncate(last);
+    String::from_utf8(bytes).ok()
 }
 
 /// The place, counted from 1 over every line, of a bare record's first

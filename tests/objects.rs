@@ -116,16 +116,16 @@ fn record() -> String {
 /// `turn`, `sequence`, `kind`, `subsystem`). Each line here would open a run
 /// or a turn, or score the run, where it was read by position, so each verb
 /// answers the record with the four lines as it answers the record without
-/// them, and says nothing of them on standard error: a line that is no event
-/// is passed over whole and not counted.
+/// them, and says of them on standard error only that it passed four lines
+/// over: a line that is no event is read by nothing and named nowhere.
 ///
 /// Perturbation: derive the trait as before on `Line` of `inventory.rs`, on
 /// `Envelope` of `transcript.rs`, on `SignalEvent` of `signals.rs` or on
 /// `Line` of `stages.rs`, and this fails under `runs`, `transcript`, `signals`
 /// or `stages`: a second run, a second
 /// turn, and a verdict the run never closed on. Each watched. `record.rs` took no array before this
-/// act, its envelope being flattened, and the verbs that read through it
-/// stand here as a guard.
+/// act, its envelope being flattened; it is an object by the same trait
+/// since 2026-12-26, and the verbs that read through it stand here for it.
 #[test]
 fn an_array_line_is_an_event_to_no_reader() {
     let scratch = Scratch::new("lines");
@@ -167,9 +167,18 @@ fn an_array_line_is_an_event_to_no_reader() {
             assert_eq!(reading(&with), reading(&without), "{arguments:?}");
         }
         // `preload`'s report names nothing of its input's bytes either.
+        let said = String::from_utf8(with.stderr).unwrap();
+        let (passed, rest): (Vec<&str>, Vec<&str>) = said
+            .lines()
+            .partition(|line| line.starts_with(r#"{"passed_over":"#));
+        assert_eq!(passed.len(), 1, "{arguments:?}: {said}");
+        assert!(passed[0].contains(r#""lines":4,"#), "{arguments:?}: {said}");
         assert_eq!(
-            String::from_utf8(with.stderr).unwrap(),
-            String::from_utf8(without.stderr).unwrap(),
+            rest,
+            String::from_utf8(without.stderr)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
             "{arguments:?}"
         );
     }

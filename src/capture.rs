@@ -525,39 +525,122 @@ pub fn laid_loop_files(left: &Laid, right: &Laid) -> Option<serde_json::Value> {
 /// place it names is a line and a column of the member's own text. It can
 /// quote the text, so it is bounded too, at twice [`SPELLED`]: the parser's
 /// own words, and as much of the text as the refusal spells.
+///
+/// **A member that holds one key twice is noted too**, at any depth, and so
+/// is a member the payload gives twice, on the planning seat's ruling of
+/// 2026-12-26: JSON does not say which of the two is meant, and until that
+/// date the last was compared with nothing said, so a `max_decodes` of 3 and
+/// then 8 agreed with an 8. A key the payload holds twice and no comparison
+/// reads is no ground: what is compared does not hold it.
 pub fn read<T: serde::de::DeserializeOwned>(
     event: &Event,
     key: &str,
     not_read: &mut Option<String>,
 ) -> Option<T> {
-    type Members<'a> = BTreeMap<std::borrow::Cow<'a, str>, &'a serde_json::value::RawValue>;
-    let said = |member: &str, text: &str, ground: &serde_json::Error| {
+    let whose = || {
         let turn = event
             .envelope
             .turn
             .as_ref()
             .map_or_else(String::new, |turn| format!(" in turn {turn}"));
+        format!("{}{turn}", event.envelope.kind)
+    };
+    let said = |member: &str, text: &str, ground: &serde_json::Error| {
         format!(
-            "{}{turn} names the {member} {}, which this crate could not read ({}), so the pair cannot be compared",
-            event.envelope.kind,
+            "{} names the {member} {}, which this crate could not read ({}), so the pair cannot be compared",
+            whose(),
             bounded(text, SPELLED, str::to_owned),
             bounded(&ground.to_string(), 2 * SPELLED, str::to_owned)
         )
     };
     let payload = event.payload.as_deref()?.get();
-    let raw = match serde_json::from_str::<Members>(payload) {
-        Ok(members) => members.get(key)?.get(),
+    let (raw, given) = match serde_json::from_str::<Named>(payload) {
+        Ok(Named(members)) => {
+            let mut named = members.iter().filter(|(name, _)| name == key);
+            (named.next_back()?.1.get(), 1 + named.count())
+        }
         Err(ground) => {
             not_read.get_or_insert_with(|| said("payload", payload, &ground));
             return None;
         }
     };
     match serde_json::from_str(raw) {
-        Ok(member) => Some(member),
+        Ok(member) => {
+            let twice = if given > 1 {
+                Some(key.to_owned())
+            } else {
+                twice(raw)
+            };
+            if let Some(twice) = twice {
+                not_read.get_or_insert_with(|| {
+                    format!(
+                        "{} names the {key} {} and gives the key {} twice, so which of the two is meant is not known and the pair cannot be compared",
+                        whose(),
+                        bounded(raw, SPELLED, str::to_owned),
+                        spelled(&Json::String(twice))
+                    )
+                });
+            }
+            Some(member)
+        }
         Err(ground) => {
             not_read.get_or_insert_with(|| said(key, raw, &ground));
             None
         }
+    }
+}
+
+/// A payload's members as given, a name given twice standing twice.
+struct Named<'a>(Vec<(String, &'a serde_json::value::RawValue)>);
+
+impl<'de> serde::Deserialize<'de> for Named<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Each;
+        impl<'de> serde::de::Visitor<'de> for Each {
+            type Value = Named<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Named<'de>, A::Error> {
+                let mut members = Vec::new();
+                while let Some(member) = map.next_entry()? {
+                    members.push(member);
+                }
+                Ok(Named(members))
+            }
+        }
+        from.deserialize_map(Each)
+    }
+}
+
+/// The first key an object of the text gives twice, at any depth, or
+/// nothing. Two spellings of one key are one, as every reading of an object
+/// has them. **The text has been read whole by here**, which bounds how deep
+/// this goes, and one that holds no object, as a turn's entropies and tokens
+/// do not, costs a search for a brace.
+fn twice(text: &str) -> Option<String> {
+    let text = text.trim_ascii();
+    let within = |member: &serde_json::value::RawValue| twice(member.get());
+    match text.as_bytes().first() {
+        Some(b'{') => {
+            let Named(members) = serde_json::from_str(text).ok()?;
+            let mut names = std::collections::BTreeSet::new();
+            members.iter().find_map(|(name, member)| {
+                if names.insert(name) {
+                    within(member)
+                } else {
+                    Some(name.clone())
+                }
+            })
+        }
+        Some(b'[') if text.contains('{') => {
+            let entries: Vec<&serde_json::value::RawValue> = serde_json::from_str(text).ok()?;
+            entries.into_iter().find_map(within)
+        }
+        _ => None,
     }
 }
 

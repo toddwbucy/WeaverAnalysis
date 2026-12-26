@@ -419,9 +419,9 @@ fn the_declaration_carries_no_retired_permission_mode() {
 /// declared-seed domain of 0 to `i64::MAX`: written as it stands it is a
 /// declaration the stack's parser refuses, and derive answered it as whole.
 ///
-/// Perturbation: let `carried` cross an integer past `i64::MAX` as a float
-/// and drop the seed's integer check, and this derives. Watched under exactly
-/// that change.
+/// Perturbation: read the number as a float where it is no `i64`, and drop
+/// the seed's integer check, and this derives. Watched under exactly that
+/// change.
 #[test]
 fn a_seed_past_the_declarations_integer_refuses() {
     let source = SOURCE.replace("451234785645", "9223372036854775808");
@@ -432,6 +432,43 @@ fn a_seed_past_the_declarations_integer_refuses() {
             assert_eq!(met, "9223372036854775808");
         }
         other => panic!("a seed past i64::MAX refuses naming the member, got {other:?}"),
+    }
+}
+
+/// **No number is declared as the nearest float to it**: a capacity and a
+/// per-turn ceiling that are no integer refuse naming the member and the
+/// number as spelled, as the seed does. Until 2026-12-26 each was declared as
+/// `16384.0`, a value the record does not carry.
+///
+/// Perturbation: read the number as a float where it is no `i64` and this
+/// derives.
+#[test]
+fn a_number_that_is_no_integer_is_not_declared() {
+    for (key, member) in [
+        ("capacity", "tunable-values.context-capacity"),
+        ("max_tokens", "tunable-values.max-tokens-per-turn"),
+    ] {
+        let mut source = String::new();
+        let mut landed = 0;
+        for line in SOURCE.lines() {
+            let mut line = line.to_owned();
+            if let Some(at) = line.find(&format!(r#""{key}""#)) {
+                let digits = line[at..].find(|c: char| c.is_ascii_digit()).unwrap() + at;
+                let end = line[digits..].find(|c: char| !c.is_ascii_digit()).unwrap() + digits;
+                line.replace_range(digits..end, "16384.000000000000001");
+                landed += 1;
+            }
+            source.push_str(&line);
+            source.push('\n');
+        }
+        assert!(landed > 0, "the {key} landed in the record");
+        match weaver_analysis::derive(&parse_record(&source), &inputs()) {
+            Err(DeriveRefusal::MemberUncarried { member: named, met }) => {
+                assert_eq!(named, member);
+                assert_eq!(met, "16384.000000000000001");
+            }
+            other => panic!("{key} refuses naming the member, got {other:?}"),
+        }
     }
 }
 

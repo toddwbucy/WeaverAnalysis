@@ -212,47 +212,18 @@ pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, Derive
     Ok(toml::to_string(&declaration).expect("a table of strings, numbers and tables writes"))
 }
 
-/// A number the record spells as JSON text, as the TOML value the declaration
-/// carries, refused by name where it is not a number or the declaration's
-/// integer cannot hold it.
+/// An integer the record spells as JSON text, as the TOML value the
+/// declaration carries, refused by name where the declaration's integer cannot
+/// hold it. **Every number derived is a count or a seed, so none is read as a
+/// float**, as of 2026-12-26: a float is the nearest value its type holds, and
+/// a capacity of `16384.000000000000001` was declared as `16384.0`, a value
+/// the record does not carry.
 fn number(json: &str, member: &'static str) -> Result<toml::Value, DeriveRefusal> {
-    let value: serde_json::Value =
-        serde_json::from_str(json).map_err(|_| DeriveRefusal::MemberUncarried {
-            member,
-            met: json.to_string(),
-        })?;
-    match carried(value) {
-        Ok(number @ (toml::Value::Integer(_) | toml::Value::Float(_))) => Ok(number),
-        _ => Err(DeriveRefusal::MemberUncarried {
+    match serde_json::from_str::<i64>(json) {
+        Ok(number) => Ok(number.into()),
+        Err(_) => Err(DeriveRefusal::MemberUncarried {
             member,
             met: json.to_string(),
         }),
     }
-}
-
-/// A decoded JSON value as the TOML value that carries it: each string and
-/// number the value the record carries. `Err` names what TOML cannot carry:
-/// a `null`, and an integer past `i64::MAX`, which would otherwise cross as a
-/// float and change the value.
-fn carried(value: serde_json::Value) -> Result<toml::Value, String> {
-    Ok(match value {
-        serde_json::Value::Null => return Err("null".into()),
-        serde_json::Value::Bool(b) => b.into(),
-        serde_json::Value::Number(n) => match n.as_i64() {
-            Some(i) => i.into(),
-            None if n.is_f64() => n.as_f64().expect("an f64 number").into(),
-            None => return Err(n.to_string()),
-        },
-        serde_json::Value::String(s) => s.into(),
-        serde_json::Value::Array(items) => {
-            toml::Value::Array(items.into_iter().map(carried).collect::<Result<_, _>>()?)
-        }
-        serde_json::Value::Object(members) => {
-            let mut table = toml::Table::new();
-            for (key, member) in members {
-                table.insert(key, carried(member)?);
-            }
-            table.into()
-        }
-    })
 }
