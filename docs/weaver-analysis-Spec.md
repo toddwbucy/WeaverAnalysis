@@ -1208,7 +1208,9 @@ operator and never a pick, **a derived member the record does not carry refuses 
 way** rather than defaulting, and **a member the record carries and the declaration
 cannot refuses the same way**: a `null`, which TOML has no spelling for, and a number
 past the declaration's integer, a seed past `i64::MAX` among them per
-`determinism-matrix-Spec` section 4. Completeness is claim-relative here exactly as it
+`determinism-matrix-Spec` section 4. **So does a number that is no integer**, as of
+2026-12-26: the seed, the ceiling and the capacity are the numbers derived, each an
+integer, and a float would be declared as the nearest value its type holds. Completeness is claim-relative here exactly as it
 is at input identity, and the claim is the whole declaration. The rule reaches the
 derived members alone - the fixed and analyst-supplied members below come from no record
 and refuse on no absence.
