@@ -42,16 +42,31 @@ pub const EXITS: [i64; 3] = [1, 3, 4];
 /// The scorer's `reply_reason` for a reply cut at the cap.
 pub const CUT: &str = "stop_limit";
 
-/// The exact two-sided McNemar p on the discordant pairs: `lost` tasks the
-/// baseline passed and we failed, `gained` the reverse. Under the null each
-/// discordant pair falls either way with probability one half, so the p is
-/// twice the lower binomial tail at the smaller count, at most 1, and 1
-/// where no pair is discordant. The tail is summed in log space, so a count
-/// of a thousand pairs neither underflows nor loses its small terms.
-pub fn mcnemar(lost: u64, gained: u64) -> f64 {
+/// **The exact two-sided McNemar p on the discordant pairs, and its base-10
+/// logarithm**: `lost` tasks the baseline passed and we failed, `gained` the
+/// reverse. Under the null each discordant pair falls either way with
+/// probability one half, so the p is twice the lower binomial tail at the
+/// smaller count, at most 1, and 1 where no pair is discordant. The tail is
+/// summed in log space, so a count of a thousand pairs neither underflows nor
+/// loses its small terms.
+///
+/// The logarithm is taken from the same sum and not from the p: a p below the
+/// least number an f64 holds is written `0.0`, and its logarithm still says
+/// how small it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Exact {
+    pub p: f64,
+    pub log10_p: f64,
+}
+
+/// The test itself, [`Exact`].
+pub fn exact(lost: u64, gained: u64) -> Exact {
     let n = lost + gained;
     if n == 0 {
-        return 1.0;
+        return Exact {
+            p: 1.0,
+            log10_p: 0.0,
+        };
     }
     let k = lost.min(gained);
     let ln_whole = n as f64 * std::f64::consts::LN_2;
@@ -65,7 +80,20 @@ pub fn mcnemar(lost: u64, gained: u64) -> f64 {
     }
     let top = terms.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let sum: f64 = terms.iter().map(|term| (term - top).exp()).sum();
-    (2.0 * (top + sum.ln()).exp()).min(1.0)
+    let ln_tail = top + sum.ln();
+    let p = (2.0 * ln_tail.exp()).min(1.0);
+    // A p of 1 has the logarithm 0 and no rounding of the sum beside it.
+    let log10_p = if p == 1.0 {
+        0.0
+    } else {
+        (ln_tail + std::f64::consts::LN_2) / std::f64::consts::LN_10
+    };
+    Exact { p, log10_p }
+}
+
+/// The p alone.
+pub fn mcnemar(lost: u64, gained: u64) -> f64 {
+    exact(lost, gained).p
 }
 
 /// The manifest the scoring step writes. Paths that are not absolute stand
@@ -480,10 +508,10 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
     for (index, scored) in scored_passes.iter().enumerate() {
         let pass = index + 1;
         let (lost, gained, flipped) = against(scored, &baseline, |s| Some(s.passed));
-        let p = mcnemar(lost, gained);
+        let Exact { p, log10_p } = exact(lost, gained);
         let holds = p >= ALPHA;
         text.push_str(&format!(
-            "pass {pass} against {BASELINE}: lost {lost}, gained {gained}, p = {p:.6}, {}\n",
+            "pass {pass} against {BASELINE}: lost {lost}, gained {gained}, p = {p:.6}, log10_p = {log10_p:.3}, {}\n",
             if holds { "holds" } else { "fails" }
         ));
         let mut flips = Vec::new();
@@ -515,17 +543,18 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
             && baseline.values().any(|s| s.base.is_some())
         {
             let (lost, gained, _) = against(scored, &baseline, |s| s.base);
-            let p = mcnemar(lost, gained);
+            let Exact { p, log10_p } = exact(lost, gained);
             text.push_str(&format!(
                 "pass {pass} base_status against {BASELINE}'s, recorded, not judged: \
-                 lost {lost}, gained {gained}, p = {p:.6}\n"
+                 lost {lost}, gained {gained}, p = {p:.6}, log10_p = {log10_p:.3}\n"
             ));
-            json!({"lost": lost, "gained": gained, "p": p})
+            json!({"lost": lost, "gained": gained, "p": p, "log10_p": log10_p})
         } else {
             Value::Null
         };
         tests.push(json!({
-            "pass": pass, "lost": lost, "gained": gained, "p": p, "holds": holds,
+            "pass": pass, "lost": lost, "gained": gained, "p": p, "log10_p": log10_p,
+            "holds": holds,
             "flips": flips, "base_status": base,
         }));
     }

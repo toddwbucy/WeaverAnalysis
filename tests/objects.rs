@@ -120,8 +120,9 @@ fn record() -> String {
 /// is passed over whole and not counted.
 ///
 /// Perturbation: derive the trait as before on `Line` of `inventory.rs`, on
-/// `Envelope` of `transcript.rs` or on `SignalEvent` of `signals.rs`, and
-/// this fails under `runs`, `transcript` or `signals`: a second run, a second
+/// `Envelope` of `transcript.rs`, on `SignalEvent` of `signals.rs` or on
+/// `Line` of `stages.rs`, and this fails under `runs`, `transcript`, `signals`
+/// or `stages`: a second run, a second
 /// turn, and a verdict the run never closed on. Each watched. `record.rs` took no array before this
 /// act, its envelope being flattened, and the verbs that read through it
 /// stand here as a guard.
@@ -141,8 +142,9 @@ fn an_array_line_is_an_event_to_no_reader() {
     }
     let plain = scratch.write("plain.ndjson", &plain);
     let arrays = scratch.write("arrays.ndjson", &arrays);
-    let verbs: [&[&str]; 6] = [
+    let verbs: [&[&str]; 7] = [
         &["runs"],
+        &["stages", "--docs", "d"],
         &["transcript"],
         &["signals"],
         &["acts"],

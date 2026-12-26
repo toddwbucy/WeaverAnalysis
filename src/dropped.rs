@@ -165,6 +165,11 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     ("message.assistant", &["role", "content"]),
     ("message.tool_result", &["role", "content"]),
     ("message.restored", &["*"]),
+    ("tool.call.started", &["name", "arguments"]),
+    (
+        "tool.call.completed",
+        &["outcome", "content", "reason", "detail", "partial", "by"],
+    ),
     ("model.context", &["scale", "prefix"]),
     (
         "model.request",

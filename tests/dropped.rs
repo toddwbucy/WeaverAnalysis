@@ -105,6 +105,31 @@ fn record(load: &str, more: &str, flushes: &[&str]) -> String {
         ),
         (
             "t-1",
+            "tool.call.started",
+            r#"{"name":"run_python","arguments":"{}"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"killed","partial":null,"by":"clock"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"result","content":"{}"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"refused","reason":"{}"}"#,
+        ),
+        (
+            "t-1",
+            "tool.call.completed",
+            r#"{"outcome":"errored","detail":"{}"}"#,
+        ),
+        (
+            "t-1",
             "turn.closed",
             r#"{"close":"clean","reply":{"decode":1}}"#,
         ),
@@ -130,6 +155,7 @@ fn verbs(path: &str) -> Vec<Vec<&str>> {
         vec!["runs", path],
         vec!["acts", path],
         vec!["transcript", path],
+        vec!["stages", path, "--docs", "any"],
         vec!["signals", path],
         vec!["derive", path, "--as", "d", "--devices", "0"],
         vec!["preload", path, "-"],
@@ -200,7 +226,8 @@ fn every_verb_names_what_the_crate_does_not_know() {
 
 /// **A member known and not read is not dropped, and where nothing is
 /// dropped nothing is said**: the envelope's `subsystem`, `causal_parent` and
-/// two clocks, the load's `schema`, `turn.started`'s `request`, and the whole
+/// two clocks, the load's `schema`, `turn.started`'s `request`, a tool call's
+/// `partial`, `reason` and `detail`, and the whole
 /// payload of a `loop.ask` and a `save_point`.
 ///
 /// Perturbation: take any of them from the known members and this fails;
@@ -893,6 +920,7 @@ fn a_line_with_no_session_is_counted_and_a_line_that_is_no_event_is_not() {
         vec!["runs", path.as_str()],
         vec!["signals", path.as_str()],
         vec!["transcript", path.as_str()],
+        vec!["stages", path.as_str()],
     ] {
         let out = verb(&arguments);
         let lines = said(&out);
@@ -1382,11 +1410,12 @@ const ACT: &str = r#"{"act":"0123456789abcdef","verb":"load","answer":"loaded","
 /// a `flush` and an `admin.act` without one reach none of them. `acts`
 /// counted no act and said nothing of the one it passed over until
 /// 2026-12-24. **A verb whose reader asks none says no such row**: `runs`,
-/// `signals` and `transcript` read both lines, and their line is as it was.
+/// `signals`, `transcript` and `stages` read both lines, and their line is as
+/// it was.
 /// Standard output is the same either way.
 ///
 /// Perturbations: ask no `session` of any reader's count and the first three
-/// say nothing; answer that every reader asks one and the last three name
+/// say nothing; answer that every reader asks one and the last four name
 /// the two events. Each watched.
 #[test]
 fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
@@ -1415,7 +1444,7 @@ fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
         assert!(out.status.success(), "{arguments:?}: {lines:?}");
         assert!(!out.stdout.is_empty(), "{arguments:?} wrote its reading");
         let more = usize::from(matches!(arguments[0], "signals" | "preload"));
-        if matches!(arguments[0], "runs" | "signals" | "transcript") {
+        if matches!(arguments[0], "runs" | "signals" | "transcript" | "stages") {
             assert_eq!(lines.len(), more, "{arguments:?}: {lines:?}");
             continue;
         }
@@ -1437,7 +1466,7 @@ fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
 /// under `acts` and under `preload`, each naming how many events it passed
 /// over, and the refusal stands alone. Until 2026-12-24 `acts` answered "the
 /// record holds no run" and `preload` "the record holds no event", of a
-/// record that holds a run of fifteen events. `derive` names the member, as
+/// record that holds a run. `derive` names the member, as
 /// it did.
 ///
 /// Perturbation: answer either verb's refusal as it was and this fails.

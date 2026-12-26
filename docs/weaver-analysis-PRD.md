@@ -59,6 +59,13 @@ that an arm which looks a library's documents up can be scored against the sort.
 `failures` reads no trace. Its input is the failure text the scoring side writes, and
 its rules are a closed table (`weaver-analysis-Spec` section 10).
 
+**It also compares the cells of an experiment task by task, as of 2026-12-24**, on the
+planning seat's request of that date. `compare-cells` reads two or more scoring files
+and writes each task's verdict in each cell, the exact paired test for a pair of cells,
+and each cell's pass rate with its interval. It reads no trace and judges nothing: no
+bar is approved for it, and the cells are the operator's to rule
+(`weaver-analysis-Spec` section 11).
+
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
 and the agent holds neither: it reads a finished record Weaver Web hands it, preloads it
@@ -134,7 +141,8 @@ ruling of 2026-11-26). This crate reads a copy and changes nothing it reads.
 
 **Not the scorer.** `bar` scores no reply. A scorer's results are its input, and it
 judges them against the bar (`weaver-analysis-Spec` section 9). `failures` scores none
-either: it says how a task the scorer failed did fail (section 10).
+either: it says how a task the scorer failed did fail (section 10). Nor does
+`compare-cells`: it compares what a scorer wrote (section 11).
 
 **Not an organ.** An organ governs a domain and holds a duplex channel with
 the harness, both properties and neither alone. This crate has neither. It

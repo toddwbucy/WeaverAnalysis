@@ -219,9 +219,9 @@ fn the_real_file_against_itself_holds_with_p_of_one() {
     contains_all(
         &text,
         &[
-            "pass 1 against s121: lost 0, gained 0, p = 1.000000, holds\n",
-            "pass 1 base_status against s121's, recorded, not judged: lost 0, gained 0, p = 1.000000\n",
-            "pass 2 against s121: lost 0, gained 0, p = 1.000000, holds\n",
+            "pass 1 against s121: lost 0, gained 0, p = 1.000000, log10_p = 0.000, holds\n",
+            "pass 1 base_status against s121's, recorded, not judged: lost 0, gained 0, p = 1.000000, log10_p = 0.000\n",
+            "pass 2 against s121: lost 0, gained 0, p = 1.000000, log10_p = 0.000, holds\n",
             "pass 1 against pass 2: 0 differences in answer, reason, stop_type, truncated, failed, 0 tasks on the same card in both passes\n",
             "cut at the cap of 1024 where s121 was not: 0\n",
             "gate closes not answered (bar item 4): 0\n",
@@ -241,6 +241,8 @@ fn the_real_file_against_itself_holds_with_p_of_one() {
     let one = &json["configurations"][0];
     for pass in 0..2 {
         assert_eq!(one["against_baseline"][pass]["p"], 1.0);
+        assert_eq!(one["against_baseline"][pass]["log10_p"], 0.0);
+        assert_eq!(one["against_baseline"][pass]["base_status"]["log10_p"], 0.0);
         assert_eq!(one["against_baseline"][pass]["flips"], json!([]));
     }
     assert_eq!(one["pass_differences"], json!([]));
@@ -310,7 +312,7 @@ fn every_planted_fault_is_found_and_named() {
     contains_all(
         &text,
         &[
-            "pass 1 against s121: lost 1, gained 1, p = 1.000000, holds\n",
+            "pass 1 against s121: lost 1, gained 1, p = 1.000000, log10_p = 0.000, holds\n",
             "  flip, lost: HumanEval/0 ours \"fail\" s121 \"pass\"\n    ours:  \"reply to HumanEval/0\"\n    s121:  \"reply to HumanEval/0\"\n",
             "  flip, gained: HumanEval/10 ours \"pass\" s121 \"fail\"\n",
             "pass 1 against pass 2: 1 differences in answer, reason, stop_type, truncated, failed, 1 tasks on the same card in both passes\n",
@@ -465,10 +467,34 @@ fn bar_item_4_fails_and_a_cut_or_an_err_only_names() {
 #[test]
 fn the_bar_falls_where_the_p_does() {
     for (lost, failing, mirrored, code, p) in [
-        (6, [true, true], false, 1, "0.031250, fails"),
-        (5, [true, true], false, 0, "0.062500, holds"),
-        (6, [false, true], false, 1, "0.031250, fails"),
-        (6, [true, true], true, 1, "0.031250, fails"),
+        (
+            6,
+            [true, true],
+            false,
+            1,
+            "0.031250, log10_p = -1.505, fails",
+        ),
+        (
+            5,
+            [true, true],
+            false,
+            0,
+            "0.062500, log10_p = -1.204, holds",
+        ),
+        (
+            6,
+            [false, true],
+            false,
+            1,
+            "0.031250, log10_p = -1.505, fails",
+        ),
+        (
+            6,
+            [true, true],
+            true,
+            1,
+            "0.031250, log10_p = -1.505, fails",
+        ),
     ] {
         let dir = dir(&format!("p-{lost}-{}-{mirrored}", failing[0]));
         let tasks: Vec<String> = (0..8).map(|i| format!("t/{i}")).collect();
@@ -712,4 +738,40 @@ fn the_exact_mcnemar_p_is_the_table_s() {
     }
     assert!(mcnemar(520, 596) < 0.05);
     assert!(mcnemar(530, 586) >= 0.05);
+}
+
+/// **The p's logarithm says its size where the p cannot.** Past 1,075
+/// discordant pairs all one way the p is below the least number an f64 holds
+/// and is `0.0`, and the logarithm stands. Each value is computed apart in
+/// exact integers and 60-digit decimals. It is exactly 0 where the p is 1,
+/// and is the logarithm of the p where an f64 holds it.
+///
+/// Perturbation: take the logarithm of the p itself; leave out the factor of
+/// two; answer the natural logarithm. Each fails this. Watched under each.
+#[test]
+fn the_logarithm_says_the_size_of_a_p_too_small_to_write() {
+    use weaver_analysis::bar::exact;
+    for (lost, gained, log10) in [
+        (1, 9, -1.667_877_275_817_605_8),
+        (0, 6, -1.505_149_978_319_906),
+        (40, 60, -1.244_979_840_966_239_8),
+        (520, 596, -1.606_944_985_127_701),
+        (0, 1000, -300.728_965_668_317_2),
+        (0, 1076, -323.607_245_338_779_8),
+        (0, 1200, -360.934_964_801_113_45),
+        (100, 1400, -293.038_663_402_203_6),
+    ] {
+        for read in [exact(lost, gained), exact(gained, lost)] {
+            let off = (read.log10_p - log10).abs();
+            assert!(off <= 1e-10, "{lost} {gained}: {}", read.log10_p);
+            if read.p > 1e-300 {
+                assert!((read.p.log10() - read.log10_p).abs() <= 1e-10);
+            }
+        }
+    }
+    assert_eq!(exact(0, 1200).p, 0.0, "below the least f64");
+    for (lost, gained) in [(0, 0), (5, 5), (0, 1), (558, 558)] {
+        let read = exact(lost, gained);
+        assert_eq!((read.p, read.log10_p), (1.0, 0.0), "{lost} {gained}");
+    }
 }

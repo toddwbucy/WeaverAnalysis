@@ -161,14 +161,17 @@ pub struct Turns {
 }
 
 impl Turns {
-    /// One line of the run, in landing order.
+    /// One line of the run, in landing order. **The answer is whether it
+    /// follows the line before it**, for a reader that holds a state of its
+    /// own from one line to a later one: past a missing line such a state may
+    /// be of something that was lost.
     pub fn observe(
         &mut self,
         kind: &str,
         turn: Option<&str>,
         sequence: &str,
         payload: Option<&RawValue>,
-    ) {
+    ) -> bool {
         self.replay |= kind == "replay.opened";
         let sequence: Option<u64> = sequence.parse().ok();
         let follows = match (self.last, sequence) {
@@ -211,7 +214,7 @@ impl Turns {
                 if matches!(kind, "turn.started" | "turn.closed") {
                     self.open = None;
                 }
-                return;
+                return follows;
             }
         };
         let held = &mut self.turns[at];
@@ -234,6 +237,7 @@ impl Turns {
             "model.output" => held.generated = true,
             _ => {}
         }
+        follows
     }
 
     fn judged(&self, at: usize) -> TurnKind {
@@ -262,6 +266,21 @@ impl Turns {
     /// lines carry.
     pub fn apart(&self, turn: Option<&str>) -> Option<TurnKind> {
         self.kind(turn?).filter(|kind| *kind != TurnKind::Loop)
+    }
+
+    /// Whether the copy holds a turn whole: its `turn.started` is the first
+    /// line that names it, its `turn.closed` landed, and no line of the run
+    /// failed to follow the one before it while the turn's bracket was the
+    /// open one. It is the ground on which the rule above reads an absence,
+    /// given to a reader that reads one of its own. **A line lost is laid to
+    /// the open bracket alone**, the turn last started, until a close lands:
+    /// of two turns open at once only the later is checked. The harness runs
+    /// one turn at a time, so no writer known leaves two open.
+    pub fn whole(&self, turn: &str) -> bool {
+        self.at.get(turn).is_some_and(|at| {
+            let turn = &self.turns[*at];
+            turn.whole && turn.close.is_some()
+        })
     }
 
     /// The distinct turns the run's lines name.
