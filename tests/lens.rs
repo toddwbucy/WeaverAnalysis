@@ -1,4 +1,5 @@
 //! conforms: analysis-member-not-read-refuses
+//! conforms: analysis-numbers-compare-exactly
 //! conforms: analysis-control-gates-the-reading
 //! conforms: analysis-captures-compare-exactly
 //! conforms: analysis-threaded-head-is-bit-identical
@@ -19,6 +20,10 @@ use weaver_analysis::{
 const CERTIFIED: &str = include_str!("fixtures/columns-a.ndjson");
 const REPEAT: &str = include_str!("fixtures/columns-b.ndjson");
 
+fn json(text: &str) -> weaver_analysis::exact::Json {
+    weaver_analysis::exact::Json::read(text).expect("the test's JSON")
+}
+
 /// The two fixtures predate the `load` event naming its composer and its
 /// member, which the harness has done since 2026-09-03, so a comparison of
 /// them refuses as mute by `weaver-analysis-Spec` section 5. The tests of
@@ -26,7 +31,7 @@ const REPEAT: &str = include_str!("fixtures/columns-b.ndjson");
 /// carried, the worker binary with no loop file and the member not standing.
 fn named(record: &str) -> Capture {
     let mut capture = Capture::of(&parse_record(record));
-    capture.provenance = Provenance::of(&serde_json::json!({"binary": "worker"}), false);
+    capture.provenance = Provenance::of(&json(r#"{"binary":"worker"}"#), false);
     capture
 }
 
@@ -57,11 +62,9 @@ fn two_captures_compare_only_under_one_loop_and_one_member() {
 
     let mut other_loop = named(REPEAT);
     other_loop.provenance = Provenance::of(
-        &serde_json::json!({
-            "binary": "pyworker",
-            "file": "/usr/local/libexec/weaver/loops/alpha_loop.py",
-            "sha256": "5d34b9df996815d9f228a70f0d38f5dbbb17a878ed5ded578c5e87ec3071cc00",
-        }),
+        &json(
+            r#"{"binary":"pyworker","file":"/usr/local/libexec/weaver/loops/alpha_loop.py","sha256":"5d34b9df996815d9f228a70f0d38f5dbbb17a878ed5ded578c5e87ec3071cc00"}"#,
+        ),
         false,
     );
     match compare(&named(CERTIFIED), &other_loop) {
@@ -1940,8 +1943,7 @@ fn the_composer_is_read_before_the_laid_loops_and_they_before_the_member() {
 
     let lays = |record: &str, loops: &str| {
         let mut capture = named(record);
-        let loops: serde_json::Value = serde_json::from_str(loops).expect("the test's JSON");
-        capture.laid = weaver_analysis::capture::Laid::of(Some(&loops));
+        capture.laid = weaver_analysis::capture::Laid::of(Some(&json(loops)));
         capture
     };
     let a = lays(CERTIFIED, &left);
@@ -2669,4 +2671,94 @@ fn the_read_follows_the_index_and_verifies_each_shard() {
             .len(),
         1
     );
+}
+
+/// Two integers past a `u64` that differ in their last digit alone. An f64
+/// holds one value for both.
+const PAST: [&str; 2] = ["18446744073709551616", "18446744073709551617"];
+
+/// **Numbers compare by their exact value in both verbs**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-26: a composer's member
+/// over one sum, a composer that names none, a number inside a member, and a
+/// member of a laid loop. Two that differ past a float's precision refuse,
+/// each said as its record spelled it, and two spellings of one value
+/// compare. `1` and `1.0` refused until that date, an integer and a float
+/// having been two kinds.
+///
+/// Perturbation: read either member through `serde_json`'s value and the two
+/// integers compare; compare by the text and the pairs of one value refuse.
+/// Each watched.
+#[test]
+fn numbers_compare_by_their_exact_value_in_both_verbs() {
+    let summed = |n: &str| format!(r#"{{"binary":"w","seed":{n},"sha256":"{SUM_ONE}"}}"#);
+    let inside = |n: &str| format!(r#"{{"binary":"w","deep":[{{"n":{n}}}],"sha256":"{SUM_ONE}"}}"#);
+    let compiled = |n: &str| format!(r#"{{"binary":"w","seed":{n}}}"#);
+    let loops = |n: &str| {
+        list(&[&laid("default", LAID_ONE, SUM_ONE, 8).replace(":8}", &format!(":{n}}}"))])
+    };
+    let one = file_loop(PATH_ONE, SUM_ONE);
+    let both = |name: &str, left: &str, right: &str| {
+        [
+            compare_under(&format!("exact-{name}"), left, right),
+            compare_runs_under(&format!("exact-runs-{name}"), left, right),
+        ]
+    };
+    let [a, b] = PAST;
+    for (name, left, right, said) in [
+        (
+            "summed",
+            summed(a),
+            summed(b),
+            format!("the composers differ at seed: {a} on the left"),
+        ),
+        (
+            "inside",
+            inside(a),
+            inside(b),
+            format!(r#"the composers differ at deep: [{{"n":{a}}}] on the left"#),
+        ),
+        (
+            "compiled",
+            compiled(a),
+            compiled(b),
+            format!(r#"the composers differ: {{"binary":"w","seed":{a}}} composed the left"#),
+        ),
+    ] {
+        for out in both(name, &left, &right) {
+            let detail = detail_of(&out);
+            assert!(detail.starts_with(&said), "{detail}");
+            assert!(detail.contains(b), "the right's own digits: {detail}");
+        }
+    }
+    let said = detail(&laid_under(
+        (&one, Some(&loops(a))),
+        (&one, Some(&loops(b))),
+    ));
+    assert!(
+        said.contains(&format!(
+            "in max_decodes: {a} on the left record and {b} on"
+        )),
+        "{said}"
+    );
+    for (at, (x, y)) in [
+        ("1", "1.0"),
+        ("1.0", "1.00"),
+        ("1e2", "100"),
+        (a, "1.8446744073709551616e19"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (kind, of) in [
+            ("summed", &summed as &dyn Fn(&str) -> String),
+            ("inside", &inside),
+            ("compiled", &compiled),
+        ] {
+            for out in both(&format!("{kind}-{at}"), &of(x), &of(y)) {
+                assert_eq!(out.status.code(), Some(0), "{kind}: {x} and {y}: {out:?}");
+            }
+        }
+        let out = laid_under((&one, Some(&loops(x))), (&one, Some(&loops(y))));
+        assert_eq!(out.status.code(), Some(0), "{x} and {y}: {out:?}");
+    }
 }

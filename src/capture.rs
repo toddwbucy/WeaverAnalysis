@@ -1,4 +1,5 @@
 //! conforms: analysis-member-not-read-refuses
+//! conforms: analysis-numbers-compare-exactly
 //! conforms: analysis-captures-compare-exactly
 //! conforms: analysis-compare-refuses-across-loops-and-members
 //! conforms: analysis-loop-file-matches-by-its-sha256
@@ -28,6 +29,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::exact::{Json, Members};
 use crate::record::{Event, value_at};
 
 /// One sampled position's columns, keyed by the turn beside the position:
@@ -72,11 +74,9 @@ const SPELLED: usize = 64;
 /// one. **The count stands ahead of the part**, as of 2026-12-26: the first
 /// 64 characters of a longer string can be a sum's, and one copied from a
 /// refusal should be read as a part first.
-fn spelled(member: &serde_json::Value) -> String {
+fn spelled(member: &Json) -> String {
     match member {
-        serde_json::Value::String(text) => {
-            bounded(text, SPELLED, |part| serde_json::json!(part).to_string())
-        }
+        Json::String(text) => bounded(text, SPELLED, |part| serde_json::json!(part).to_string()),
         other => bounded(&other.to_string(), SPELLED, str::to_owned),
     }
 }
@@ -109,11 +109,11 @@ impl<'a> Sum<'a> {
     /// is not folded**: sums compare as the records spelled them, and an
     /// upper-case spelling is refused as no sum and never matched to its
     /// lower-case twin on a reading of this crate's.
-    pub fn of(member: Option<&'a serde_json::Value>) -> Self {
+    pub fn of(member: Option<&'a Json>) -> Self {
         match member {
-            None | Some(serde_json::Value::Null) => Sum::None,
-            Some(serde_json::Value::String(text)) if text.is_empty() => Sum::None,
-            Some(serde_json::Value::String(text))
+            None | Some(Json::Null) => Sum::None,
+            Some(Json::String(text)) if text.is_empty() => Sum::None,
+            Some(Json::String(text))
                 if text.len() == 64
                     && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
             {
@@ -152,10 +152,10 @@ impl<'a> File<'a> {
     /// `file` but a `null` for a path and `compare` took one that is no
     /// string for none named, so one pair refused under one verb and
     /// compared under the other.
-    pub fn of(member: Option<&'a serde_json::Value>) -> Self {
+    pub fn of(member: Option<&'a Json>) -> Self {
         match member {
-            None | Some(serde_json::Value::Null) => File::None,
-            Some(serde_json::Value::String(path)) => File::Named(path),
+            None | Some(Json::Null) => File::None,
+            Some(Json::String(path)) => File::Named(path),
             Some(other) => File::Other(spelled(other)),
         }
     }
@@ -184,7 +184,7 @@ pub struct LaidLoop {
     pub file: Option<String>,
     /// Every other member of the entry, `max_decodes` and any member this
     /// crate does not know among them.
-    pub rest: serde_json::Map<String, serde_json::Value>,
+    pub rest: Members,
 }
 
 /// What a `load` says of the loops laid for its run, per
@@ -246,11 +246,11 @@ impl Laid {
     /// Names order as the agent orders them, byte by byte. **A name is not
     /// held to the agent's grammar**: it compares as spelled, whatever it
     /// spells.
-    pub fn of(member: Option<&serde_json::Value>) -> Laid {
+    pub fn of(member: Option<&Json>) -> Laid {
         let unread = "is not one this crate reads";
         let entries = match member {
-            None | Some(serde_json::Value::Null) => return Laid::default(),
-            Some(serde_json::Value::Array(entries)) => entries,
+            None | Some(Json::Null) => return Laid::default(),
+            Some(Json::Array(entries)) => entries,
             Some(other) => {
                 return Laid::Other(format!(
                     "names its loops as {}, which is not a list, so the list {unread}",
@@ -267,8 +267,8 @@ impl Laid {
                 ));
             };
             let name = match members.get("name") {
-                Some(serde_json::Value::String(name)) => name,
-                None | Some(serde_json::Value::Null) => {
+                Some(Json::String(name)) => name,
+                None | Some(Json::Null) => {
                     return Laid::Other(format!("lays a loop with no name, so the loop {unread}"));
                 }
                 Some(other) => {
@@ -563,7 +563,7 @@ pub fn read<T: serde::de::DeserializeOwned>(
 
 /// A composer that is an object: its members by name, as the record holds
 /// them.
-pub type Composer = serde_json::Map<String, serde_json::Value>;
+pub type Composer = Members;
 
 /// Where two composers part, by the one rule `compare` and `compare-runs`
 /// both ask ([`parted`]). Each verb says it in its own words.
@@ -576,8 +576,8 @@ pub enum Parted<'a> {
     /// loop file. A side that does not hold the member carries none.
     Member {
         key: &'a str,
-        left: Option<&'a serde_json::Value>,
-        right: Option<&'a serde_json::Value>,
+        left: Option<&'a Json>,
+        right: Option<&'a Json>,
     },
     /// A sum is not named on both sides, and the two composers are not
     /// equal: nothing says they read one file's bytes.
@@ -601,8 +601,9 @@ pub enum Parted<'a> {
 /// the `file`: the path is where an agent keeps the loop, and nothing else
 /// in a composer is known to be that. Where a sum is not named on both
 /// sides the two composers have to be equal whole. **A member is matched by
-/// its value**, as `serde_json` holds it, and not by its text: the order of
-/// an object's keys decides nothing, and `0.0` is `-0.0`. A member that is
+/// its value** and not by its text ([`Json`]): the order of an object's keys
+/// decides nothing, and a number is its exact decimal value, so `0.0` is
+/// `-0.0` and `1` is `1.0`, and two that only a float would call one part. A member that is
 /// wrong, a `sha256` that is no sum or a `file` that is no string or has no
 /// sum beside it, is refused by each verb before it asks.
 pub fn parted<'a>(left: &'a Composer, right: &'a Composer) -> Option<Parted<'a>> {
@@ -639,8 +640,8 @@ pub fn parted<'a>(left: &'a Composer, right: &'a Composer) -> Option<Parted<'a>>
 /// whole, a string quoted. So a member that is the string `absent` is not
 /// read as none. `compare-runs` spells it so, and `compare` does from
 /// 2026-12-24.
-pub fn member(value: Option<&serde_json::Value>) -> String {
-    value.map_or_else(|| "absent".to_string(), serde_json::Value::to_string)
+pub fn member(value: Option<&Json>) -> String {
+    value.map_or_else(|| "absent".to_string(), Json::to_string)
 }
 
 /// What a record's `load` event says about who composed the run and
@@ -656,7 +657,7 @@ pub struct Provenance {
     /// each but the `file` to agree ([`parted`]). The members read apart
     /// here are read from it by [`Provenance::of`], which is how a
     /// provenance is made.
-    pub members: serde_json::Value,
+    pub members: Json,
     /// A composer that is no object, as a refusal spells it
     /// ([`Provenance::no_object`]), which [`compare`] refuses naming it.
     pub not_an_object: Option<String>,
@@ -710,8 +711,8 @@ impl Provenance {
     /// crate knows, and it holds no member to read. `compare` and
     /// `compare-runs` both ask by this, so the two cannot part on it. A
     /// `null` is not asked: each verb reads it as no composer, as before.
-    pub fn no_object(composer: &serde_json::Value) -> Option<String> {
-        (!composer.is_object()).then(|| spelled(composer))
+    pub fn no_object(composer: &Json) -> Option<String> {
+        composer.as_object().is_none().then(|| spelled(composer))
     }
 
     /// The close of the refusal of a composer that is no object, after the
@@ -749,7 +750,7 @@ impl Provenance {
     /// as spelled**: the path decides nothing. Both verbs read the two
     /// members alike in this, the `sha256` by [`Sum::of`] and the `file` by
     /// [`File::of`].
-    pub fn of(composer: &serde_json::Value, state_member: bool) -> Option<Provenance> {
+    pub fn of(composer: &Json, state_member: bool) -> Option<Provenance> {
         if composer.is_null() {
             return None;
         }
@@ -831,12 +832,11 @@ impl Capture {
                 // an earlier one stood and matched. An absent one and a
                 // `null` are as they were.
                 "load" => {
-                    let composer =
-                        read::<serde_json::Value>(event, "composer", &mut capture.not_read);
+                    let composer = read::<Json>(event, "composer", &mut capture.not_read);
                     let state_member =
                         read::<Option<bool>>(event, "state_member", &mut capture.not_read)
                             .flatten();
-                    let loops = read::<serde_json::Value>(event, "loops", &mut capture.not_read);
+                    let loops = read::<Json>(event, "loops", &mut capture.not_read);
                     if let (Some(composer), Some(state_member)) = (composer, state_member) {
                         capture.provenance = Provenance::of(&composer, state_member);
                         // **The loops laid are read from the load the
@@ -1480,7 +1480,7 @@ mod tests {
             compiled.provenance,
             Some(Provenance {
                 binary: "worker".into(),
-                members: serde_json::json!({"binary": "worker"}),
+                members: Json::read(r#"{"binary":"worker"}"#).unwrap(),
                 not_an_object: None,
                 file: None,
                 sha256: None,
@@ -1588,7 +1588,7 @@ mod tests {
         let held = Capture::of(&parse_record(&load(whole, "false"))).provenance;
         assert_eq!(
             held.map(|p| p.members),
-            serde_json::from_str(whole).ok(),
+            Json::read(whole).ok(),
             "every member is kept"
         );
         for (composer, file, sum) in [
@@ -1657,7 +1657,7 @@ mod tests {
     const LAID_SUM: &str = "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6";
 
     fn laid(loops: &str) -> Laid {
-        let value: serde_json::Value = serde_json::from_str(loops).expect("the test's JSON");
+        let value = Json::read(loops).expect("the test's JSON");
         Laid::of(Some(&value))
     }
 
@@ -1677,7 +1677,10 @@ mod tests {
         let read = laid(&format!(
             r#"[{{"name":"default","file":"/l/default.py","sha256":"{LAID_SUM}","max_decodes":8}},{{"name":"triage","sha256":"{LAID_SUM}","file":null,"novel":[1]}}]"#
         ));
-        let rest = |members: serde_json::Value| members.as_object().expect("an object").clone();
+        let rest = |members: serde_json::Value| {
+            let members = Json::read(&members.to_string()).expect("JSON");
+            members.as_object().expect("an object").clone()
+        };
         assert_eq!(
             read,
             Laid::Loops(vec![
@@ -1735,7 +1738,7 @@ mod tests {
                     })
                 })
                 .collect();
-            Laid::of(Some(&serde_json::Value::Array(entries)))
+            laid(&serde_json::Value::Array(entries).to_string())
         };
         let compared = |work: &mut dyn FnMut()| {
             COMPARED.with(|count| count.set(0));
@@ -1857,7 +1860,8 @@ mod tests {
     /// spelled loses its closing quote. Each watched.
     #[test]
     fn a_member_that_is_wrong_is_spelled_by_its_first_64_characters() {
-        let said = |member: serde_json::Value| spelled(&member);
+        let said =
+            |member: serde_json::Value| spelled(&Json::read(&member.to_string()).expect("JSON"));
         let wide = "\u{e9}".repeat(64);
         for whole in [
             serde_json::json!("z".repeat(64)),

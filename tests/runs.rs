@@ -1,4 +1,5 @@
 //! conforms: analysis-member-not-read-refuses
+//! conforms: analysis-numbers-compare-exactly
 //! conforms: analysis-loop-file-matches-by-its-sha256
 //! conforms: analysis-laid-loops-match-by-their-sha256
 //!
@@ -2019,4 +2020,67 @@ fn a_member_that_does_not_read_is_spelled_by_its_first_characters() {
         )),
         "{stderr}"
     );
+}
+
+/// **`compare-runs` compares every number it does not hold as text by its
+/// exact value**, per `weaver-analysis-Spec` section 5 as of 2026-12-26: the
+/// declared sampling, the derived seed and a laid loop's members, beside the
+/// composer's, which `tests/lens.rs` holds for both verbs. An entropy is
+/// compared as spelled, as before, so `0.5` and `0.50` part there.
+///
+/// Perturbation: read the sampling through `serde_json`'s value and the two
+/// integers compare; read the laid loops so and theirs do; compare an
+/// entropy by its value and the last case is identical. Each watched.
+#[test]
+fn numbers_compare_by_their_exact_value() {
+    let (a, b) = ("18446744073709551616", "18446744073709551617");
+    let scratch = Scratch::new();
+    let pair = |from: &str, left: &str, right: &str| {
+        let [left, right] = [("a", left), ("b", right)].map(|(run, to)| {
+            let text = two_turns(run, SECOND);
+            assert!(text.contains(from), "{from}");
+            text.replace(from, to)
+        });
+        compare_runs(&[&scratch.write("pair.ndjson", &(left + &right))])
+    };
+    let sampled = |n: &str| format!(r#""generation_seed":22,"novel":{n}"#);
+    let seeded = |n: &str| format!(r#""generation_seed":{n}"#);
+    let from = r#""generation_seed":22"#;
+    let said = incomparable(&pair(from, &sampled(a), &sampled(b)));
+    assert!(
+        said.ends_with(&format!(
+            "the sampling differs at sampling.novel: {a} on the left, {b} on the right"
+        )),
+        "{said}"
+    );
+    let out = pair(from, &seeded(a), &seeded(b));
+    assert_eq!(out.status.code(), Some(1));
+    let v = verdict(&out);
+    assert_eq!(v["member"], "sampling.generation_seed");
+    assert_eq!((&v["left"], &v["right"]), (&a.into(), &b.into()));
+
+    let loops = |n: &str| {
+        list(&[&laid("default", LAID_ONE, SUM_ONE, 8).replace(":8}", &format!(":{n}}}"))])
+    };
+    let said = detail(&laid_pair(Some(&loops(a)), Some(&loops(b))));
+    assert!(
+        said.contains(&format!("in max_decodes: {a} on the left run and {b} on")),
+        "{said}"
+    );
+    for (x, y) in [("1", "1.0"), ("1.0", "1.00"), ("1e2", "100")] {
+        for out in [
+            pair(from, &sampled(x), &sampled(y)),
+            pair(from, &seeded(x), &seeded(y)),
+            laid_pair(Some(&loops(x)), Some(&loops(y))),
+        ] {
+            assert_eq!(verdict(&out)["verdict"], "identical", "{x} and {y}");
+        }
+    }
+    let entropies = r#""entropies":[0.5,0.25,0.125]"#;
+    let v = verdict(&pair(
+        entropies,
+        entropies,
+        r#""entropies":[0.50,0.25,0.125]"#,
+    ));
+    assert_eq!((&v["left"], &v["right"]), (&"0.5".into(), &"0.50".into()));
 }

@@ -47,6 +47,7 @@ pub mod clear;
 pub mod declare;
 pub mod deposit;
 pub mod dropped;
+pub mod exact;
 pub mod failures;
 pub mod feed;
 pub mod field;
