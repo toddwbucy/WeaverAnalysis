@@ -53,6 +53,12 @@ replies the run's driver wrote, a scorer's results for ours and for the baseline
 the driver's error files. Its bar is the operator's approval of 2026-12-22
 (`weaver-analysis-Spec` section 9).
 
+**It also sorts a scored run's failed tasks by how each failed, as of 2026-12-24**, on
+the operator's purpose of that date: to part a wrong library call from wrong logic, so
+that an arm which looks a library's documents up can be scored against the sort.
+`failures` reads no trace. Its input is the failure text the scoring side writes, and
+its rules are a closed table (`weaver-analysis-Spec` section 10).
+
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
 and the agent holds neither: it reads a finished record Weaver Web hands it, preloads it
@@ -127,7 +133,8 @@ the agent's, append only on the appliance, owned by the admin service (the opera
 ruling of 2026-11-26). This crate reads a copy and changes nothing it reads.
 
 **Not the scorer.** `bar` scores no reply. A scorer's results are its input, and it
-judges them against the bar (`weaver-analysis-Spec` section 9).
+judges them against the bar (`weaver-analysis-Spec` section 9). `failures` scores none
+either: it says how a task the scorer failed did fail (section 10).
 
 **Not an organ.** An organ governs a domain and holds a duplex channel with
 the harness, both properties and neither alone. This crate has neither. It
