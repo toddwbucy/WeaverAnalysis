@@ -2,6 +2,7 @@
 //! conforms: analysis-captures-compare-exactly
 //! conforms: analysis-compare-refuses-across-loops-and-members
 //! conforms: analysis-loop-file-matches-by-its-sha256
+//! conforms: analysis-laid-loops-match-by-their-sha256
 //! conforms: analysis-reading-drains-within-a-turn
 //!
 //! A capture's columns and their comparison, per `weaver-analysis-Spec`
@@ -167,6 +168,335 @@ impl<'a> File<'a> {
             "composer names the file {spelled}, which is not a string, so it is not a path and the composer is not one this crate reads"
         )
     }
+}
+
+/// One loop a `load` laid, as [`Laid::of`] read it from one entry of the
+/// load's `loops`, per `weaver-analysis-Spec` section 5 as of 2026-12-24.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaidLoop {
+    /// The loop's name, as the record spelled it: what a route names a loop
+    /// by, so two loads' loops are matched on it.
+    pub name: String,
+    /// The wire file's sum ([`Sum::Named`]). A laid loop is never without
+    /// one here: [`Laid::of`] refuses that shape.
+    pub sha256: String,
+    /// The wire file's path, where the entry names one ([`File::Named`]).
+    pub file: Option<String>,
+    /// Every other member of the entry, `max_decodes` and any member this
+    /// crate does not know among them.
+    pub rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// What a `load` says of the loops laid for its run, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24 on the planning seat's
+/// ruling of that date: `compare` and `compare-runs` compare every laid loop
+/// by its sha256, and not the composer's alone. Both read the member by this
+/// and by nothing else, as they read a sum by [`Sum`] and a path by [`File`],
+/// so the two cannot part on what a laid loop is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Laid {
+    /// The loops the load names, in name order, and none where it names
+    /// none: the member is absent, `null`, or an empty list.
+    Loops(Vec<LaidLoop>),
+    /// A `loops` that is not the list the agent writes: the close of the
+    /// refusal, after the words that say whose load it is, in one place so
+    /// both verbs say it alike.
+    Other(String),
+}
+
+impl Default for Laid {
+    fn default() -> Self {
+        Laid::Loops(Vec::new())
+    }
+}
+
+impl Laid {
+    /// The reading of a load's `loops` member.
+    ///
+    /// **The shape is the agent's, read from `toddwbucy/WeaverAgent` at
+    /// commit `daa11927ede4506c7cd626cbcc6220df42b08b8c`.** The harness
+    /// writes every loop the enter carried, each an object of `name`,
+    /// `file`, `sha256` and `max_decodes` (`LaidLoopIdentity` in
+    /// `crates/weaver-trace/src/event.rs`), and it refuses an enter whose
+    /// loops are out of name order, name one twice, or hold a `sha256` that
+    /// is not 64 lower-case hexadecimal characters or an empty `file`
+    /// (`loops_admitted` in `crates/weaver-types/src/laid_loop.rs`). It
+    /// writes no member where none is laid.
+    ///
+    /// **An absent `loops`, a `null` and an empty list name no laid loop**,
+    /// as an absent `sha256`, a `null` and an empty one name no sum: none
+    /// names a loop, and the agent writes the first of the three.
+    ///
+    /// **Any other shape refuses, said as the record spelled it**, as a
+    /// `sha256` of another shape does: nothing this crate knows wrote it.
+    /// That is a `loops` that is no list, an entry that is no object, and a
+    /// `name` that is no string. **Each wrong member is spelled by no more
+    /// than 64 characters** ([`spelled`]), a sum that is no sum and a `file`
+    /// that is no string among them. The sum and the path of an entry are read
+    /// by [`Sum::of`] and [`File::of`] and refuse in the composer's order: a
+    /// `sha256` that is no sum, then a `file` that is no string, then no sum
+    /// at all. **A laid loop with no sum refuses with a `file` beside it or
+    /// none**: a laid loop is a wire file, there is no compiled one, and a
+    /// path does not stand for bytes that are not named.
+    ///
+    /// **A list out of name order, or naming one name twice, refuses too.**
+    /// The name is what the loops of two loads are matched on, so a name
+    /// given twice matches nothing, and sorting a list the agent would have
+    /// refused is this crate's reading of a list no writer it knows makes.
+    /// Names order as the agent orders them, byte by byte. **A name is not
+    /// held to the agent's grammar**: it compares as spelled, whatever it
+    /// spells.
+    pub fn of(member: Option<&serde_json::Value>) -> Laid {
+        let unread = "is not one this crate reads";
+        let entries = match member {
+            None | Some(serde_json::Value::Null) => return Laid::default(),
+            Some(serde_json::Value::Array(entries)) => entries,
+            Some(other) => {
+                return Laid::Other(format!(
+                    "names its loops as {}, which is not a list, so the list {unread}",
+                    spelled(other)
+                ));
+            }
+        };
+        let mut loops: Vec<LaidLoop> = Vec::new();
+        for entry in entries {
+            let Some(members) = entry.as_object() else {
+                return Laid::Other(format!(
+                    "lays a loop spelled {}, which is not an object, so the loop {unread}",
+                    spelled(entry)
+                ));
+            };
+            let name = match members.get("name") {
+                Some(serde_json::Value::String(name)) => name,
+                None | Some(serde_json::Value::Null) => {
+                    return Laid::Other(format!("lays a loop with no name, so the loop {unread}"));
+                }
+                Some(other) => {
+                    return Laid::Other(format!(
+                        "lays a loop whose name is {}, which is not a string, so the loop {unread}",
+                        spelled(other)
+                    ));
+                }
+            };
+            let named = serde_json::json!(name);
+            let sum = match Sum::of(members.get("sha256")) {
+                Sum::Other(spelled) => {
+                    return Laid::Other(format!(
+                        "lays the loop {named} under the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named"
+                    ));
+                }
+                Sum::Named(sum) => Some(sum),
+                Sum::None => None,
+            };
+            let file = match File::of(members.get("file")) {
+                File::Other(spelled) => {
+                    return Laid::Other(format!(
+                        "lays the loop {named} at the file {spelled}, which is not a string, so it is not a path and the loop {unread}"
+                    ));
+                }
+                File::Named(path) => Some(path),
+                File::None => None,
+            };
+            let Some(sum) = sum else {
+                return Laid::Other(match file {
+                    Some(path) => format!(
+                        "lays the loop {named} at the file {} and names no sha256, so the bytes of that loop are not named and a path does not stand for them",
+                        serde_json::json!(path)
+                    ),
+                    None => format!(
+                        "lays the loop {named} and names no sha256, so the bytes of that loop are not named"
+                    ),
+                });
+            };
+            if let Some(before) = loops.last() {
+                if before.name == *name {
+                    return Laid::Other(format!(
+                        "names the loop {named} twice, so the list {unread}"
+                    ));
+                }
+                if before.name.as_str() > name.as_str() {
+                    return Laid::Other(format!(
+                        "names the loop {} before the loop {named}, which is not name order, so the list {unread}",
+                        serde_json::json!(before.name)
+                    ));
+                }
+            }
+            loops.push(LaidLoop {
+                name: name.clone(),
+                sha256: sum.to_string(),
+                file: file.map(str::to_string),
+                rest: members
+                    .iter()
+                    .filter(|(key, _)| !matches!(key.as_str(), "name" | "sha256" | "file"))
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect(),
+            });
+        }
+        Laid::Loops(loops)
+    }
+
+    /// The loops read, or the refusal of the side `whose` names: `run a's`,
+    /// or `the left record's`.
+    pub fn loops(&self, whose: &str) -> Result<&[LaidLoop], String> {
+        match self {
+            Laid::Loops(loops) => Ok(loops),
+            Laid::Other(why) => Err(format!("{whose} load {why}")),
+        }
+    }
+}
+
+/// The loops of two loads paired by name, in name order: both sides' where
+/// both lay the name, and one side's where it alone does.
+///
+/// **The two lists are walked once, side by side.** Each is in name order
+/// with no name twice, since [`Laid::of`] refuses a list that is not, so the
+/// pairing needs no search. A search for each name costs the product of the
+/// two lengths, which the agent's eight loops never show and a record of
+/// tens of thousands does.
+fn paired<'a>(
+    left: &'a [LaidLoop],
+    right: &'a [LaidLoop],
+) -> impl Iterator<Item = (Option<&'a LaidLoop>, Option<&'a LaidLoop>)> {
+    use std::cmp::Ordering;
+    let (mut l, mut r) = (left.iter().peekable(), right.iter().peekable());
+    std::iter::from_fn(move || {
+        let order = match (l.peek(), r.peek()) {
+            (None, None) => return None,
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (Some(a), Some(b)) => {
+                #[cfg(test)]
+                tests::COMPARED.with(|count| count.set(count.get() + 1));
+                a.name.cmp(&b.name)
+            }
+        };
+        Some(match order {
+            Ordering::Less => (l.next(), None),
+            Ordering::Greater => (None, r.next()),
+            Ordering::Equal => (l.next(), r.next()),
+        })
+    })
+}
+
+/// Whether two loads laid one set of loops, per `weaver-analysis-Spec`
+/// section 5 as of 2026-12-24, or the sentence that says why not. `noun` is
+/// what the verb calls a side, `run` or `record`, and the sentence is
+/// otherwise one for both verbs.
+///
+/// **Every laid loop has to agree, matched by its name and compared by its
+/// sha256**, on the planning seat's ruling of that date. A route names the
+/// loop a turn runs under by its name (`weaver-harness-Spec` section 2.5 at
+/// the commit [`Laid::of`] names), so a name laid on one side alone parts the
+/// two, though its bytes stand under another name on the other.
+///
+/// **The path decides nothing, and every other member of an entry has to
+/// agree**, as in a composer. `max_decodes` is among them: it is the cap the
+/// harness counts that loop's `decode` and `translate` asks against in a
+/// turn (the same section), so two caps over one file are two runs asked
+/// under two bounds. So is any member this crate does not know, since none
+/// is set aside on a guess.
+///
+/// **A load that names laid loops beside one that names none refuses.** The
+/// agent writes the member wherever a loop is laid, so the side without it
+/// laid none or is a record older than the member, and neither is known to
+/// have laid the other's loops. **Two loads that name none compare as
+/// before**: the composer names the one loop each record knows, and the
+/// composer rule has matched it.
+///
+/// Both lists are in name order with no name twice, as [`Laid::of`] gives
+/// them, and are walked once ([`paired`]).
+pub fn same_laid(left: &[LaidLoop], right: &[LaidLoop], noun: &str) -> Result<(), String> {
+    if left.is_empty() != right.is_empty() {
+        let (names, none) = if right.is_empty() {
+            ("left", "right")
+        } else {
+            ("right", "left")
+        };
+        return Err(format!(
+            "the laid loops differ: the {names} {noun}'s load names the loops laid for it and the {none} {noun}'s names none: that {noun} laid none, or is older than the member and does not say which, so the two are not known to have laid one set of loops"
+        ));
+    }
+    for (one, other) in paired(left, right) {
+        let (a, b) = match (one, other) {
+            (Some(a), Some(b)) => (a, b),
+            (one, other) => {
+                let Some(alone) = one.or(other) else {
+                    continue;
+                };
+                let (lays, none) = if one.is_some() {
+                    ("left", "right")
+                } else {
+                    ("right", "left")
+                };
+                return Err(format!(
+                    "the laid loops differ: the {lays} {noun}'s load lays the loop {} and the {none} {noun}'s lays none of that name, so the two laid two sets of loops",
+                    serde_json::json!(alone.name)
+                ));
+            }
+        };
+        let named = serde_json::json!(a.name);
+        if a.sha256 != b.sha256 {
+            let at = |laid: &LaidLoop| {
+                laid.file.as_ref().map_or_else(
+                    || "with no path named".to_string(),
+                    |file| format!("at {}", serde_json::json!(file)),
+                )
+            };
+            return Err(format!(
+                "the laid loops differ at {named}: sha256 {} names the left {noun}'s loop file {} and sha256 {} the right's {}, so the turns it composes are two loops'",
+                a.sha256,
+                at(a),
+                b.sha256,
+                at(b)
+            ));
+        }
+        let keys: std::collections::BTreeSet<&String> =
+            a.rest.keys().chain(b.rest.keys()).collect();
+        if let Some(key) = keys
+            .into_iter()
+            .find(|key| a.rest.get(*key) != b.rest.get(*key))
+        {
+            return Err(format!(
+                "the laid loops differ at {named} in {key}: {} on the left {noun} and {} on the right, over one loop file by its sha256, so the loop was laid two ways",
+                member(a.rest.get(key)),
+                member(b.rest.get(key))
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The laid loops whose one file's bytes stood at two paths, for the verdict
+/// line of a pair that was not refused, per `weaver-analysis-Spec` section 5
+/// as of 2026-12-24: one object for each such loop, in name order, of its
+/// `name`, the `sha256` both sides name, and `left` and `right`, the path of
+/// each side that names one, as [`loop_file`] says it of the composer's.
+/// None where every laid loop stands at one path on both sides, or names no
+/// path, or no loop is laid, so a reading of two runs of one folder, and of
+/// two records that lay no loop, is as it was before that date.
+pub fn laid_loop_files(left: &Laid, right: &Laid) -> Option<serde_json::Value> {
+    let (Laid::Loops(left), Laid::Loops(right)) = (left, right) else {
+        return None;
+    };
+    let mut files = Vec::new();
+    for pair in paired(left, right) {
+        let (Some(a), Some(b)) = pair else {
+            continue;
+        };
+        if a.sha256 != b.sha256 || a.file == b.file {
+            continue;
+        }
+        let mut member = serde_json::Map::new();
+        member.insert("name".into(), a.name.as_str().into());
+        member.insert("sha256".into(), a.sha256.as_str().into());
+        for (side, laid) in [("left", a), ("right", b)] {
+            if let Some(file) = &laid.file {
+                member.insert(side.into(), file.as_str().into());
+            }
+        }
+        files.push(serde_json::Value::Object(member));
+    }
+    (!files.is_empty()).then(|| files.into())
 }
 
 /// A payload member a comparison reads, as `T`, per `weaver-analysis-Spec`
@@ -461,6 +791,9 @@ pub struct Capture {
     /// close of the refusal that names it.
     pub not_read: Option<String>,
     pub provenance: Option<Provenance>,
+    /// The loops the record's `load` laid, read beside the provenance and
+    /// from the same `load`.
+    pub laid: Laid,
 }
 
 impl Capture {
@@ -473,6 +806,7 @@ impl Capture {
             drawn: self.drawn.clone(),
             not_read: self.not_read.clone(),
             provenance: self.provenance.clone(),
+            laid: self.laid.clone(),
         }
     }
 
@@ -502,8 +836,13 @@ impl Capture {
                     let state_member =
                         read::<Option<bool>>(event, "state_member", &mut capture.not_read)
                             .flatten();
+                    let loops = read::<serde_json::Value>(event, "loops", &mut capture.not_read);
                     if let (Some(composer), Some(state_member)) = (composer, state_member) {
                         capture.provenance = Provenance::of(&composer, state_member);
+                        // **The loops laid are read from the load the
+                        // provenance is read from**, as of 2026-12-24, so
+                        // the two are one load's.
+                        capture.laid = Laid::of(loops.as_ref());
                     }
                 }
                 // **A column or a measurement whose member does not read is
@@ -729,6 +1068,21 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
                 detail: format!("{detail} and no disagreement below is the engine's"),
             };
         }
+    }
+    // **Every loop the two loads laid is compared, after the composer**, as
+    // of 2026-12-24 on the planning seat's ruling of that date, in the words
+    // `compare-runs` says it in: a `loops` this crate does not read refuses
+    // naming the side, the left first, and then the two lists have to agree
+    // ([`same_laid`]).
+    let laid = match (
+        left.laid.loops("the left record's"),
+        right.laid.loops("the right record's"),
+    ) {
+        (Ok(l), Ok(r)) => same_laid(l, r, "record"),
+        (Err(why), _) | (_, Err(why)) => Err(why),
+    };
+    if let Err(detail) = laid {
+        return Comparison::Incomparable { detail };
     }
     if a.state_member != b.state_member {
         return Comparison::Incomparable {
@@ -1298,6 +1652,192 @@ mod tests {
             unnamed.provenance.is_none(),
             "a member standing that is not stated"
         );
+    }
+
+    const LAID_SUM: &str = "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6";
+
+    fn laid(loops: &str) -> Laid {
+        let value: serde_json::Value = serde_json::from_str(loops).expect("the test's JSON");
+        Laid::of(Some(&value))
+    }
+
+    /// **A load's `loops` is read as the agent writes it**, per
+    /// `weaver-analysis-Spec` section 5 as of 2026-12-24: each entry by its
+    /// name, its sum and its path, with every other member kept beside them
+    /// to be compared. An absent member, a `null` and an empty list name no
+    /// laid loop. A sum with no `file`, and with a `null` one, is a laid
+    /// loop with no path named.
+    ///
+    /// Perturbations: keep `file` among the members compared and the first
+    /// case holds it in `rest`; drop `max_decodes` from them and it holds
+    /// none; read an empty list as another shape and the third of the none
+    /// cases refuses. Each watched.
+    #[test]
+    fn the_laid_loops_hold_what_the_load_says() {
+        let read = laid(&format!(
+            r#"[{{"name":"default","file":"/l/default.py","sha256":"{LAID_SUM}","max_decodes":8}},{{"name":"triage","sha256":"{LAID_SUM}","file":null,"novel":[1]}}]"#
+        ));
+        let rest = |members: serde_json::Value| members.as_object().expect("an object").clone();
+        assert_eq!(
+            read,
+            Laid::Loops(vec![
+                LaidLoop {
+                    name: "default".into(),
+                    sha256: LAID_SUM.into(),
+                    file: Some("/l/default.py".into()),
+                    rest: rest(serde_json::json!({"max_decodes": 8})),
+                },
+                LaidLoop {
+                    name: "triage".into(),
+                    sha256: LAID_SUM.into(),
+                    file: None,
+                    rest: rest(serde_json::json!({"novel": [1]})),
+                },
+            ])
+        );
+        assert_eq!(Laid::of(None), Laid::Loops(Vec::new()));
+        assert_eq!(laid("null"), Laid::Loops(Vec::new()));
+        assert_eq!(laid("[]"), Laid::Loops(Vec::new()));
+        assert_eq!(Laid::default(), Laid::Loops(Vec::new()));
+    }
+
+    thread_local! {
+        /// The name comparisons [`paired`] has made on this thread: the
+        /// tests' count of its work, which reads no clock.
+        pub(super) static COMPARED: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+    }
+
+    /// **Two loads' loops are paired in one pass**, counted by the name
+    /// comparisons made and not by a clock: two lists of 1,000 loops under
+    /// the same names take 1,000 comparisons to compare and 1,000 to say
+    /// the paths of, and two lists that share no name, each name falling
+    /// between two of the other's, take one fewer than their sum.
+    ///
+    /// The count is `paired`'s own, so what is held is that both functions
+    /// pair through it and that it compares a name once. A search put
+    /// beside the walk, comparing names by another road, is not counted.
+    ///
+    /// Perturbations: find each name by a search of the other list, in
+    /// `same_laid` or in `laid_loop_files`, and the count is 0; compare a
+    /// pair of names twice in `paired` and it doubles. Each watched.
+    #[test]
+    fn two_lists_of_laid_loops_are_paired_in_one_pass() {
+        const LOOPS: usize = 1_000;
+        let side = |folder: &str, names: &dyn Fn(usize) -> usize| {
+            let entries: Vec<serde_json::Value> = (0..LOOPS)
+                .map(|at| {
+                    let name = format!("loop-{:06}", names(at));
+                    serde_json::json!({
+                        "name": name,
+                        "file": format!("/{folder}/{name}.py"),
+                        "sha256": LAID_SUM,
+                    })
+                })
+                .collect();
+            Laid::of(Some(&serde_json::Value::Array(entries)))
+        };
+        let compared = |work: &mut dyn FnMut()| {
+            COMPARED.with(|count| count.set(0));
+            work();
+            COMPARED.with(std::cell::Cell::get)
+        };
+        let (left, right) = (side("one", &|at| at), side("two", &|at| at));
+        let (Laid::Loops(l), Laid::Loops(r)) = (&left, &right) else {
+            panic!("both lists are read");
+        };
+        assert_eq!((l.len(), r.len()), (LOOPS, LOOPS));
+        assert_eq!(
+            compared(&mut || assert_eq!(same_laid(l, r, "run"), Ok(()))),
+            LOOPS
+        );
+        assert_eq!(
+            compared(&mut || {
+                let files = laid_loop_files(&left, &right).expect("each loop at two paths");
+                assert_eq!(files.as_array().map(Vec::len), Some(LOOPS));
+            }),
+            LOOPS
+        );
+        // No name shared: the evens on the left, the odds on the right.
+        let (evens, odds) = (side("one", &|at| 2 * at), side("two", &|at| 2 * at + 1));
+        let (Laid::Loops(l), Laid::Loops(r)) = (&evens, &odds) else {
+            panic!("both lists are read");
+        };
+        assert_eq!(
+            compared(&mut || {
+                assert!(paired(l, r).all(|pair| pair.0.is_some() != pair.1.is_some()));
+            }),
+            2 * LOOPS - 1
+        );
+        assert_eq!(paired(l, r).count(), 2 * LOOPS);
+    }
+
+    /// **The load's `loops` is read beside the provenance, from the same
+    /// `load`**: a capture holds the loops its load laid, and a `load` that
+    /// names no composer, whose provenance is not read, gives none.
+    ///
+    /// Perturbations: do not read the member in `Capture::of` and the first
+    /// holds none; read it from a `load` that names no composer and the
+    /// second holds one; leave it out of `clone_shallow` and the copy holds
+    /// none. Each watched.
+    #[test]
+    fn a_capture_holds_the_loops_its_load_laid() {
+        let loops = format!(r#"[{{"name":"default","sha256":"{LAID_SUM}"}}]"#);
+        let line = |composer: &str| {
+            format!(
+                "{{\"session\":\"s\",\"run\":\"r\",\"sequence\":\"0\",\"kind\":\"load\",\"payload\":{{{composer}\"loops\":{loops},\"state_member\":false}}}}\n"
+            )
+        };
+        let held = Capture::of(&parse_record(&line(r#""composer":{"binary":"worker"},"#)));
+        assert_eq!(held.laid, laid(&loops));
+        assert_ne!(held.laid, Laid::default());
+        assert_eq!(held.clone_shallow().laid, held.laid);
+        let mute = Capture::of(&parse_record(&line("")));
+        assert!(mute.provenance.is_none());
+        assert_eq!(mute.laid, Laid::default());
+    }
+
+    /// **A laid loop kept at two paths is said, in name order, and one kept
+    /// at one path is not**: the entry holds the name, the sum both sides
+    /// name and each side's path, and a side that names none has no member.
+    /// No list is made where no laid loop stands at two paths, where a sum
+    /// differs, or where a side's `loops` is not read.
+    ///
+    /// Perturbations: say every laid loop and the one-path loop is listed;
+    /// say a loop whose sums differ and the last case lists one; write an
+    /// empty list and the one-path pair carries a member. Each watched.
+    #[test]
+    fn the_laid_loops_at_two_paths_are_said() {
+        let entry = |name: &str, file: &str| {
+            format!(r#"{{"name":"{name}","file":{file},"sha256":"{LAID_SUM}"}}"#)
+        };
+        let left = laid(&format!(
+            "[{},{},{}]",
+            entry("alpha", r#""/one/alpha.py""#),
+            entry("beta", r#""/one/beta.py""#),
+            entry("gamma", r#""/one/gamma.py""#)
+        ));
+        let right = laid(&format!(
+            "[{},{},{}]",
+            entry("alpha", r#""/two/alpha.py""#),
+            entry("beta", r#""/one/beta.py""#),
+            entry("gamma", "null")
+        ));
+        assert_eq!(
+            laid_loop_files(&left, &right),
+            Some(serde_json::json!([
+                {"name": "alpha", "sha256": LAID_SUM, "left": "/one/alpha.py", "right": "/two/alpha.py"},
+                {"name": "gamma", "sha256": LAID_SUM, "left": "/one/gamma.py"},
+            ]))
+        );
+        assert_eq!(laid_loop_files(&left, &left), None);
+        assert_eq!(laid_loop_files(&left, &Laid::default()), None);
+        assert_eq!(laid_loop_files(&left, &Laid::Other("x".into())), None);
+        let other = laid(&format!(
+            "[{}]",
+            entry("alpha", r#""/two/alpha.py""#).replace(LAID_SUM, &"0".repeat(64))
+        ));
+        assert_eq!(laid_loop_files(&left, &other), None);
     }
 
     /// **A refusal spells no more than 64 characters of a member that is
