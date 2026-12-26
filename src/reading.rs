@@ -92,10 +92,17 @@ pub fn brackets(events: &[Event]) -> Vec<Bracket> {
                         .map(|v| v.get().to_string())
                         .unwrap_or_default()
                 };
-                open.outcome = match kind.get() {
-                    "\"certified\"" => Some(Outcome::Certified),
-                    "\"diverged\"" => Some(Outcome::Diverged { detail: detail() }),
-                    "\"abandoned\"" => Some(Outcome::Abandoned { detail: detail() }),
+                // **The kind is read as the string it holds, and not as its
+                // spelling**, as of 2026-12-24 (this repository's issue #54): JSON lets a
+                // writer escape any character, so `"\u0063ertified"` is
+                // `certified`, as the header reads it. Until that date the
+                // raw text was matched, and such a close stated no outcome.
+                // A kind that is no string states none, as before.
+                let kind = serde_json::from_str::<String>(kind.get()).ok();
+                open.outcome = match kind.as_deref() {
+                    Some("certified") => Some(Outcome::Certified),
+                    Some("diverged") => Some(Outcome::Diverged { detail: detail() }),
+                    Some("abandoned") => Some(Outcome::Abandoned { detail: detail() }),
                     _ => None,
                 };
             }
