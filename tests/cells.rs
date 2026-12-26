@@ -321,7 +321,8 @@ fn only_pass_passes_and_a_spelling_not_known_refuses() {
     }
 
     for spelling in [
-        "passed", "PASS", "Pass", "skipped", "error:", "exit:", "error", " pass", "",
+        "passed", "PASS", "Pass", "skipped", "error:", "error: ", "pass ", "exit:", "error",
+        " pass", "",
     ] {
         let text = scored(&[("inv/1", "pass"), ("inv/2", spelling)]);
         let path = scratch.path("odd");

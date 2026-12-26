@@ -68,11 +68,12 @@ diagnostic load, below.
     src/acts.rs       the admin acts a record carries, with their times, section 5
     src/clear.rs      where a `state.clear` stands, section 8.3
     src/bar.rs        the bar judge, a harness run's replies against its bar, section 9
+    src/failures.rs   the failure sort, a scored run's failed tasks by class, section 10
     src/cells.rs      the cells of an experiment, compared task by task, section 11
     src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 12
 
-Twenty-eight rows for the twenty-eight files the tree holds: `src/lib.rs` and the
-twenty-six modules it declares beside itself, twenty-seven library files in all, and
+Twenty-nine rows for the twenty-nine files the tree holds: `src/lib.rs` and the
+twenty-seven modules it declares beside itself, twenty-eight library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -153,8 +154,9 @@ opens no database.
   holding both runs, as `two-loads.ndjson` does.
 - **Two:** `compare`, a capture for each side.
 - **None:** `bar` reads no record. It takes a manifest naming a harness run's replies
-  and their scores (section 9). `compare-cells` reads none either: each of its operands
-  names a cell and its scoring file (section 11).
+  and their scores (section 9). `failures` reads none either. It takes the path of one
+  failure text (section 10). `compare-cells` reads none: each of its operands names
+  a cell and its scoring file (section 11).
 
 The usage line names these counts, as of 2026-12-21.
 
@@ -330,6 +332,34 @@ from: weaver-analysis
 to: analysis-parse-skips-the-unknown
 ```
 
+**An event line is one JSON object, as of 2026-12-24**, and so is every member this
+crate reads into a struct of its own: a load's `lineage` and its `tee` with each entry
+of `keys`, a `score`'s verdict with its `ratio`, each candidate of a `model.field`'s
+`ranked`, and an `admin.act`'s record (section 5). A JSON array is none of them,
+whatever it holds. Until that date a reader took one by position. Each envelope was a
+derived struct, and `serde` reads a struct from a sequence as well as from a map,
+element by element in the order the members are declared. So the line
+`["2","s","r","t-9","turn.started",{}]` read under `runs` as an event of a run `r`, and
+`runs` wrote a second run. Which array read so differed by reader, each envelope
+declaring its own order: that of `src/inventory.rs` and `src/signals.rs`, and that of
+`src/transcript.rs`. `src/record.rs` took none, since its envelope is flattened and a
+flattened struct is read as a map. Each such type now asks its input for a map
+(`object_only` in `src/record.rs`), wherever the type stands: at the top of a line, as
+a member, or as an element of a list.
+
+**An array line is passed over, as a line that is not JSON is, and is not refused.**
+The choice is the one this section already makes for a line that is no event, road by
+road (below):
+- in a bare record such a line is skipped by every reader and is not counted on the
+  `dropped` line, as a blank line and a line that is not JSON are. A refusal would make
+  a bare record with one stray line unreadable, which no other stray line does;
+- in a run's file an `event` body that is no object is an `unparsed` break, by the test
+  `src/feed.rs` made of it before that date. So it is said, and a verb that reads no
+  run across a break refuses.
+
+So the readers and the `dropped` line agree that an array is no event. No count is kept
+of a bare record's lines that are no event, an array among them.
+
 **What was skipped is said, as of 2026-12-24, in `src/dropped.rs`.** A verb that wrote its
 reading says on standard error what its inputs held and this crate does not know, each by
 its kind and its key path with a count, in one line after any other it writes there:
@@ -347,7 +377,21 @@ unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
 `schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
-known with all beneath it.
+known with all beneath it, but for a load's `composer`. **The composer is known by its
+`binary`, its `file` and its `sha256`, and any other member of it is named**,
+`payload.composer.runtime` say, as of 2026-12-26, on the Planner's ruling of 2026-12-24.
+`runs` splices it whole and both comparisons hold every member of it to agree (section
+5), but no verb knows what another member means, and one the agent adds should not pass
+unseen. Until that date it was known whole.
+**A load's `loops` joined the list on 2026-12-24**, in
+the act that began to compare it (section 5, the laid-loop rule), **by the four members
+the agent writes of an entry**, as of 2026-12-26: `loops[].name`, `loops[].file`,
+`loops[].sha256` and `loops[].max_decodes`, where `[]` is the step to a list's elements.
+So a member the agent adds to an entry is named, `payload.loops[].runtime` say, on the
+Planner's ruling of 2026-12-24 that none should pass unseen. Both comparisons still hold
+every member of an entry to agree. A `loops` that is no list is `payload.loops(shape)`,
+and an entry that is no object `payload.loops[](shape)`. A key a record spells `loops[]`
+is not that step, is not known, and is written `loops\[]` (below).
 
 **A key that holds a `.` is not known, as of 2026-12-24.** A known path steps by `.` from
 one object's key to the next, as every key path this crate reads does (`value_at` in
@@ -356,9 +400,8 @@ one object's key to the next, as every key path this crate reads does (`value_at
 is beneath it, as are members spelled `adapter.scale` and as the two `timings`. Until
 that date the walk asked the list of the keys joined, and passed such a member over
 without a word. The list is not asked of such a key at all, which is the rule a preload's
-carried paths already kept (below). A name is its keys joined, so such a member is
-written as the nested one would be, and telling the two apart in the line is this
-repository's issue #53.
+carried paths already kept (below). Such a member has a path of its own, told from the
+nested one's by its escape (below).
 
 **How each is named.** A path runs from the event's own members, so a payload's begins
 `payload.`, and what is beneath a member that is not known is named too, four levels in
@@ -367,6 +410,70 @@ not known is `(line)`, and its members are not named. The count is of occurrence
 the lines the reading drained, whichever run they are of. **The members of a run's
 file's own envelope are not covered**: `feeds.unknown` counts its bodies of a kind not
 known, and a member added to a known body is not said.
+
+**A key is written so that it is never read as the path's own, as of 2026-12-24.** A
+path steps by `.`, and its marks are `*`, `[]`, `(shape)`, `(line)` and `(no session)`.
+A key of a record may be spelled as any of them, or hold a `.`. So a `\` is written
+before each `\`, `.`, `*`, `[` and `(` that a key holds, and every other key is written
+byte for byte as the record spelled it:
+
+| The record's key | Its name in a path |
+| --- | --- |
+| `a.b` | `a\.b` |
+| `*` | `\*` |
+| `q[]` | `q\[]` |
+| `r(shape)` | `r\(shape)` |
+| `(line)` | `\(line)` |
+| `back\slash` | `back\\slash` |
+| `resident_before` | `resident_before` |
+
+A reader of the line reads a path from its start: a `\` gives the character after it
+as the key's own, and any other `.`, `*`, `[` or `(` is the path's. The line is JSON, so
+each `\` of a path stands in it as JSON writes one, doubled. Until that date a key was
+written as spelled. `{"a.b":1,"a":{"b":2}}` gave two rows of the one path `payload.a.b`
+(this repository's issue #53), and members spelled `*`, `q[]`, `r(shape)` and `(line)`
+gave rows that read as the names past a bound, an element, a shape not known and an
+event of a kind not known (issue #54). Each choice, with its reason:
+- **An escape, and not one reserved name for every such key.** The line is there to
+  name what the writer added, and a key spelled with a mark is as likely a mistake as
+  any other. One name for all of them would say that some such key stands and not which.
+- **Every key holding one of the five is escaped, and not only a key that spells a
+  whole mark.** The rule is then one sentence, a reader needs no list of the marks to
+  read a path back, and a mark added later that opens as these do needs no new rule.
+- **A `]` and a `)` are not escaped.** Each mark opens with `*`, `[` or `(`, so no mark
+  is read where its opening is the key's own.
+- **A key that is escaped is never a known member, and the list is not asked of it.**
+  `KNOWN` spells a member by its keys joined with `.`, with `[]` after a key whose list
+  it steps into (above), and none of its keys holds one of the five
+  (`no_known_member_needs_the_escape`). Asked of the list, a key holding a `.` would
+  spell another member's path, and one spelled `loops[]` the step to the entries of
+  `loops`. A preload's carried paths are matched against the
+  key as the record spelled it, since that is how `value_at` reads one: a member
+  spelled `q[]` under an elected path `q[]` crossed and is not named.
+- **The bound on a key's length counts the key and not its escapes** (below), so a key
+  that was named before that date is named still.
+- **A kind not known is written the same way in `kind`, but for its `.`**, which a kind
+  holds by its form and which is no step there. A kind spelled `*` is `\*`, and is not
+  the kinds past a bound.
+
+**A key given twice in one object is one member, the last, as of 2026-12-24.** A reading
+through a map keeps the last: a map read by `serde_json` holds the last value given under
+a key, and `value_at` reads a key path through such a map. A reading into a struct
+refuses a member of its own given twice, as a `load.tee` with two `all_kinds` is
+malformed and a line with two `payload`s is no event. The walk keeps the last. So of
+`{"novel":1,"novel":2}` the `2` is the member and the `1` is none, and the walk reads
+each object so:
+- the member is counted once, and what is named beneath it is the last value's;
+- a member known beneath it is of the shape its last value has;
+- under a path a preload carried, what crossed is the last, so where only an earlier
+  value held the path's member, the last is named with what it holds;
+- the member stands where its last value stands, the earlier ones being no members, so
+  the order in which names are first read is the order of the members read;
+- a member of the envelope that is not known and is given twice is one member too.
+
+Until that date the walk counted each, `payload.novel` with a count of 2 on one line,
+and under a carried path took both as crossed where one did (issue #53). The line does
+not say that a key stood twice.
 
 **The kinds named `(line)` stay named, and none is left unread on purpose today**, on the
 planning seat's ruling of 2026-12-24. An event of a kind `KNOWN` lacks is said each time
@@ -395,8 +502,8 @@ the start's `name` and `arguments`, and the completion's `outcome`, `content`, `
 
 **A member in a shape that is not the one known is named `(shape)`, as of 2026-12-24.**
 The crate knows every payload as an object, and knows some members only by a path
-beneath them: `stop.max_tokens` of a `model.request`, and `adapter.scale` and the two
-`timings` of a `model.measurement`. A payload that is no object, or such a member that is
+beneath them: the three of a load's `composer`, `stop.max_tokens` of a
+`model.request`, and `adapter.scale` and the two `timings` of a `model.measurement`. A payload that is no object, or such a member that is
 no object, holds none of what the crate reads there, so the value was passed over
 whole. Until that date the walk named nothing of it. It is named by its own path as
 spelled, closed by the mark with no `.` before it, as `[]` closes an element's:
@@ -421,19 +528,60 @@ spelled, closed by the mark with no `.` before it, as `[]` closes an element's:
 **A line is counted where it is a record's event**: one object whose `sequence`, `run`
 and `kind` are strings, each given once. That is the form a bare line is read by
 (`src/feed.rs`) and the part every reader's envelope shares, so a line some reading
-reads is a line that is counted. A `session` is not asked for: `runs`, `signals` and
-`transcript` read a record written before the envelope carried one, and each says what
-such a record holds. One envelope is kept for every verb and not one for each road,
-because readers of two envelopes share one drain, as `runs` does with the header's
-reader, and because the line says what the inputs held, which the reader a verb chose
-does not change. So a verb whose reader asks a `session` names the members of a line it
-passed over for want of one. A line that is no event is not counted: every reader
-passes it over whole.
+reads is a line that is counted. A `session` is not asked for: `runs`, `signals`,
+`transcript` and `stages` read a record written before the envelope carried one, and
+each says what such a record holds. One envelope is kept for every verb and not one for
+each road, because readers of two envelopes share one drain, as `runs` does with the
+header's reader, and because the line says what the inputs held, which the reader a verb
+chose does not change. So a verb whose reader asks a `session` names the members of a
+line it passed over for want of one. A line that is no event is not counted: every
+reader passes it over whole.
+
+**An event passed over for want of a `session` is said, as of 2026-12-24.** The
+envelope of `src/record.rs` holds a `session`, so the verbs that read through it read
+no event without one: `derive`, `preload`, `read`, `compare`, `compare-runs`, `field`,
+`lens` and `acts`. Until that date each passed such an event over without a word, and
+`acts` counted no act of an `admin.act` it had not read. Where the verb's reader asks a
+`session` (`asks_session` in `src/stream.rs`), an event of a kind the crate knows that
+holds none is counted on the `dropped` line under `(no session)`, by its kind:
+
+    {"dropped":[{"kind":"admin.act","path":"(no session)","count":1}]}
+
+- **No `session` is what `src/record.rs` does not take for one**: none, a `null`, a
+  value that is no string, or two.
+- **The members of such an event are named beside the mark as before**, what the line
+  held being no less for who read it.
+- **An event of a kind not known is `(line)` with a `session` or without.** No reader
+  reads it either way, and the one mark says so.
+- **A verb whose reader asks none says no such row**: `runs`, `signals` and
+  `transcript` read the line, so nothing was passed over, and what each answers and
+  says is as it was. The header's `facts`, which are drained beside a reading through
+  `src/record.rs` (section 5), are absent for a run whose events hold no `session`, as
+  before, and the mark is not said for them.
+- **A verb that refuses says no `dropped` line, so the mark stands only beside an
+  answer.** Of a record none of whose events holds a `session`, `acts` and `preload`
+  say so in the refusal itself (below). `read`, `compare-runs` and `field` refuse
+  such a record on another ground, as before: that it is no diagnostic-trace, that it
+  holds no run, that it holds no `model.field` event. Those sentences do not name the
+  `session`, and this act does not change them.
+- **What `derive` answers is as it was**: of a record none of whose events holds a
+  `session` it refuses naming the member, `MemberAbsent`.
+
+**A record none of whose events holds a `session` is refused by that**, under `preload`
+and under `acts`: "the record holds {n} events with no `session`, and {verb} reads no
+event without one: it read none". A refusal names no dropped member (below), so the
+sentence carries the count. Until that date `preload` answered "the record holds no
+event" and `acts` "the record holds no run", of a record that holds both. The smallest
+change is chosen, a word where there was none and a true sentence where there was a
+false one. The envelope of `src/record.rs` asks what it asked, so no verb reads a line
+it did not read before.
 
 **It is bounded however long the record is**: one line, at most 32 names under one member
 and about 256 in all, and a key past either, or longer than 64 bytes, is counted under
 `*` in the member it stands in. So a map whose keys are data is 32 names and one `*`. The
-names and their counts are all that is held. The two marks, `*` and `(shape)`, are no
+names and their counts are all that is held. **The 64 bytes are the key's, as the
+record spelled it**, and not its name's with the escapes, so a name is at most 128
+bytes. The three marks, `*`, `(shape)` and `(no session)`, are no
 key's name and stand under neither bound, a member holding at most one of each, which is
 why the total is about 256. **A member the crate knows is no name either**: `payload`,
 and a member known by a path beneath it, as `stop` and `adapter` are, are named by the
@@ -477,7 +625,8 @@ reasons:
 - the bound under one member is not moved by it: a member's keys were joined in the
   order first read before, and still are.
 
-A mark, `*` or `(shape)`, and a member the crate knows are no names and hold no number.
+A mark, `*`, `(shape)` or `(no session)`, and a member the crate knows are no names and
+hold no number.
 Each joins where the nearest name above it does, or first where none stands above it,
 and takes no place. What an input counted under a member's `*` joins under that
 member's `*`, and a name the join's bounds refuse counts under `*` with all beneath it.
@@ -528,7 +677,7 @@ input it stands in.
 **A refusal names none**, its typed line standing alone, and a divergence, which is a
 reading, names them. The line comes after any other a verb writes on standard error, by
 section 1's rule for every verb, so `preload`'s report and `signals`' spikes stay the
-first line there. `bar` and `compare-cells` read no record and say none.
+first line there. `bar`, `failures` and `compare-cells` read no record and say none.
 
 ```graph
 node: analysis-dropped-members-are-named
@@ -1337,6 +1486,17 @@ leave one absence between them, and this crate does not try to tell them apart,
 because treating the end of available bytes as the end of a run is exactly what the
 marker exists to stop.
 
+**The outcome is read as the string the close holds, as of 2026-12-24** (this
+repository's issue #54). A close's `outcome.kind` is decoded as a JSON string before it
+is matched, in `read` and in `lens`, as `signals` and the header's `bracket` decoded it
+already, so a spelling with an escape, which JSON allows of any character, is the word
+it spells: `"\u0063ertified"` is `certified`. Until that date `read` and `lens` matched
+the raw text, so such a close stated no outcome under `read` and refused the reading
+under `lens`, while the header of the same answer called the bracket certified. No
+writer known escapes one, and the reading is of the string all the same. A kind that is
+no string states no outcome, as before, a list holding the word among them, and `lens`
+names it in its refusal as the record spelled it.
+
 ```graph
 node: analysis-gates-on-the-stated-outcome
 kind: assertion
@@ -1485,16 +1645,59 @@ to: analysis-captures-compare-exactly
 of 2026-09-07 per the charter's section 3: the composer, by its binary and, where the
 loop is a file, by the file's sha256, and whether the state member stood, both as
 `weaver-trace-Spec` section 3 spells them on the payload. The file's path is read and,
-as of 2026-12-24, not compared (the loop-file rule below). Two records naming
-different composers, or one standing the member and one not, refuse as incomparable
-with the differing fact named, and a record whose `load` names neither refuses as
-one whose loop cannot be known: a `load` with no composer, or one with no `binary` or an
-empty one, or one that does not say whether the member stood. **That refusal calls the
-record older than the fact, and is said of no other.** A composer that names its loop
-file and not the file's bytes is a current record, and refuses in the loop-file rule's
-own words (below). The refusal stands ahead of the token-path check,
-because a prompt assembled by another loop diverges at the first token and the
-token-path refusal would report that as two runs rather than as two loops. **The
+as of 2026-12-24, not compared, and from that date every other member of the composer
+is, one this crate does not know among them (the loop-file rule below). The loops the
+`load` laid are compared after the composer (the laid-loop rule below). Two records
+naming different composers, or one standing the member and one not, refuse as
+incomparable with the differing fact named, and a record whose `load` names neither
+refuses as
+one whose loop cannot be known: a `load` with no composer, or one whose composer names
+nothing at all, or one that does not say whether the member stood. **That refusal calls
+the record older than the fact, and is said of no other.** A composer that names its
+loop file and not the file's bytes is a current record, and refuses in the loop-file
+rule's own words (below). **A composer's `file` and `sha256` are read whether or not a
+`binary` stands, as of 2026-12-24** (this repository's issue #54). A composer that names
+no `binary`, an empty one, or one that is no string is read for the two members as any
+composer is, and a member that is wrong in it, a `sha256` that is no sum, a `file` that
+is no string, or a `file` with no sum, refuses in the loop-file rule's words, as
+`compare-runs`, which asks no `binary`, says it of the same composer. Until that date
+the reading stopped at the missing `binary`, and such a composer was called a record
+older than the fact.
+
+**A composer that names a sum and no `binary` is compared by the sum, and only a
+composer that names nothing at all is older than the fact**, on the Planner's ruling of
+2026-12-24: `compare-runs` is right, and `compare` reads as it does. A composer names
+nothing where it holds no `binary` that is a string and not empty, no `file` and no sum.
+`{}`, `{"binary":""}` and `{"binary":7}` name nothing, and so does a composer that
+holds only a member this crate does not know: such a member names no loop. Two equal
+composers that name nothing still compare in `compare-runs`, which is the one place the
+two verbs part on a pair of composers: one that does not parse refuses in both (below).
+Two composers that name one sum and no `binary` are compared, where until that date `compare` refused each as older than the
+fact. **The `binary` member still has to agree over one sum, as it does in
+`compare-runs`**: a `binary` on one side alone refuses as two composers', and so do two
+spellings of what is no name, an absent one beside an empty one among them. A composer
+that names a sum and no `binary`, beside a compiled loop, refuses as two loops' in the
+sentence of 2026-09-07. **What is wrong in either composer is said before a composer
+that names nothing is refused**, the left side's first, which is `compare-runs`'s order
+and stands on the same ruling. A composer that names no `binary` and a member that is
+wrong is never called older than the fact.
+
+**A composer that is no object refuses in both verbs, named**, on the Planner's ruling
+of 2026-12-24: a number, a boolean, a string or a list. `weaver-trace-Spec` section 3
+writes the composer as an object, so nothing this crate knows wrote it, and it holds no
+member to read. Both verbs say it in one sentence after the words that name the side:
+"composer is {composer}, which is not an object, so it names no loop and is not one
+this crate reads", the composer spelled by no more than 64 characters as a member that
+is wrong is (the loop-file rule below). It is said ahead of any member, the left side's
+first. Until that date `compare` called such a record older than the fact, and
+`compare-runs` matched two of them whole, so two alike compared. **A `null` composer is
+no composer**, as an absent one is, in each verb's own sentence, as before. **A `load`
+that does not say whether the member stood** is refused by `compare` as older than the
+fact before its composer is read, as before.
+
+Each of these refusals stands ahead of the token-path check, because a prompt assembled
+by another loop diverges at the first token and the token-path refusal would report
+that as two runs rather than as two loops. **The
 instrument is perturbation**: drop the composer check and two records naming
 different loops compare, drop the member check and a record standing the member
 compares with one that did not, drop the mute rule and a record naming neither
@@ -1872,6 +2075,17 @@ comparison's discipline: **what was put in is read before what came out.**
 - Each run's `load` names its `composer`, the loop that composed its prompts. A run
   with no `load`, or one naming no composer, refuses: its loop cannot be known. Two
   composers are one loop's by the loop-file rule below.
+- Each run's `load` names the loops laid for it, in `loops`, where any is. Two loads laid
+  one set of loops by the laid-loop rule below, as of 2026-12-24.
+- **The state member stood for both runs or for neither**, as of 2026-12-26, on the
+  Planner's ruling of 2026-12-24 (this repository's issue #56). A pair where it stood for
+  one refuses in the words `compare` uses, after the composers agree, since one
+  session's past reached a prompt the other's did not. Until that date `compare-runs`
+  did not read the member, and such a pair could answer `identical`. A `load` that does
+  not say, beside one that does, refuses as well: what the first did is not known. **Two
+  that do not say compare as before**, where `compare` calls each a record older than
+  the fact, on the Planner's ruling of 2026-12-26: neither record claims anything there,
+  and refusing would end every comparison of two older records.
 - Each run's measurements name one weights hash.
 - Each generation's `model.request` carries the declared sampling (the block less
   its per-generation derived seed, per `weaver-spu-Spec` section 8.5) and the rendered
@@ -1916,6 +2130,67 @@ inputs the record does carry, and the rendered prompt is the one that carries th
 system prompt into the model. It pairs no warm load with a cold one. The record does
 not mark either, and today every load is cold.
 
+**A member that is there and does not read refuses, as of 2026-12-24**, on the planning
+seat's ruling of that date, in `compare-runs` and in `compare`: a false match is worse
+than any refusal. A payload is held as raw text until a member is read out of it
+(section 2), so a line stands though one member of it is JSON this crate's parser
+refuses: a number past a float's range (`1e999`), a nesting past the parser's depth, a
+string holding half of a surrogate pair, or a value of a shape the member does not
+take. Until that date each such member read as absent, and two absences
+compare, as equal or as not asked. So two runs whose composers named two binaries, each
+beside such a number, were called identical, and so were two captures that each passed
+over one column. The rule, each choice with its reason:
+- **The members are those the two comparisons read.** In `compare-runs`: the `load`'s
+  `composer`, its `loops` and, as of 2026-12-26, its `state_member`, a
+  `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
+  `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s
+  `composer`, `state_member` and `loops`, a `residual.column`'s `position` and `values`, and a
+  `model.measurement`'s `output_tokens`. A `state_member` that is no boolean read, until
+  that date, as a `load` that does not say whether the member stood, and where an
+  earlier `load` of the record said so, the earlier one's composer stood and matched.
+  And the payload of each of those events, where one of its own member names does not
+  read or it is no object: until that date such a payload held no member at all. An
+  entropy is compared as spelled and never parsed, so no spelling of one fails
+  to read. Both verbs read by one reading (`read` in `src/capture.rs`). **A column's
+  `values` are read whether or not it holds a `position`**, as of 2026-12-26: one with
+  none is passed over, and until that date its values went unread and unsaid.
+- **A `null` is absent, as before**, and so is a member the payload does not hold.
+  Neither says anything, and what two absences come to is each comparison's own rule
+  (above). A `null` composer names no composer in either verb, as before.
+- **The pair refuses before anything is compared**: in `compare-runs` after a run with
+  no `load` is refused and before one whose `load` names no composer, since a payload
+  that does not read names none, and in `compare` first, in both the left side's before
+  the right's. What the member holds is not known, so neither a match nor a
+  difference past it is the two sides'. Until that date drawn tokens that did not read
+  on one side alone were a divergence from `absent`, and a composer that did not read
+  was, in `compare`, a record older than the fact. `compare-runs` asks the two runs it
+  compares and no other run of the record.
+- **The refusal names the member and the ground**, in one sentence for both verbs after
+  the words that name the side, `run {run}'s` or `the left record's`: "{kind} in turn
+  {turn} names the {member} {text}, which this crate could not read ({ground}), so the
+  pair cannot be compared", with no turn where the event names none. It is of the first
+  event, in the record's own order, that holds such a member, and within that event of
+  the first one asked: the payload, then its members in the order listed above. The
+  ground is the parser's own sentence, and
+  the line and the column it names count within the member's text. It keeps the
+  `incomparable` line on the standard error and status 1.
+- **No more than 64 characters of the text are spelled**, the length of a sum, and past
+  them the refusal says "(the first 64 of its {n} characters)" ahead of them, as of a
+  member that is wrong (below), and one function cuts both (`bounded` in
+  `src/capture.rs`). Nothing this crate knows wrote such a member, so nothing else
+  bounds the refusal. The cut is between characters. The ground can quote the text, so
+  it is bounded the same way, at 128.
+
+```graph
+node: analysis-member-not-read-refuses
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-member-not-read-refuses
+```
+
 **A loop file is matched by its sha256 and never by its path, as of 2026-12-24**, on the
 operator's approval of 2026-12-24, in `compare-runs` and in `compare`. Same bytes is the
 stronger test, and the baseline ladder compares two agents of one loop, each of which
@@ -1926,12 +2201,28 @@ spelled and judges nothing.
 
 The rule, each choice with its reason:
 - **Where both composers name a sum, the path is set aside and every other member has to
-  agree.** `binary` has to, and in `compare-runs` so has a member this crate does not
+  agree, in both verbs.** `binary` has to, and so has a member this crate does not
   know. The path is where an agent keeps the file, a fact of the folder and not of the
   loop. Nothing says that of another member: `binary` is the worker that ran the loop
   (`weaver-trace-Spec` section 3), and what a member not known means is not known, so
-  none is set aside on a guess. `compare` reads the composer in that Spec's shape,
-  `binary`, `file` and `sha256`, and no other member, as before.
+  none is set aside on a guess. **One function decides it for `compare` and for
+  `compare-runs`, as of 2026-12-24** (`parted` in `src/capture.rs`), on the Planner's
+  rulings of that date: `compare` compares a composer as `compare-runs` does, and a
+  match that is false is worse than a fault of wording. **This reverses a clause this
+  section took earlier the same day** (pull request #51), that `compare` reads the
+  `binary`, the `file` and the `sha256` "and no other member, as before". The clause
+  kept what `compare` did and was wrong to: two composers that differed at another
+  member, a `runtime` say, compared there and refused in `compare-runs`, under
+  one `binary` and, from the ruling on a composer with none, under none. No writer this
+  crate knows writes such a member: `weaver-trace-Spec` section 3 writes `binary`,
+  `file` and `sha256` and no further member, so no pair of that writer's records
+  answers otherwise than it did.
+- **A member is matched by its value and not by its text**, in both verbs: the order of
+  an object's keys decides nothing, and `0.0` is `-0.0`. **A known false match stands
+  here**: two numbers that differ past the precision the parser holds,
+  `18446744073709551616` and `18446744073709551617` say, have one value and compare, in
+  both verbs. The Planner ruled on 2026-12-24 that an act of its own ends it. Until 2026-12-24 `compare`
+  matched a `binary` that is no string by its text and `compare-runs` by its value.
 - **The sums compare as the records spelled them.** A sum is a `sha256` that is a string
   of 64 characters, each of `0-9a-f`, in both verbs, which read the member by one reading
   (`Sum` in `src/capture.rs`). That is the digest as WeaverAgent's admin renders it, in
@@ -1962,6 +2253,32 @@ The rule, each choice with its reason:
   composers naming `"abc"` were matched as one loop file on bytes nothing named. It is
   not read as no sum named either, which would let two such composers compare whole: the
   composer says a sum and the crate cannot read one, and that is said.
+- **A refusal spells no more than 64 characters of a member that is wrong, and says how
+  long the whole is, as of 2026-12-24** (this repository's issue #54), in both verbs,
+  for a `sha256` that is no sum and for a `file` that is no string. Nothing this crate
+  knows wrote such a member, so nothing bounds its length, and until that date it was
+  spelled whole: a `sha256` of 5,000 characters made a refusal of more than 5,000. The bound
+  is the length of a sum. A string of 64 characters or fewer is spelled whole, as JSON,
+  as before, so the refusal of a short sum, or of an upper-case one, is the bytes it
+  was. A longer string is spelled by its first 64 characters, quoted, and a longer
+  member of another shape by the first 64 characters of its JSON text, each after the
+  words "(the first 64 of its {count} characters)". **The count stands ahead of the
+  part**, as of 2026-12-26: a string of 65 characters can open with 64 that are a sum's,
+  and a reader who copies it has read first that it is a part. A string is counted and cut by its own
+  characters, which is the count the sum's rule speaks of, and is quoted after the cut,
+  so the part spelled is a whole JSON string and no cut falls inside an escape. A cut
+  falls between characters and never inside the bytes of one. The bound is of the
+  value's characters and not of the text printed: 64 control characters are written as
+  escapes and take some 386 bytes. One reading spells the
+  member for both verbs (`spelled` in `src/capture.rs`), so the two say it alike.
+  The same reading spells a composer that is no object.
+  **Every other refusal of the two verbs spells what it names whole**, on the Planner's
+  ruling of 2026-12-24: a path, the two sums of two loops, a binary or what stands where
+  none is named, a member of the composer or of the sampling that differs, a weights
+  hash, a composer spelled whole, a run and a turn. Each is what the comparison matched
+  one side's against the other's, and where two differ a cut could hide the place they
+  part. Not every one is well formed: a `binary` that is a list, and a member this crate
+  does not know, are matched and spelled as they stand. No bound is put on them.
 - **The case is not folded.** An upper-case spelling is one of the other shapes, so it
   refuses, named. Folding it would be this crate's reading of a spelling no writer it
   knows makes. Comparing it as spelled would call one file two loops beside its
@@ -1980,16 +2297,21 @@ The rule, each choice with its reason:
   the sum alone is the rule the operator approved on 2026-12-24, and the path decides
   nothing, named or not. `compare` read that shape as no loop named until that date and
   refused it, and matches it now as `compare-runs` does.
-- **A pair that does not name a sum on both sides is matched as before**: two compiled
-  loops, a compiled loop beside a file loop, and in `compare-runs` a composer that is
-  not an object. `compare-runs` matches them whole and `compare` by binary and sum. A
-  run naming no composer still refuses.
+- **A pair that does not name a sum on both sides is matched whole, in both verbs**: two
+  compiled loops, and a compiled loop beside a file loop. Nothing there says the two
+  read one file's bytes, so every member has to agree. `compare-runs` did so before
+  2026-12-24. `compare` matched such a pair by binary and sum until that date, so two
+  compiled loops of one binary that differed at another member compared. A run naming
+  no composer still refuses, and from 2026-12-24 so does one whose composer is no
+  object (above).
 
 **A refusal says what parted, and says two loops only where the bytes do.** Each keeps
 its `incomparable` line on the standard error and its status 1:
-- a `sha256` that is no sum names the side and the member as spelled;
-- a `file` that is no string names the side and the member as spelled, in one sentence
-  for both verbs after the words that name the side: "composer names the file {file},
+- a `sha256` that is no sum names the side and the member as spelled, by its first 64
+  characters where it is longer;
+- a `file` that is no string names the side and the member as spelled, by its first 64
+  characters where it is longer, in one sentence for both verbs after the words that
+  name the side: "composer names the file {file},
   which is not a string, so it is not a path and the composer is not one this crate
   reads". It is said after a `sha256` that is no sum, of the same side, and before a
   `file` with no sum;
@@ -1997,8 +2319,18 @@ its `incomparable` line on the standard error and its status 1:
 - sums that differ are two loops', with both sums whole and each side's path, or that it
   names none;
 - one sum under composers that differ elsewhere is two composers' over one loop file,
-  with the member, which in `compare` is the binary, and both spellings;
-- a pair that names no sum on both sides keeps the sentence each verb wrote before.
+  with the member, the first by the order of the keys, and both spellings: `absent`
+  where a side does not hold it, else its JSON text, a string quoted. Both verbs spell
+  it so. `compare` spelled a `binary` bare until 2026-12-24, so a binary named `absent`
+  read as none;
+- a composer that is no object names the side and the composer as spelled, by its first
+  64 characters where it is longer;
+- a pair that names no sum on both sides keeps the sentence each verb wrote before:
+  `compare-runs` spells both composers whole, and `compare` says each by its binary and
+  its loop file, in the sentence of 2026-09-07. Where that sentence would say one thing
+  of both, two compiled loops of one binary that differ at another member, `compare`
+  spells both whole as `compare-runs` does, each as JSON with its members in the order
+  of their names.
 
 **A path is spelled as JSON, quoted, in both verbs' refusals**, as of 2026-12-24.
 `compare-runs` splices the member as its record spelled it, and `compare` wrote the path
@@ -2021,6 +2353,174 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-loop-file-matches-by-its-sha256
+```
+
+**Every loop a load laid is compared, as of 2026-12-24**, on the planning seat's ruling of
+that date on this repository's issue #52, in `compare-runs` and in `compare`. A `load`
+names the loops laid for its run in `loops`, and until that date neither verb read the
+member: two loads of one `composer` and a laid loop whose `sha256` differed were compared,
+and answered `identical` where every value agreed. The composer names one of the laid
+loops, and a turn runs under the loop its route names. So one composer over two sets of
+laid loops is two runs whose turns two loops may have composed, and the pair refuses as
+two composers do. This is the laid-loop rule.
+
+**What the agent writes**, read from `toddwbucy/WeaverAgent` at commit
+`daa11927ede4506c7cd626cbcc6220df42b08b8c`, and what each choice below rests on:
+- `loops` stands on the `load` after `composer`: an array in name order, each loop an
+  object of `name`, `file`, `sha256` and `max_decodes` (`weaver-trace-Spec` section 3;
+  `LaidLoopIdentity` in `crates/weaver-trace/src/event.rs`). The harness copies each from
+  the enter, in the enter's order (`crates/weaver-harness/src/lifecycle.rs`).
+- The harness refuses an enter whose loops are more than 8, are out of name order, name
+  one twice, or hold a name or a cap out of its grammar, a `sha256` that is not 64
+  lower-case hexadecimal characters, or an empty `file` (`loops_admitted` in
+  `crates/weaver-types/src/laid_loop.rs`). The order is ascending by the names' bytes.
+- The member is not written where no loop is laid, as on every diagnostic run, so a
+  record written before the member reads the same (`weaver-trace-Spec` section 3). The
+  enter carries 1 to 8 loops, and none under a `Seeding` or a diagnostic binding
+  (`weaver-types-Spec` section 4). The agent writes no empty list.
+- `composer` names the loop the run composes with, `default` where it is laid and the
+  first by name otherwise. From the loop seam's version 6 a turn's loop is its route's,
+  which names it by name, and the harness counts a loop's `decode` and `translate` asks
+  against that loop's `max_decodes`. Before that version the harness writes every laid
+  loop and launches the composer's alone (`weaver-harness-Spec` section 2.5).
+- Two records of the agent's held here carry the member: each of the two socket
+  recordings (`tests/fixtures/recording-*.ndjson`) decodes to a run whose `load` lays
+  one loop, of those four members and no other. Until this date the line of section 2
+  named them of each, `payload.loops` and the five paths beneath it, and the pins of
+  `tests/recordings.rs` moved by exactly those names.
+
+The rule, each choice with its reason. The issue asked three questions, and the first,
+the fifth and the sixth choices answer them:
+- **The laid loops are matched by name, and a list that is out of name order or names
+  one name twice refuses.** The issue asked whether the entries agree in order or as a
+  set by name. For every list the agent writes the two are one reading: the list is in
+  name order and no name stands twice. The name is what a route names a loop by, so it is
+  the key, and a name given twice matches nothing. A list out of name order is one the
+  agent's harness refuses at the enter, so nothing this crate knows wrote it, and it
+  refuses, named, as a `sha256` of another shape does. Sorting it would be this crate's
+  reading of a list no writer it knows makes. Names order byte by byte, as the agent
+  orders them. **A name is not held to the agent's grammar**, nor a list to 8 loops: a
+  name compares as spelled, whatever it spells.
+- **A loop laid on one side alone refuses, and one file's bytes under two names are two
+  loops laid.** A route reaches a loop by its name, so the same bytes under another name
+  are reached by other turns.
+- **Each laid loop is compared by its sha256, and its path decides nothing**, which is
+  the loop-file rule above, entry by entry. Both verbs read an entry's `sha256` by `Sum`
+  and its `file` by `File`, the readings the composer's are read by, and read the member
+  whole by one reading (`Laid` in `src/capture.rs`). A `sha256` of another shape refuses,
+  named as spelled, then a `file` that is no string, in the composer's order. A sum with
+  no `file`, or a `null` one, is matched by the sum.
+- **A laid loop with no sum refuses, with a `file` beside it or none.** An absent
+  `sha256`, a `null` and an empty one name no sum. In a composer a sum and a `file` both
+  absent is a compiled loop, which compares. No laid loop is compiled: each is a wire
+  file admin read, so one with no sum is bytes not named, and a path does not stand for
+  them.
+- **Every other member of an entry has to agree, `max_decodes` among them.** The issue
+  asked whether the cap has to. It is the bound the harness counts that loop's `decode`
+  and `translate` asks against in a turn, so one file under two caps is two runs asked
+  under two bounds, as two declared samplings are. A member this crate does not know has
+  to agree too, as it has in a composer under `compare-runs`: what it means is not known,
+  so it is not set aside on a guess. `compare` holds that here as well, since both verbs
+  read the entry by one reading.
+- **A load that names laid loops beside one that names none refuses.** The issue asked
+  what a load with no `loops` means beside one that has them. The agent writes the member
+  wherever a loop is laid, so the load without it laid none, or is a record older than
+  the member. The record does not say which. A run that laid none did not lay the
+  other's loops, and what an older record laid beyond its composer's loop is not in it.
+  So neither is known to have laid the other's set, and the pair refuses, naming the side
+  that names none and saying that it laid none or is older than the member. **So every
+  serving record written before the agent wrote the member, on 2026-12-17, refuses beside
+  one that names a loop**, and the sentence tells its reader why. Reading the older record as agreeing would match on what it does not
+  say.
+- **Two loads that name no laid loop compare as before.** Neither says more than its
+  composer, which the composer rule has matched. The standard output of every pair that
+  compared before this date and carries no `loops` is the bytes it was, the real two-load
+  record's among them (`tests/fixtures/two-loads.ndjson`), whose loads name a compiled
+  loop and no laid one.
+- **An absent `loops`, a `null` and an empty list name no laid loop**, as an absent
+  `sha256`, a `null` and an empty one name no sum. None names a loop. The agent writes
+  the first of the three.
+- **A `loops` of any other shape refuses, said as the record spelled it**: one that is
+  no list, an entry that is no object, and an entry whose `name` is absent, `null` or no
+  string. It is not read as no loop named, which would compare such a load as though it
+  had said nothing. **A `loops` this crate cannot read as a value refuses as any member
+  that is there and does not read does** (above), in that sentence, ahead of the
+  composer: a number past a float's range such as `1e999`, lists nested past the depth a
+  value is read to, or a string holding half of a surrogate pair.
+- **A wrong member is spelled by no more than 64 characters**, on the planning seat's
+  ruling of 2026-12-24: a refusal says what the record holds and does not carry it. That
+  is a `loops` that is no list, an entry that is no object, a `name` that is no string, a
+  `sha256` that is no sum and a `file` that is no string. A string of 64 characters or
+  fewer is spelled whole, as JSON. A longer one is "(the first 64 of its {count}
+  characters)" and then those 64, quoted as a JSON string, by the function that cuts a
+  composer's member (`spelled` in `src/capture.rs`). A member that is no
+  string is counted and cut by the characters of its compact JSON text, not quoted, and
+  says the same. **A member that is well formed is said whole**: two sums that differ,
+  a path, a name, and another member's two values.
+- **Two sets of laid loops that differ refuse, and are not a divergence.** The loops are
+  what was put in. Two runs that differ in what was put in were asked different
+  questions, which is what the comparison says of two composers.
+- **The composers are compared first**, so a pair the composer rule refused before this
+  date refuses in the sentence it had, but where a `loops` does not read as a value,
+  which is said ahead of both. The laid loops are read next: in `compare-runs` before
+  the weights, and in `compare` before the member and the token path, for the composer's
+  reason. A `loops` that is not read refuses before the two lists are compared, the left
+  side's first.
+
+**A refusal says what parted.** Each keeps its `incomparable` line on the standard error
+and its status 1, and is one sentence for both verbs but for the words that name a side:
+`compare-runs` names the run, or the left or the right run, and `compare` the left or
+the right record:
+- a `loops` that is not read names the side and what it holds, as spelled and by no
+  more than 64 characters of a wrong member: the value that is no list, the entry that
+  is no object, the name that is no string or that none is given, the name given twice,
+  or the two names out of order; one that does not read as a value is said as any member
+  that does not read is, by its first 64 characters and the parser's ground;
+- a `sha256` that is no sum, a `file` that is no string and a loop with no sum each name
+  the side, the loop and the member as spelled;
+- a load that names laid loops beside one that names none names both sides, and says that
+  the second laid none or is older than the member;
+- a loop laid on one side alone names the loop and the side that lays it;
+- sums that differ name the loop, both sums whole and each side's path, or that it names
+  none;
+- one sum under entries that differ elsewhere names the loop, the member and both
+  values as this crate reads them, `absent` for a side that lacks it.
+
+**A verdict over a laid loop kept at two paths says so.** The verdict line of either
+verb, identical or diverged, carries `laid_loop_files`: a list, in name order, of one
+object for each laid loop whose two sides name two paths, or one of which names a path
+and the other none. The object holds the loop's `name`, the `sha256` both sides name,
+and `left` and `right`, each side's `file` as its record spelled it, a string, a side
+that names no path having no member. It stands beside `loop_file`, which says the same
+of the composer's loop and is as it was: the composer's loop is one of the laid loops,
+so two agents of one set of loops, each under its own folder, carry both. **It is absent
+where every laid loop stands at one path on both sides, or names no path, or no loop is
+laid**, and from an emitter older than this date (`weaver-analysis-web-contract`
+section 7).
+
+**What the rule does not do.** It does not ask that the composer's loop be among the
+laid loops, or that its sum be the sum of the laid loop of its name: that is the agent's
+to hold, and both are compared here, each by its own rule. It does not hold a cap to its
+range. **It does not compare an entry's other members as spelled.** They compare as the
+values this crate reads, as a composer's other members do, so two spellings of one
+value agree, two numbers past a float's precision can, and the refusal says the value
+read and not the spelling. A key given twice in an entry is read as its last, as in a
+composer. It sets no bound on `laid_loop_files`, which holds one entry for each laid
+loop at most, and the agent lays 8 at most. **The two lists are paired in one pass**,
+each being in name order, so a record of many thousands of loops costs their sum and
+not their product. `runs` does not splice `loops`. And it has no record of the agent's
+to stand on in `compare`: at the commit above a diagnostic run lays no loop and writes
+no `loops`, so the rule is held there by records built in the test, so that the two
+verbs do not part on it.
+
+```graph
+node: analysis-laid-loops-match-by-their-sha256
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-laid-loops-match-by-their-sha256
 ```
 
 **The runs a record holds are listed, as of 2026-12-02, in `src/inventory.rs` under the
@@ -2274,7 +2774,9 @@ wall readings, and both monotonic readings, each the decimal spelling of an inte
 the end not before the start. A member it does
 not know is passed over, by section 2's reader rule, and no list of verbs is checked, so
 a verb admin gains later is read as any other. A record holding no run refuses, as
-`runs` does. A record whose runs carry no act answers its `total` alone. The reading
+`runs` does. A record none of whose events holds a `session` refuses by that, and an
+`admin.act` passed over for want of one is said (section 2). A record whose runs carry
+no act answers its `total` alone. The reading
 holds one record. Several records at once, with an act standing in two copies read
 once, are a later act's. The act's person is the service's and Weaver Web's record and
 never the agent's, so the reading names none.
@@ -2470,15 +2972,31 @@ crate depending on this one, read from cargo's declared dependencies of every me
 
 - The existing semantic-skip test keeps diagnostic grouping unchanged when
   invented kinds and members appear. It does not watch raw reconstruction.
+- What is decoded as a record is one JSON object, as of 2026-12-24 (`tests/objects.rs`):
+  - an array line is an event to no reader, in the order of each envelope, under
+    `runs`, `transcript`, `signals`, `stages`, `acts`, `derive` and `preload`, and
+    nothing is said of it. Watched to fail when the trait is derived as before on the
+    envelope of `src/inventory.rs`, of `src/transcript.rs`, of `src/signals.rs` and of
+    `src/stages.rs`. The verbs that read through `src/record.rs` stand there as a
+    guard, that envelope having taken no array before;
+  - a `lineage`, a `tee` and an entry of its `keys`, a verdict and its `ratio`, and a
+    candidate of `ranked` that is an array are each refused or passed over as malformed,
+    each watched to fail when the trait is derived as before on its type.
 - What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
-  - every verb but `lens`, `bar` and `compare-cells` names it once and last with a count,
-    `stages` among them, watched to fail when either road leaves a line uncounted, when a
-    verb says nothing, and when a member not known is taken as known. `lens` says it by
-    the same call, and no test watches that one, since its reading needs a lens and
-    weights;
+  - every verb but `lens`, `bar`, `failures` and `compare-cells` names it once and last
+    with a count, `stages` among them, watched to fail when either road leaves a line
+    uncounted, when a verb says nothing, and when a member not known is taken as known.
+    `lens` says it by the same call, and no test watches that one, since its reading
+    needs a lens and weights;
   - a line with no `session` is counted and a line that is no event is not, watched to
     fail when a `session` is asked of it, when no `sequence` is, and when a member given
     twice is taken;
+  - a member of a laid loop past its four is named, over every entry, with the shapes that
+    are not known, watched to fail when `loops` is known whole, when only the first entry
+    is walked, when a value of another shape is passed over, and when a key spelled
+    `loops[]` is taken for the step;
+  - a member of a composer past its three is named, and a composer that is no object is
+    `payload.composer(shape)`, watched to fail when the composer is known whole;
   - a member known and not read is not named, watched to fail when one leaves the list,
     and nothing is said where nothing is dropped;
   - a map whose keys are data keeps its first 32 names and counts the rest under `*`,
@@ -2496,6 +3014,28 @@ crate depending on this one, read from cargo's declared dependencies of every me
     those changes;
   - a key holding a `.` is not known (`src/dropped.rs`), watched to fail when the known
     paths are asked of a key of any spelling;
+  - a key is never read as a mark or as a step (`src/dropped.rs`): keys spelled as each
+    mark, ending as one, and holding a `.` or a `\` each have a path of their own that
+    reads back to the key, in the envelope and in a payload, and an ordinary key is
+    written as it stands. Watched to fail when a key is written as spelled, when any
+    one of the five characters is left out of the escape, and when a name is bounded by
+    its bytes as written. A key spelled `*` is a name under the bound and a kind
+    spelled `*` is a kind, each watched to fail when written as spelled. No known member
+    needs the escape, watched to fail when one is added that does. Every verb writes
+    the two issues' records so (`tests/dropped.rs`), watched to fail under the first of
+    those changes;
+  - a key given twice is one member, the last (`src/dropped.rs`): counted once, named
+    beneath by its last value, of its last value's shape, crossed by its last value,
+    and standing where that value stands. Watched to fail when every member given is
+    walked, when the first is kept, and when the member keeps its first place;
+  - an event passed over for want of a `session` is said where the reader asks one and
+    nowhere else (`src/dropped.rs`), watched to fail when it is counted whatever the
+    reader asks, when a `session` that is no string or one of two is taken for one, and
+    when the count is left out of a join. `acts`, `derive` and `preload` say it and
+    `runs`, `signals`, `transcript` and `stages` do not (`tests/dropped.rs`), watched to
+    fail when no reader's count asks and when every reader's does. A record with no
+    `session` refuses by what it holds under `acts` and `preload`, each watched to fail
+    when its refusal is as it was;
   - a member the crate knows stands under no bound, so a mark beneath it keeps its name
     beside 32 keys not known and it takes no name's place, watched to fail when a known
     member is bounded as a key is;
@@ -2539,7 +3079,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
 - The seal ends the preload: an empty JSON object follows the last distillate,
   watched to fail when a blank line or a close alone is substituted.
 - The gate reads the stated outcome: a record whose bracket never closed produces
-  nothing, watched to fail when the end of available bytes is read as an ending.
+  nothing, watched to fail when the end of available bytes is read as an ending. The
+  outcome is read as the string the close holds, as of 2026-12-24, an escaped spelling
+  as the word, under `read` (`tests/reading.rs`) and in `lens`'s reader
+  (`tests/stream.rs`), each watched to fail when the raw text is matched and when a
+  kind that is no string is read otherwise than before.
 - The null replay gates the rest: a reader pass's outcome produces nothing where no
   certified null pass stands in the record, watched to fail when the ordering is
   removed.
@@ -2595,6 +3139,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - an equal pair is identical, watched to fail when every pair refuses;
   - a different composer, weights hash, declared sampling member or rendered prompt
     refuses naming it, each watched to fail when its check is dropped;
+  - a state member that stood for one run, and one said of one run alone, refuse, and two
+    loads that do not say compare, watched to fail when the check is dropped, when only
+    two that say are asked, and when two that do not say refuse;
   - a changed entropy is a divergence naming its turn and position, watched to fail
     when entropies compare as parsed floats, a second spelling of one value then
     answering identical;
@@ -2612,6 +3159,24 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - every drawn token is compared, watched to fail when tokens are compared only
     beside entropies; a divergence before a count difference is named, watched to
     fail when the count refuses before the walk.
+- A member that is there and does not read refuses, as of 2026-12-24, under
+  `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
+  the test:
+  - each member the comparison reads, and a payload, on both sides and on either alone,
+    refuses naming its side, event, turn, spelling and ground, watched to fail when the
+    refusal is dropped, when any one member is read as absent again, when a payload
+    that does not read holds no member again, when the right side is asked first, and,
+    in `compare-runs`, when the composer is asked before a payload that did not read;
+  - a `null` is absent and the first member that does not read is the one named, watched
+    to fail when a `null` rendered prompt, drawn tokens, position, values or
+    `state_member` does not read, and when the last such member is kept;
+  - a column's values that do not read refuse beside an absent and a `null` position,
+    watched to fail when the column is passed over before its values are read;
+  - a later `load` whose `state_member` is no boolean refuses under `compare`, watched to
+    fail when it is read as a `load` that does not say;
+  - the member is spelled by its first 64 characters and the ground by its first 128, and
+    one of 64 characters whole, watched to fail when either is spelled whole, when the
+    cut is at a byte, and when a text of 64 is cut.
 - A loop file is matched by its sha256 and never by its path, as of 2026-12-24, under
   `compare-runs` (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in
   the test with invented sums and paths:
@@ -2640,8 +3205,91 @@ crate depending on this one, read from cargo's declared dependencies of every me
     provenance holds each shape as spelled (`src/capture.rs`), watched to fail under the
     first of those changes;
   - the rest of the composer still agrees, watched to fail when the sums alone decide;
-    two compiled loops and two composers that are not objects are matched whole, watched
-    to fail when a composer that is not an object is passed over.
+    two compiled loops are matched whole, watched to fail when a pair that names no sum
+    is passed over;
+  - the two verbs part two composers by one rule (`tests/lens.rs`): over every ordered
+    pair of 243 composers, `compare` refuses wherever `compare-runs` does, the two
+    compare the same pairs but two equal composers that name nothing, and where both
+    refuse the sentence is one after the words that name the side. The count of pairs
+    that compare is held. Watched to fail when
+    the rule reads the `binary` and the `sha256` alone, when a member is matched by its
+    text, when the `file` is held to agree, when every pair that names no sum is
+    passed, when the sentence of 2026-09-07 is said of every such pair, and when a
+    member that is a string is spelled bare;
+  - a composer that is no object refuses, named and bounded, in both verbs in one
+    sentence, ahead of any member, and a `null` is no composer (`tests/runs.rs`,
+    `tests/lens.rs`, `src/capture.rs`), watched to fail when the check is dropped, in
+    either verb, when a `null` is taken for a composer, in either verb, when the
+    composer is spelled whole, when `compare-runs` asks it of the left run alone, and,
+    in `compare`, when a member that is wrong is said first and when such a composer is
+    read as an object that holds nothing;
+  - a refusal spells no more than 64 characters of a `sha256` that is no sum or of a
+    `file` that is no string, with the length of the whole ahead of the part, in both verbs
+    (`src/capture.rs` too), watched to fail when the member is spelled whole, when the
+    cut is at 63 or at 65, when the member is counted or cut by bytes, and when a string
+    is cut and counted in its JSON text;
+  - `compare` reads a composer's `file` and `sha256` whether or not a `binary` stands,
+    and says a member that is wrong in the words `compare-runs` says of the same pair,
+    which the test reads from that verb (`tests/lens.rs`, and the provenance in
+    `src/capture.rs`), watched to fail when the reading stops where no `binary` stands,
+    when a composer that names nothing is refused ahead of the members, its own or the
+    other side's alone, and when it is not refused at all;
+  - `compare` compares a composer that names a sum and no `binary` by the sum, with the
+    verdict and the `loop_file` `compare-runs` gives the same pair, and refuses where
+    the `binary` member differs in that verb's sentence (`tests/lens.rs`), watched to
+    fail when every composer with no `binary` is older than the fact, when the `binary`
+    is left out of the members held to agree, when a member that is a string is spelled
+    bare, and when a composer with no `binary` is said by its empty name.
+- Every loop a load laid is compared, as of 2026-12-24, under `compare-runs`
+  (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in the test with
+  invented names, sums and paths, each refusal held as its whole sentence:
+  - two loads that laid one set of loops compare, and no line names `loops` as dropped,
+    watched to fail when every pair naming a laid loop refuses and when the member is
+    taken from the known members of a `load`; two loads that name none compare, an absent
+    member, a `null` and an empty list among them, watched to fail when an empty list or
+    a `null` is another shape;
+  - a laid loop of other bytes refuses naming the loop and both sums, at two paths, at
+    one and at none, watched to fail when the composer alone is compared, when the laid
+    loops are matched by their paths, and when the name or a sum leaves the sentence;
+  - a loop laid on one side alone refuses naming it and the side, and one sum under two
+    names does, watched to fail when only the loops both sides name are compared and
+    when the sides are turned in the sentence;
+  - a load that names laid loops beside one that names none refuses, watched to fail
+    when the laid loops are compared only where both sides name them;
+  - a `loops` that is no list, an entry that is no object, a name that is absent or no
+    string, a name given twice and a list out of name order each refuse, named, on both
+    sides in one spelling and on one, the left first, watched to fail when each is passed
+    over, when a name that is no string is taken as spelled, and when the right side is
+    read first;
+  - a `loops` that does not read as a value refuses as a member that does not read, for a
+    number past a float's range, lists nested 200 deep and half of a surrogate pair, on
+    both sides and on one, watched to fail when such a member is read as none;
+  - a wrong member is spelled by no more than 64 characters in each of the five
+    sentences that spell one, and a name and a path that are well formed are said whole,
+    watched to fail when any of the five is spelled whole and when a well-formed one is
+    cut; the cut itself is watched with a composer's member (above);
+  - two lists of 1,000 loops are compared, and their paths said, in 1,000 comparisons of
+    names each, and two lists sharing no name are paired in one fewer than their sum
+    (`src/capture.rs`), counted by the pairing itself and by no clock, watched to fail
+    when either is done by a search for each name and when a pair of names is compared
+    twice. A search put beside the walk is not counted and is held by no test;
+  - a laid loop's `sha256` of another shape, its `file` that is no string and a loop with
+    no sum each refuse, named, in that order, watched to fail when any string is a sum,
+    when the case is folded, when either shape is read as none named, and when a loop
+    with no sum is compared by its path or passed over;
+  - a laid loop at two paths compares and the verdict carries `laid_loop_files`,
+    identical and diverged, watched to fail when the `file` is compared, when every laid
+    loop is listed, when the member leaves either verdict, and when a side that names no
+    path is written; the list itself is watched in `src/capture.rs`;
+  - the rest of an entry has to agree, `max_decodes` and a member not known, watched to
+    fail when the name and the sum alone decide and when the cap alone joins them;
+  - the composer is read before the laid loops, and in `compare` the laid loops before
+    the member and the token path, watched to fail when either order is turned;
+  - the reading holds each entry's name, sum, path and other members, and a capture holds
+    the loops of the `load` its provenance is read from (`src/capture.rs`), watched to
+    fail when the `file` is kept among the members compared, when the cap is left out of
+    them, when the member is not read or is read from a `load` that names no composer,
+    and when a copy of the capture leaves it behind.
 - The index lists what the record holds (`tests/inventory.rs`):
   - both runs of the real two-load record are whole, each with its own lines' digest,
     watched to fail when every line is hashed into each digest, when the `lineage`
@@ -2798,8 +3446,9 @@ trace dependency, rather than through a new link from this crate.
   `a_state_clear_out_of_place_refuses` and
   `a_state_write_origin_crosses_as_the_record_spells_it` in `tests/driver.rs`;
   `a_turn_path_shows_one_line_per_record`,
-  `the_hold_refuses_what_its_state_table_cannot_hold` and
-  `a_match_shows_its_pass_its_time_and_the_landing_it_names` in `tests/transcript.rs`):
+  `the_hold_refuses_what_its_state_table_cannot_hold`,
+  `a_match_shows_its_pass_its_time_and_the_landing_it_names` and, as of 2026-12-24,
+  `a_state_is_read_as_the_string_it_holds` in `tests/transcript.rs`):
   each holds a bullet of 8.7, watched to fail under the perturbations its comment names.
   The chain and the origin tests are guards that pass on main.
 - A turn's keys and a channel's conversation, section 8.8
@@ -3006,6 +3655,154 @@ trace dependency, rather than through a new link from this crate.
     computed exactly in integers to n = 120 within 1e-12, and stays finite at 1,116
     pairs, watched to fail when the tail is taken at the larger count and when the
     factor of two is left out.
+- The failure sort sorts by its table (`tests/failures.rs`, section 10), as of
+  2026-12-24, over records written for the tests in Python's grammar and its own
+  message forms, with no line of a real failure text among them:
+  - the answer is each task, each class, each row and a total, with every row of the
+    tables under the class section 10 gives it, held as one list, watched to fail
+    when a row takes another class, when a row that sorted nothing is left out, when a
+    row's tracebacks are counted as its tasks, when another digest or another date is
+    named, when the tasks are written in another order than the file's, and when a file
+    holding no task or an empty line refuses;
+  - a status row sorts by the status alone, watched to fail when the tracebacks are
+    read under one, when any of the three syntax statuses is sorted by its traceback,
+    when `killed:` is a limit, and when `exit:` is read only where it stands alone; and
+    an `error:NAME` that is no syntax error is sorted by its traceback, watched to fail
+    when the file's module level is read as the test's, when every `ImportError` is
+    an `import-name`, and when the second of Python's two messages for it is dropped;
+  - it refuses what it cannot read and answers nothing, each ground by its own words
+    and its line, watched to fail when a task is written as it is sorted, when an
+    absent `status` is a `fail`, when `tracebacks` absent is none, when `cut_bytes`
+    absent is 0, when a task stands twice, when a `pass` is sorted, when the lines are
+    counted from 0, when bytes that are not UTF-8 are replaced, when a refusal exits
+    0, when a `task_id` of `null` is a task of that name, when a task named by a
+    number refuses, when a number that is no whole number of 64 bits is written as
+    the float it is read as, when a whole number below zero or one above the signed
+    64 bits refuses, and when the first of two paths is taken;
+  - each traceback row fits where the table says and nowhere before it, watched to
+    fail under fourteen changes of order or reach (`os-error` before `answer-raised`,
+    `signature` before `outside-answer` and before `none-value`, `value-type` before
+    `test-double`, an operator form raised in a library read as `value-type`, a type
+    matched by its last part, a `raise` in a library's frame read as the answer's,
+    and seven more), under each of thirteen rows dropped in turn, and under each of
+    the seventy-eight members of the five closed lists dropped in turn;
+  - the block read is the failure and not the answer's word about it, watched to fail
+    when the last block is read always, when the first is, when the earlier reading
+    stands whatever the last block's source line is, from a `raise` in any frame,
+    from a line of the answer's that is no `raise`, over a block that opens in a
+    library's frame, and over a block that opens in any frame;
+  - a second failure does not hide a wrong call, watched to fail when `two-failures`
+    is dropped, when it is given after a block of any class, after one `unsorted` by
+    any row, where the later block is a wrong call too, or where a test caught the
+    earlier exception, when its line names the earlier block's type, when a chain
+    that is `two-failures` is not kept so, when `SystemExit` is no word of the
+    answer's or is one from the answer's own frame alone, and when the block before
+    the answer's word is read by itself and not the chain to it;
+  - a line is the answer's own `raise` where it names the exception, watched to fail
+    when a `raise` is read only where it opens the line, when `raise` is taken before
+    or after any letter, when the first `raise` of the line is read alone, when the
+    word is read in a string or after a `#`, when a string ends at a quote behind a
+    backslash or at the other quote, when the line is cut at a `#` inside a string,
+    when the `raise` that stands alone, the one before a `;` or `raise(` is dropped,
+    when any name after `raise` is the exception's, when the name or the type is
+    held whole and not by its last part, when either older name of `OSError` is
+    dropped or is taken for any type, when the name that is not called is dropped,
+    and when a called name or a dotted name is taken for one;
+  - a frame of the one file is the test's by its name or by standing below a test,
+    watched to fail when every function that is no test by name is the answer's, when
+    the least test line is taken from the one traceback, when a comprehension is the
+    answer's always, when the test package is a library, when any of the five
+    functions named is the answer's, when a frame of the runner's is a library's,
+    when a function at the least test line is read as below it, and when the module
+    level is read by the frame above it;
+  - an answer's helper named as a test is the answer's, watched to fail when every
+    function of such a name is the test's, when the least test line is taken from
+    every such name, and when a comprehension or the module level ends the name rule;
+    and one that catches its own exception is the answer's still, watched to fail
+    when every block's names are read by itself, when the least test line is taken
+    from blocks read so, when the later block's reading is carried wherever it holds
+    the function, when a function it does not hold is no test by name, when the
+    first frame of the function there is taken and not the last, and when the
+    reading is carried to a block the module level or another file's frame opens;
+  - a testing package the answer calls is a library, watched to fail when one is the
+    test's always or a library's always, when only the frame directly under the
+    answer's is a library's, when one under any library's frame is, when the
+    standard library's test package under the answer is a library's or is no test
+    package, under each of the two path parts dropped in turn, and when an
+    `AssertionError` out of one under the answer is a `library-assertion`;
+  - a test's double is named by a type and not by the word, watched to fail when the
+    word is taken anywhere, under each of the twelve places dropped in turn, when a
+    quoted name after `: ` is taken in any message, when the bare `not <name>` or the
+    bare name before ` object has no attribute` is taken anywhere in a message, and
+    when the name is the word alone and not the letters around it;
+  - a name of the answer's own is no library's, watched to fail when `own-name` is
+    dropped, under each of its forms dropped in turn (the callee under `<locals>`,
+    the plain callee), when the callee is taken under a message of no signature
+    form, when any callee under `<locals>` is the answer's, when a dotted callee is
+    taken by its last part, when the functions seen are the one traceback's, when
+    the test's functions or a `<lambda>` are among them, when the callee is taken
+    whatever the line calls it on, when a call on `self` or on `cls` is a call on
+    another thing, when a call on a `self` of another thing's is the answer's, and
+    when a call inside a string or a comment is read; and an attribute asked of
+    `self` is in no class, watched to fail when `attribute-of-self` is dropped or
+    is wrong logic, when any attribute raised in the answer's frame is of `self`,
+    when one asked of `self` in a library's frame is, when the attribute is part of
+    a longer name, and when `self` ends a longer name or stands after a dot;
+  - a source line is read as Python reads it, watched to fail when a string of three
+    quotes closes on one, when the space before a `(` or beside a `.` is kept, when a
+    tab is no space, when `self` is read from the line as it stands, when an f-string's
+    fields are emptied with it, when a doubled brace opens a field, when any
+    string's braces do, and when a field ends at the first brace that closes in it;
+  - the runner's own word sorts nothing, watched to fail when every traceback is
+    read and when a task with none read refuses;
+  - the grammar is Python's and a text outside it is not guessed at, watched to fail
+    when the text's last line is the exception line, when a mark line is the source
+    line, when the repeated-line note or a frame with no function refuses, when
+    frames are read under no header, when a text with no header in any block is
+    read, when a cut text is parsed, when a block ends at a chain line with no empty
+    line after it, when any line is an exception line, and when a text that ends
+    inside a quoted part of a message is read;
+  - a message that holds a traceback is not read as blocks, and no traceback that
+    names the file leaves the count, watched to fail when a block's end after a
+    header in a message is read as a chain's, when a traceback whose last block alone
+    names no frame of the file is passed over, when the header is not seen in the
+    exception line's own message or in a later line, and when a block ends at a
+    chain line with no empty line before it;
+  - the forms Python prints beside the plain one are read, watched to fail when a
+    block with no header refuses, when the quoted part of a message is read as the
+    text's own, when `<locals>` in a type refuses or opens one, when a letter outside
+    ASCII refuses where a type's part opens or after, when a frame's path ends at the
+    first `", line ` of its line, and when a block ends at a chain line that no
+    header follows;
+  - several tracebacks take one class under each order by the combining rows, and the
+    lines count both, watched to fail when a wrong library call is first under `all` or
+    last under `any`, when one order's class or count is given for the other's, when in
+    either order environment comes before wrong logic, unsorted before environment or
+    wrong logic before a limit, when the row is that of the last traceback of the class,
+    when every task with several is `agreed`, and when a class is counted once;
+  - an operating system's error the answer raises itself is its logic, and one a call
+    raised first is `os-error`, by itself, under the answer's own `raise` over it and
+    from a library's frame, watched to fail when `os-error` is tried first, when a
+    chain is read at its last block always, and when a `raise` in a library's frame is
+    the answer's;
+  - no line carries text of the run, `base` is not sorted and `reply_reason` is
+    carried, watched to fail when the message or the raising frame's path is carried,
+    when `base` is sorted where it stands, and when a `null` `reply_reason` is
+    carried.
+
+  Nine rows sorted no task of the files section 10 was written against: `no-reply`,
+  `killed`, `exit`, `memory`, `own-name`, `attribute-of-self`, `two-failures`,
+  `traceback-cut` and `traceback-unread`. Built records alone hold them, and how a
+  cut text looks is not known from those files. None of those files holds a message
+  with a traceback in it, a block with no header, a type under `<locals>`, a `raise`
+  after a colon, a wrong call with a second failure after it, a helper named as a
+  test that catches its own exception, or a testing package called by the answer's
+  own function either. The table's fit to real failures is no test's: it was read by
+  eye over samples of nine files, which are not in the tree, by its writer and then
+  twice by a second reader, who moved no task of the wrong-library-call class, found
+  wrong calls the table sorts elsewhere, and built the records of Python's own
+  tracebacks that the readings of a chain, of a `raise` and of a double were then
+  written against.
 
   `s121`'s replies and the rate's token count are read by provisional readings, so the
   watches over them hold the judge's logic and not a real file's spelling.
@@ -3023,8 +3820,8 @@ trace dependency, rather than through a new link from this crate.
     is named;
   - only `pass` passes, each other verdict known is a fail under its kind, and a verdict
     of another spelling refuses, watched to fail when any verdict but `fail` passes,
-    when a spelling not known is taken, and when a named kind with nothing after its
-    `:` is taken;
+    when a spelling not known is taken, and when a named kind with nothing but space
+    after its `:` is taken;
   - a file that is no cell refuses with its name and the line: absent, not UTF-8, a line
     that is no JSON or no object, no `task_id` or one that is no string, no verdict
     member or one that is no string, a task twice, and no task at all, watched to fail
@@ -3140,6 +3937,9 @@ trace dependency, rather than through a new link from this crate.
   - a `loop.ask` whose ask cannot be read is counted, in a turn or in none, watched to
     fail when it is not counted, when only the asks that read are counted as
     `loop_asks`, and when the turns' counts are left out of the total;
+  - every name and word is read as the string it holds, whatever its spelling and the
+    space about it, on the line, in a payload and in a tool answer's `content`, watched
+    to fail when a tool's name is trimmed and when an ask is told by its spelling;
   - a total counts turns and a tally counts answers and calls, watched to fail when an
     answer's rows are counted;
   - a verdict joins a turn at `Stages::finish` and nowhere else, and the verb joins
@@ -3167,8 +3967,8 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-no-runtime-no-socket-crate` | manifest and source scan: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
-| `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `tests/driver.rs` |
-| `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
+| `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/lineage.rs`, `src/selection.rs`, `src/field.rs`, `tests/driver.rs`, `tests/objects.rs` |
+| `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/stream.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |
@@ -3229,6 +4029,17 @@ section 4.
 - **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
   `s121`'s reply, read in the shape of ours, and the rate's token count, read at
   `gate.output_tokens`.
+- **The failure sort's readings, opened 2026-12-24** (section 10). The Planner ruled
+  that day that both combining orders are given side by side, that an operating
+  system's error the answer raises itself is its logic unless the traceback shows a
+  call raised it first, that a refused value or a wrong shape that arrives as a
+  `ValueError` stays `wrong-logic` and keeps the count of wrong calls a floor, and that
+  the `type` member stays, a class of the answer's own among its names. Open still:
+  - whose a frame of `solution.py` is, read from its function's name and its line,
+    since the record does not say where the tests begin;
+  - the rows left `unsorted` because the text does not part a wrong call from wrong
+    logic, `argument-type` and `attribute-of-value`, with `library-assertion`,
+    `attribute-of-self` and `two-failures` beside them.
 - **A turn that says it is the unload's, opened 2026-12-24.** Section 5 tells the
   wind-down by what its turn does not hold, so a last turn that never closed, or one with
   a line missing, is `unsettled`. `weaver-trace-Spec` section 3 already says
@@ -3411,6 +4222,20 @@ the record cannot hold it:
   next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
 
+**The `state` is read as the string it holds, as of 2026-12-24** (this repository's
+issue #54). The hold's rule decodes a `turn.path`'s `state` as a JSON string before it
+matches `held`, `released` or `refused`, so a spelling with an escape, which JSON allows
+of any character, is the word it spells: `"h\u0065ld"` is `held`. Until that date the
+raw text was matched. A `held` so spelled opened no hold, and nothing after it was
+refused; a `released` or `refused` so spelled ended none, and after a `held` it was
+itself refused as a record standing inside the hold. No writer known escapes one, and
+the reading is of the string all the same, as section 5 reads a turn's close. **A
+`state` that is no string is no state of a hold, as before**: a number, a `null` or a
+list opens no hold and ends none, and this section names no refusal for it. Its line
+shows it as the record spelled it. The `prior_run` of the next run's `load` is read the
+same way: it is decoded and matched with the run asked for, where until that date its
+raw text was matched with one spelling of that run.
+
 **How the rebuild treats it.** `turn.path` crosses the state tee by the election, as an
 envelope only (`weaver-trace-Spec` sections 3 and 11), and the preload does the same.
 Under `all_kinds` true its envelope crosses, and under `all_kinds` false only where
@@ -3473,7 +4298,13 @@ figure below zero. A save or an append that an `acted` match, or a `save_refused
 `append_refused` match, names by `causal_parent` stands directly under that match, out
 of its landing place, carrying `named_by`, the match's sequence, and `landing`, `landed`
 or `refused`. A match that ended otherwise moves nothing, and a `causal_parent` that is
-not a decimal string names nothing. An append no match names stands where it landed. A
+not a decimal string names nothing. **The match's `state` and `cause` are read as the
+strings they hold, as of 2026-12-24** (this repository's issue #54): each is decoded as
+a JSON string before it is matched with `acted`, with `failed`, and with `save_refused`
+or `append_refused`, so `"\u0061cted"` is `acted`. Until that date the raw text was
+matched, and a match so spelled moved nothing, so its landing was lost with no word. A
+`state` or a `cause` that is no string matches none of them, as before, and moves
+nothing. The line still shows each member as the record spelled it. An append no match names stands where it landed. A
 write no match names is a loop's or an install's, which this section does not show, so a
 record holding none of the new kinds reads as before. The next run's `load` shown beside
 a `held` with no end carries its own `run` and its `reset` under `record`, and is shown
@@ -3729,6 +4560,10 @@ passes on the act's branch, but those this list names as guards:
 - A `state.write`'s `origin` and `derived_from` cross as the record spells them.
   Dropping them, defaulting the origin, or inferring it from the content fails. It is a
   guard that passes on main, since 8.4 needs no new code.
+- A `state`, a `cause` and a `prior_run` are read as the strings they hold, as of
+  2026-12-24. Matching the raw text of a match's `state` or `cause`, of a `turn.path`'s
+  `state`, or of the `prior_run` fails, and so does reading a member that is no string
+  by its text.
 
 **Four cases are unruled, and the code act leaves them as they read.** The trace Spec's
 recorder refuses each before the line takes a sequence, so no record should hold one,
@@ -4045,6 +4880,498 @@ refused too. The
 status is 0 where the bar holds, 1 where it fails and 2 where the verb refuses, so a
 scoring step tells a failed bar from an input it could not read.
 
+## 10. The failure sort
+
+**`failures` sorts a scored run's failed tasks by how each failed, as of 2026-12-24**,
+on the operator's purpose of that date: to part a wrong library call from wrong logic,
+so that an arm which looks a library's documents up can later be scored against the
+sort. It reads no trace, and none of the earlier sections' rules binds it. Its input is
+the failure text the scoring side writes, and it scores nothing and judges nothing:
+the verdicts are the scorer's (section 9), and this reading says only how each failed
+task failed.
+
+**The rules are a closed table, written here before the code.** A rule reads the
+status, the exception's type, the first line of its message by fixed forms, the frame
+it was raised in, and whether the answer stood on the stack. No rule names a task, a
+benchmark or a library, and none is fitted to one task's text. Every task gets one
+class and the row that gave it, by the row's name, under each of two combining orders
+(below). Where the text does not decide, the
+class is `unsorted` and the row says why: an unsorted share that is honest is worth
+more than a class that is guessed.
+
+**The six classes:**
+- `wrong-library-call`: the answer called a library by a name the library does not
+  hold or a signature it does not take. The standard library is a library.
+- `wrong-logic`: the answer ran and gave or did the wrong thing: a check failed, a
+  value was wrong, or its own code refused.
+- `malformed`: there was nothing to run.
+- `environment`: the world the test built refused: the operating system, or a test's
+  double that the answer met where the real thing was wanted.
+- `limit`: a limit of the run was reached.
+- `unsorted`: none of the above is shown.
+
+**A failure text** is one JSON line per task that did not pass, written by a second run
+of each scored reply, apart from the scoring, that keeps the text of each failure. The
+reading takes:
+- `task_id`;
+- `status`, in the scorer's spelling (section 9);
+- `tracebacks`, a list, each with its `text` and `cut_bytes`, the bytes cut from the
+  text where it was longer than the run kept;
+- `reply_reason`, where it is a string, carried to the answer and never read by a row.
+
+Every other member is passed over: `stdout`, `stderr`, `returncode`, `seconds`,
+`traceback_file_bytes`, a traceback's `where` and `bytes`, and `base`. **`base` is not
+sorted.** It is HumanEval+'s base tests alone, a second result for the same answer,
+which section 9 records and does not judge. A task fails by `status`, the benchmark's
+own tests, and that failure is the one sorted. A traceback's `where` is not read
+either, since its frames say what it says.
+
+**It refuses**, naming the file and the line: a file it cannot read or that is not
+UTF-8, a line that is no JSON object, a line with no `task_id` or with one that is
+neither a string nor a number, a `task_id` that is a number and no whole number of 64
+bits (from -9223372036854775808 to 18446744073709551615), since any other number is
+read as a float and would be written back as another task's name, a task standing
+twice, a `status` that is absent or no string, a `status` the table has no row for, `pass` among them, `tracebacks` absent
+or no list, and a traceback that is no object or lacks a `text` that is a string or a
+`cut_bytes` that is a count. A line is no JSON where any member's text holds half of
+a surrogate pair by itself, in `stdout` as in a traceback, so one such text refuses
+the whole file: the file is sorted whole or not at all. An empty line is passed over.
+A file holding no task answers its counts alone.
+
+**A traceback's grammar** is Python's own. The text is read line by line. It is one
+or more blocks. A block is:
+1. the line `Traceback (most recent call last):`;
+2. its frames, outermost first. A frame is a line `  File "<path>", line <n>, in
+   <function>`, or the same with no `, in <function>`, which is how a syntax error
+   names its place. The path ends at the last `", line ` of the line. Each line after
+   it that begins with four spaces is that frame's: the first is its source line and
+   the rest are passed over. A line that begins `  [Previous line repeated ` is passed
+   over;
+3. the exception line, the first line that is neither: `<type>` alone, or `<type>:
+   <message>`, cut at its first `: `. The type is a dotted name, each part an
+   identifier of the language in any script, or `<locals>` after the first part,
+   which is how Python names a class defined inside a function;
+4. the rest of its message, passed over. Only the exception line's part is read.
+
+**The text's first block may open with its exception line**, with no header and no
+frames: Python prints so a cause that was built and never raised (`raise X from
+KeyError(...)`), and a worker's exception carried from another process. The last
+block is the exception that ended the test and has its header: a text that is one
+block with no header is not in the grammar.
+
+A block ends at the text's end, or where the next four lines are an empty line, one of
+Python's two chain lines (`During handling of the above exception, another exception
+occurred:` and `The above exception was the direct cause of the following
+exception:`), an empty line, and the header. So a block with no header that stands
+after another is passed over as lines of the message before it: it holds no frame
+and no row reads it.
+
+**A message can hold a traceback of its own.** An answer that raises with a formatted
+traceback in its message, or with a child process's standard error, writes the header
+line, and maybe a chain line between empty lines, inside one block's message. No mark
+in the text parts that from a real chain. So where a block's message has held the
+header line, in its first line or after, and a block's end as above follows in the
+same message, the text is not in the grammar. Where no such end follows, the message
+is passed over as any other and the block is read. One form is told and passed over
+whole: the lines between a line of three double quotes and the next such line, which
+is how the standard library writes a worker's traceback into a message. A text that
+ends before the next such line is not in the grammar: the one line was a message's
+own, and what was passed over after it may have been the blocks of the failure.
+
+**A text that is not in this grammar is not guessed at**: it sorts `unsorted` by
+`traceback-unread`. An exception group, which Python prints with its own marks at the
+margin, is not in it. A text with `cut_bytes` above 0 sorts `unsorted` by
+`traceback-cut` and is not parsed, since a cut can take the exception line or the
+frames between.
+
+**A frame is one of four kinds**, by its path and its function:
+- `runner`: a path that begins `WORK/`, or `<call>`, the scorer's own program and the
+  call it compiles;
+- `test` or `answer`: the path `solution.py`, the one file that holds the answer and
+  then the tests. In this order:
+  1. a frame with no function, or the function `<module>`, is the answer's. The
+     tests' own module level is the benchmark's and loads under a right answer;
+  2. a function that begins `test`, or is `setUp`, `tearDown`, `setUpClass`,
+     `tearDownClass` or `check`, is the test's, where no frame before it in its block
+     stands in `solution.py` under a plain name this row does not give the test. A
+     test is entered from outside the file or from the test's own frames. A function
+     of such a name that the answer's frame calls is the answer's own helper, and
+     rows 4 and 5 read it. The last block of a traceback is the whole stack and is
+     read so by itself. An earlier block opens in the frame that caught its
+     exception, with nothing above it, and the function it opens in still runs in
+     the block after it: where the last frame of that function there is not the
+     test's by this row, a frame stands before the earlier block's first as far as
+     this row goes, and where that block holds no frame of the function the earlier
+     block is read by itself;
+  3. a function that begins `<`, a comprehension, a generator expression or a lambda,
+     takes the kind of the nearest frame before it in its block that stands in
+     `solution.py` and is none of these, and is the answer's where none stands;
+  4. a function whose line is past the record's least test line is the test's. The
+     least test line is the least line of any frame row 2 names, over every traceback
+     of the record that parses. The tests stand after the answer in the file, so a
+     function below a test is the test's own helper;
+  5. any other is the answer's;
+- `test` again: a path that holds `/unittest/`, the standard library's test package,
+  whose doubles and assertion helpers are the test's wherever they stand, a double
+  the answer calls among them;
+- `test` or `library`: a path that holds `/testing/` or `/_testing/`, the testing
+  packages libraries ship beside their code. Such a frame is a library's where the
+  frame before it in its block is the answer's, or is such a frame that is a
+  library's: the answer called the helper as it calls any library, and a keyword the
+  helper does not take is a wrong call. Any other is the test's, a helper the test
+  called. One under a library's other frame is read as the test's too, which is the
+  limit of telling by the frame before;
+- `library`: every other path, the standard library's among them.
+
+**The record does not say where the tests begin**, so row 5 reads a test's helper
+that is defined above every failing test as the answer's. A test's helper mostly holds
+its checks, and a failed check is an `AssertionError`, which row `assertion` sorts the
+same from either side, so the misreading moves a class only where a helper fails some
+other way. The line the tests begin at, written in the record, would close it, and is
+the scoring side's to write.
+
+**Which traceback is read.** One that is cut or not in the grammar is sorted as above,
+whatever it held. Any other is read where a frame of its last block stands in
+`solution.py`. One with no such frame in any block is the runner's own word that a
+failure was seen, its `assert` that the suite passed, and sorts nothing. One with
+such a frame in an earlier block and none in the last is no traceback of a test as
+Python prints one, since the last block is the whole stack from the test down: it is
+a message's own text read as blocks, and it sorts `unsorted` by `traceback-unread`.
+**No traceback that names the file leaves the count without a row.**
+
+**Which block is read.** The last block is the exception that ended the test, and its
+frames are the whole stack. **The answer stood on the stack** where any of a block's
+frames is the answer's. An exception is caught in the frame its block opens in, so
+where the block before the last opens in the answer's frame, the answer caught that
+earlier exception, and the text holds two candidates for the failure. The chain that
+ends at the earlier block is read first, by this same rule, and then:
+1. the later block is **the answer's own word** about what it caught: the earlier
+   reading stands, row and block. The answer's word is its own `raise` of the block's
+   exception, in its own frame (below), or a `SystemExit` from whatever frame, which
+   is the answer ending the run over what it caught;
+2. it is not, the earlier reading is a wrong library call or is `two-failures`
+   itself, and the later block's own row is of another class: the task is sorted by
+   the row `two-failures`, in no class. The text shows a call the library does not
+   hold and then a fault in the handler or the `finally` that followed it, an
+   unbound name, a message built from the exception, a failed `assert`, and does not
+   say which of them failed the task. **It is never the later one by default**: the
+   later one alone would read as wrong logic and hide the wrong call, and the
+   earlier alone would count a task whose handler was wrong too;
+3. otherwise the later block is the failure: the answer went on after what it
+   caught, a fallback, and failed anew, and what it caught is not a wrong call, or
+   the fallback is one itself.
+
+A block that opens in a library's frame was caught and said again by the library, and
+a test's by the test, and there the later block is the one read. So a test that
+catches the answer's exception and fails by its own word is read at the test's word,
+whatever the answer's exception was. A guarded import whose handler then fails is
+`two-failures` by step 2, since `import-name` is a wrong library call. **The raising
+frame** is the last frame of the block read, and where the row is `two-failures` the
+later block's. That block holds a frame: the last block is read only where one of its
+frames stands in `solution.py`, and an earlier block only where it opens in the
+answer's frame.
+
+**A source line is the answer's `raise` of the exception** where the word `raise`
+stands in it as code, wherever on the line, after a colon or a `;` as at its start,
+and what follows the word is one of:
+- nothing, or a `;`: a `raise` alone, which raises again what is being handled;
+- a dotted name whose last part is the last part of the exception's type, after any
+  opening parenthesis: `raise ValueError(...)`, `raise errors.NoRows(...)`. Where the
+  type is `OSError`, `IOError` and `EnvironmentError` are that name too: Python keeps
+  both for it and prints `OSError`. A name a module keeps for a type (`socket.error`)
+  is not known;
+- a name with no dot that is not called: a variable that holds an exception.
+
+**Code** is the line with each string emptied and what follows a `#` outside a string
+cut, so the word in a message or a comment is none, and a string that does not close
+on the line is cut with the rest of it. One opened by three quotes closes on three, so
+a single quote inside it is its text. **An f-string's fields are code** and are kept:
+`f"{self.total}"` asks `self` for `total`. Space before a `(` and on either side of a
+`.` is not read, as Python does not read it: `raise len ()` calls `len`, and
+`tablekit.widen (rows)` calls `widen` on `tablekit`. Every rule here that reads a source
+line for a `raise`, a call or an attribute reads its code. The word is whole: `raiser(` and `reraise`
+are none. **A `raise` of any other name did not raise this exception.** The line
+failed while it built what it meant to raise, and the rows read it as any other
+line: `raise json.JSONDecodeError("bad")` that ends in a `TypeError` of missing
+arguments is a `signature`, and `raise tablekit.NoRows(...)` that ends in an
+`AttributeError` is an `attribute-of-module`. A name that is called and is not the
+type, a function that builds the exception, is read so too, and so is a dotted name
+that is not called, an attribute that holds one: the text does not say that they
+raised what they returned.
+
+**The status rows**, read first:
+
+| Row | A `status` of | Class |
+| --- | --- | --- |
+| `timeout` | `timeout` | `limit` |
+| `no-reply` | `no_reply` | `malformed` |
+| `syntax` | `error:SyntaxError`, `error:IndentationError` or `error:TabError` | `malformed` |
+| `killed` | `killed:SIGNAL` | `unsorted` |
+| `exit` | `exit:CODE` | `unsorted` |
+
+`fail`, and `error:NAME` with any other name, send the task to its tracebacks. Each
+row's reason, in a sentence:
+- `timeout`: the run's clock ended it, whatever its tests had said by then.
+- `no-reply`: there was no reply to run.
+- `syntax`: the file did not compile, so no test ran. The status says it, and the
+  record's tracebacks are not read.
+- `killed` and `exit`: no file this section was written against holds one, and what
+  each means of the answer is the scorer's to state before a row sorts it.
+
+**The traceback rows**, read in this order for the block read, the first that fits
+giving the class:
+
+| Row | Fits where | Class |
+| --- | --- | --- |
+| `library-assertion` | the type is `AssertionError`, the raising frame is a library's and of no testing package, and the answer stood on the stack | `unsorted` |
+| `assertion` | any other `AssertionError` | `wrong-logic` |
+| `memory` | the type is `MemoryError` | `limit` |
+| `answer-raised` | the raising frame is the answer's and its source line is the answer's `raise` of the exception | `wrong-logic` |
+| `os-error` | the type is one of the operating system's (below) | `environment` |
+| `outside-answer` | the answer did not stand on the stack | `wrong-logic` |
+| `test-double` | the message names a test's double (below) | `environment` |
+| `double-raised` | the raising frame is the test's | `wrong-logic` |
+| `import-name` | the type is `ImportError` or `ModuleNotFoundError` and the message begins `No module named ` or `cannot import name ` | `wrong-library-call` |
+| `none-value` | the type is `TypeError` or `AttributeError` and the message holds `NoneType` | `wrong-logic` |
+| `own-name` | the function miscalled is the answer's own (below) | `wrong-logic` |
+| `attribute-of-self` | the attribute missing was asked of `self` in the answer's frame (below) | `unsorted` |
+| `signature` | the type is `TypeError` or `AttributeError` and the message holds a signature form (below) | `wrong-library-call` |
+| `attribute-of-module` | the type is `AttributeError` and the message begins `module '` and holds `' has no attribute ` | `wrong-library-call` |
+| `attribute-of-type` | the type is `AttributeError` and the message begins `type object '` and holds `' has no attribute ` | `wrong-library-call` |
+| `attribute-of-value` | the type is `AttributeError`, the message begins `'` and holds `' object has no attribute `, and the name between is one of the language's value types (below) | `unsorted` |
+| `attribute-of-object` | the same form with any other name between | `wrong-library-call` |
+| `attribute-unread` | the type is `AttributeError`, in none of these forms | `unsorted` |
+| `value-type` | the type is `TypeError`, the raising frame is not a library's, and the message holds an operator form (below) | `wrong-logic` |
+| `argument-type` | the type is `TypeError` | `unsorted` |
+| `name-undefined` | the type is `NameError` or `UnboundLocalError` | `wrong-logic` |
+| `value-in-library` | the type is one of the value types (below) and the raising frame is a library's | `wrong-logic` |
+| `value-in-answer` | the type is one of the value types, raised elsewhere | `wrong-logic` |
+| `unread-type` | any other type | `unsorted` |
+
+One row more is given by the chain and not by a block, as "Which block is read" says:
+
+| Row | Fits where | Class |
+| --- | --- | --- |
+| `two-failures` | the answer caught a wrong library call, or a chain that is this row already, and then failed in another class by no word of its own about it | `unsorted` |
+
+A type is matched whole, so a library's `errors.ValueError` is no `ValueError`. Each
+row's reason, in a sentence:
+- `library-assertion`: a library's own `assert` failed on what the answer handed it.
+  It is no check of the test's, and it does not say whether the answer called the
+  library wrongly or carried it a wrong value.
+- `assertion`: a check failed, the test's on what the answer gave or did, by its own
+  frame or by a testing package's helper, whoever called the helper, or the answer's
+  own `assert`. A failed check is a wrong value.
+- `memory`: the run's memory bound was reached.
+- `answer-raised`: the answer's own check refused what the test handed it, which is
+  the answer's logic whatever type it chose to raise, an operating system's among
+  them, on the Planner's ruling of 2026-12-24. **Where the traceback shows that a call
+  raised first**, and the answer caught it and raised its own over it, the call's block
+  is the one read (above), and an operating system's error there is `os-error`. A
+  `raise ... from None` prints no earlier block, so the text shows none and the row is
+  this one. Until 2026-12-26 `os-error` was tried first and took these too.
+- `os-error`: the operating system refused a path or a call, and no text says whether
+  the path was the answer's mistake or the test's world.
+- `outside-answer`: the answer had returned, or was refused at its own signature, so
+  what failed is what it gave back or left behind.
+- `test-double`: a test's double reached an operation that wanted the real thing, so
+  the answer took a road the test did not lay, and no document of the library's would
+  have told it which road the test laid.
+- `double-raised`: the test's double raised it, a fault the test planted, and the
+  answer did not answer the fault as the test asked.
+- `import-name`: the answer named a module, or a name in one, that the installed
+  library does not hold.
+- `none-value`: a `None` stood where a value was wanted, which is the answer's flow
+  and not a call's form.
+- `own-name`: the function miscalled is one the answer wrote itself, so no library's
+  document names it.
+- `attribute-of-self`: the object is of a class the answer wrote, and the text does
+  not say whether the attribute was the answer's own to define, which is wrong
+  logic, or one it took a library's class it extends to hold, which is a wrong call.
+- `signature`: a call's arguments did not fit the callee's signature, by Python's own
+  message for it.
+- `attribute-of-module` and `attribute-of-type`: the answer asked a module or a class
+  for a name it does not hold.
+- `attribute-of-value`: the value in hand was a plain value of another type than the
+  answer took it for, and no text says whether a library returned it, which is a wrong
+  call, or the answer computed it, which is wrong logic.
+- `attribute-of-object`: the answer asked an object for a name its type does not
+  hold, or handed a library an object of the wrong type, and the type's documents say
+  what it holds.
+- `attribute-unread`: an `AttributeError` in a library's own words is not read.
+- `value-type`: an operator or protocol of the language met a value of the wrong
+  type in the answer's own frame, which is the answer's flow.
+- `argument-type`: a callee refused the type of an argument, a library's frame or a
+  callee with no frame of its own, a built-in or a compiled function. No text says
+  whether the answer misread what the callee takes, which is a wrong call, or carried
+  it a value of the wrong type, which is wrong logic, or handed it a test's double
+  whose message does not say `Mock`. Read by eye over the files this section was
+  written against, the row held more of the second and third than of the first.
+- `name-undefined`: the answer used a name it never bound or imported, which is its
+  own text and no library's.
+- `value-in-library` and `value-in-answer`: an operation refused a value, a key or
+  an index, which is the answer having computed or carried the wrong thing. The two
+  rows part by frame so the library's can be read apart. Two wrong calls are sorted
+  here because the type does not part them from a wrong value: a library that
+  refuses the form of an argument with a `ValueError`, under `value-in-library`, and
+  a library's return taken for another shape than it has, under `value-in-answer`,
+  as where `not enough values to unpack` is raised on the answer's line that calls
+  the library.
+- `unread-type`: a type no row names, a library's own among them, says nothing this
+  table reads.
+- `two-failures`: two failures stand in the text and it does not decide between
+  them. Sorting the later would hide a wrong call under wrong logic, and sorting the
+  earlier would count a task that a mended call would leave failing.
+
+**A test's double is named** where the message names a type whose name holds `Mock`,
+in one of the places Python's own messages name a type. The name is the whole run of
+letters, digits and underscores around the word, so a double a test wrote by hand
+under such a name is read with the standard library's. The places, twelve:
+- the name between single quotes, and after the closing quote ` object`
+  (`'Mock' object is not subscriptable`);
+- the name between single quotes, and before the opening quote one of `not `,
+  `instances of `, ` and `, `type ` and `got ` (`not 'MagicMock'`, `object of type
+  'Mock' has no len()`, `argument of type 'Mock' is not iterable`, `got
+  'MagicMock'`);
+- the name between single quotes after `: `, in a message that holds `operand type`
+  (`bad operand type for unary -: 'Mock'`, `unsupported operand type(s) for +: 'Mock'
+  and 'int'`);
+- the bare name at the message's end after `not ` (`must be str, not MagicMock`);
+- the bare name between `non-iterable ` and ` object`, and between `instance, ` and
+  ` found` (`cannot unpack non-iterable Mock object`, `expected str instance,
+  MagicMock found`);
+- the bare name at the message's start before ` object has no attribute`, which is
+  the double's own refusal of a name outside its specification;
+- the bare name after `<` and before a space, a value's own text (`<MagicMock
+  name=...>`).
+
+The word anywhere else names no double: in a key (`KeyError: 'Mockingbird'`), in a
+name a library was asked for (`has no attribute 'MockServer'`), or in a sentence.
+
+**A name is the answer's own**, for `own-name`: the type is `TypeError` or
+`AttributeError`, the message holds a signature form, and the callee it names is the
+answer's. The callee is the name before the first `()` of the message, back to a
+space. It is the answer's where it is a plain name that is the function of an
+answer's frame in any traceback of the record, or where one of its parts stands
+before `<locals>` and is such a function, which is how Python names a function
+defined inside another. **It is not the answer's where the raising frame's line
+calls the name after a dot on anything but `self` or `cls`**, read as code:
+`statistics.mode(...)` inside the answer's own `mode` is the library's function,
+whatever the answer named its own.
+
+**An attribute is asked of `self`**, for `attribute-of-self`, where the type is
+`AttributeError`, the message is of an object's attribute (`'<name>' object has no
+attribute '<attribute>'`), the raising frame is the answer's, and its source line
+asks `self` for that attribute: the object is of the class whose method is running.
+
+**What the text does not say of a name.** A function the answer defines at the top of
+its file and miscalls shows no frame of its own, so where no other traceback of the
+record entered it, its plain name reads as a library's and the row is `signature`. A
+class the answer defines is named in no frame, so its constructor miscalled, a
+method of it miscalled (`Cart.add()`), or its attribute missing on any receiver but
+`self`, reads as a library's too. The same holds for a function inside one that was
+never on the stack. **A class of the answer's that extends a library's class cannot
+be told from one that stands alone**: the text names the answer's class either way,
+so a library's method or attribute it was taken to hold reads as the answer's class
+does, by `signature`, `attribute-of-object` or `attribute-of-self`. And a library's
+function that the answer imported under the name of a function of its own, and
+calls with no dot, reads as the answer's own. These readings err both ways, and the
+record's source of the answer, read beside the text, would close them.
+
+**The closed lists.**
+- The operating system's types: `OSError`, `IOError`, `EnvironmentError`,
+  `FileNotFoundError`, `FileExistsError`, `NotADirectoryError`, `IsADirectoryError`,
+  `PermissionError`, `BlockingIOError`, `ChildProcessError`, `ConnectionError`,
+  `BrokenPipeError`, `ConnectionAbortedError`, `ConnectionRefusedError`,
+  `ConnectionResetError`, `InterruptedError`, `ProcessLookupError` and `TimeoutError`.
+- The value types: `ValueError`, `KeyError`, `IndexError`, `ZeroDivisionError`,
+  `OverflowError`, `ArithmeticError`, `FloatingPointError`, `UnicodeError`,
+  `UnicodeDecodeError`, `UnicodeEncodeError`, `UnicodeTranslateError`, `StopIteration`
+  and `RecursionError`. `LookupError` alone is not among them: a library raises it
+  for a resource it could not find.
+- The language's value types, for `attribute-of-value`: `str`, `bytes`, `bytearray`,
+  `int`, `float`, `complex`, `bool`, `list`, `tuple`, `dict`, `set`, `frozenset` and
+  `range`.
+- The signature forms, each a part of one of Python's own messages: `got an
+  unexpected keyword argument`, `got multiple values for argument`, `got multiple
+  values for keyword argument`, `required positional argument`, `required
+  keyword-only argument`, `positional argument but`, `positional arguments but`,
+  `takes no arguments`, `takes no keyword arguments`, `takes exactly`, `takes at
+  most`, `takes at least`, `is an invalid keyword argument for`, `needs an argument`,
+  `missing a required argument`, `too many positional arguments`, ` argument, got `
+  and ` arguments, got `, the last two with the space before them.
+- The operator forms, likewise: `unsupported operand type(s) for `, ` object is not
+  subscriptable`, ` object is not iterable`, ` object is not callable`, ` object is
+  not an iterator`, `cannot unpack non-iterable `, ` has no len()`, ` not supported
+  between instances of `, ` indices must be integers`, ` object cannot be interpreted
+  as an integer`, `can only concatenate `, `unhashable type: `, ` object does not
+  support item assignment`, ` object does not support item deletion`, `can't multiply
+  sequence by non-int` and `bad operand type for `, each with the spaces shown.
+
+**A task with several tracebacks takes one class under each of two orders**, by the
+combining rows, and the answer gives both side by side, on the Planner's ruling of
+2026-12-24. **Neither is the headline alone**:
+- `all`: the first of `limit`, `wrong-logic`, `environment`, `unsorted` and
+  `wrong-library-call`, so a task is a wrong library call only where every traceback
+  read is one. That is the task a lookup of the library's documents could turn by
+  itself: any other failure leaves the task failing when every call is mended;
+- `any`: the first of `wrong-library-call`, `limit`, `wrong-logic`, `environment` and
+  `unsorted`, so a task is a wrong library call where any traceback read is one. That
+  is the task whose answer called a library wrongly, whatever else it did.
+
+| `combined` | Where | The task's class and row |
+| --- | --- | --- |
+| `status` | a status row sorted it | that row's |
+| `none` | no traceback was read | `unsorted`, by the row `no-traceback` |
+| `one` | one traceback was read | its own |
+| `agreed` | several were read and sorted to one class | that class, by the row of the first of them |
+| `precedence` | several were read and sorted to more than one class | the first class of the order that any of them holds, by the row of the first of them in that class |
+
+The first is the first in the record's order. The two orders can part only under
+`precedence`. Among the classes but the wrong call they are one: a limit reached comes
+first, since it ended the run; a settled fault of the answer's logic comes before a
+refusal of the test's world; and a failure that was read comes before one that was not.
+
+**The answer goes to standard output as JSON lines**, as `acts` writes its own
+(section 5), each told by its `line`:
+- one `task` line per task, in the file's order: `task_id`, `status`, `combined`, `all`
+  and `any`. A `task_id` is written as a string, a whole number as its digits. `all` and
+  `any` are each an object, the task under that order: its `class` and its `rule`, and,
+  where a traceback gave the row and was parsed, the exception's `type`, `raised_in`
+  (`answer`, `test`, `library` or `runner`) and `in_answer`. Where tracebacks were read,
+  the line carries `tracebacks`, their count, and `classes`, how many of them sorted to
+  each class. It carries `reply_reason` where the record's is a string;
+- one `class` line per class, all six, in the order above: its count of `tasks`, an
+  object of the count under `all` and the count under `any`;
+- one `rule` line per row, every row of the tables in their order, with
+  `two-failures`, `no-traceback`, `traceback-cut` and `traceback-unread` last: its
+  `class`, the `tasks` that name it under `all` and under `any`, and the `tracebacks` it
+  sorted, so a row that sorts nothing or nearly everything is seen;
+- one `total` line: `tasks`, `tracebacks` read, `table`, the date of this table, and
+  `input`, the file's `sha256` and `bytes`.
+
+**No line carries a message, a source line, a path or any output of the run.** A type
+is a dotted name, one the answer defined among them, and the rest are this table's own
+words, so the answer can be carried where the failure text cannot. Nothing is written
+before the whole file is read, so a refusal writes no line of the answer. The status
+is 0 where it answers and 1 where it refuses. The verb takes the file's path and
+carries no header: it is no reading of a record, as `bar` is none.
+
+**What the table does not read.** It reads no standard output and no standard error,
+so a failed task whose run kept no traceback is `unsorted` by `no-traceback` even
+where its output names an exception. It reads the first line of a message alone. It
+does not know a library's own exception types. It cannot tell a missing path that is
+the answer's mistake from one the sandbox lacks, nor a file the test looked for and
+the answer never wrote: all are `environment`. And it reads no exception group.
+
+**The wrong-library-call class is a floor under both orders, but for names of the
+answer's own**, and a count of it is said so. A row gives it only where the text shows a
+name or a signature that the thing named does not hold. A wrong call that arrives as a
+refused value, a wrong shape or a library's own exception type is sorted `wrong-logic`
+or `unsorted` by the rows above, and one a second failure followed is `two-failures`, so
+the true count of wrong calls is at or above the class's, less the answer's own classes
+and functions that "What the text does not say of a name" reads as a library's.
+
 ## 11. The cells of an experiment, compared
 
 **`compare-cells` reads two or more scoring files, each one cell of an experiment, and
@@ -4105,7 +5432,7 @@ two outcomes. None stands apart in the counts, and none is lost: the table carri
 verdict as spelled, and a cell's line counts each kind.
 
 **A verdict of another spelling refuses**, naming the file, the line and the spelling:
-one of the three named kinds with nothing after its `:`, and any other string. It may be
+one of the three named kinds with nothing but space after its `:`, and any other string. It may be
 a pass spelled another way, or a task that should stand apart as an excluded one does,
 and to count it as a fail would decide which. A spelling the scorer gains joins the list
 in an act on this section.
@@ -4250,7 +5577,7 @@ The shapes are read from `toddwbucy/WeaverAgent` at commit
   where the member refused, an unknown name among its grounds, and otherwise
   `{"columns": [s, ...], "rows": [[v, ...], ...], "more": b}`.
 
-**The caller names the docs search**, `--docs <query>`, at most once. WeaverAgent
+**The caller names the docs search**, `--docs <query>`, at most once and never empty. WeaverAgent
 proposes `find_docs`, and no laid schema holds it yet, so the name is not fixed here.
 Where it is not given Asked and Found are not read: their members and their roads are
 absent, never `false`. `stages <record>` alone still says Seen, lists every turn, and

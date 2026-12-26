@@ -13,17 +13,21 @@ use serde::{Deserialize, Serialize};
 use crate::record::{Event, value_at};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(remote = "Self")]
 pub struct ElectedKind {
     pub kind: String,
     pub paths: Vec<String>,
 }
+crate::record::object_only!(ElectedKind, serialize);
 
 /// No deserialization defaults: absence is missing evidence, not an election.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(remote = "Self")]
 pub struct Election {
     pub all_kinds: bool,
     pub keys: Vec<ElectedKind>,
 }
+crate::record::object_only!(Election, serialize);
 
 impl Election {
     pub fn diagnostic() -> Self {

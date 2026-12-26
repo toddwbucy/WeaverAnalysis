@@ -702,6 +702,16 @@ string nor `null` is refused and reaches no verdict, so `left` and `right` are n
 another shape. **Its absence means the two sides name one path, or neither names a path,
 or no loop file, or an emitter older than that date.**
 
+**So is `laid_loop_files` on the same two verdict lines, as of 2026-12-24**: a list, in
+name order, of the loops both sides' loads laid under one sha256 and kept at two paths,
+each an object of the loop's `name`, the `sha256`, and `left` and `right`, the path each
+side kept it at, a string, a side that names no path carrying none
+(`weaver-analysis-Spec` section 5, the laid-loop rule). The list is never empty, and a
+laid loop whose `file` is neither a string nor `null` is refused and reaches no verdict.
+**Its absence means every laid loop stands at one path on both sides, or names no path,
+or no loop is laid, or an emitter older than that date.** `loop_file` is as it was and
+stands beside it.
+
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction
 of the ask in section 3, which is why it is named there rather than

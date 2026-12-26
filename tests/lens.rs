@@ -1,9 +1,11 @@
+//! conforms: analysis-member-not-read-refuses
 //! conforms: analysis-control-gates-the-reading
 //! conforms: analysis-captures-compare-exactly
 //! conforms: analysis-threaded-head-is-bit-identical
 //! conforms: analysis-lens-refuses-other-weights
 //! conforms: analysis-compare-refuses-across-loops-and-members
 //! conforms: analysis-loop-file-matches-by-its-sha256
+//! conforms: analysis-laid-loops-match-by-their-sha256
 //!
 //! The reading's watches, per `weaver-analysis-Spec` sections 5 and 6. The
 //! fixtures are the real records of 2026-09-01: the certified column
@@ -24,14 +26,7 @@ const REPEAT: &str = include_str!("fixtures/columns-b.ndjson");
 /// carried, the worker binary with no loop file and the member not standing.
 fn named(record: &str) -> Capture {
     let mut capture = Capture::of(&parse_record(record));
-    capture.provenance = Some(Provenance {
-        binary: "worker".into(),
-        file: None,
-        sha256: None,
-        not_a_sum: None,
-        not_a_path: None,
-        state_member: false,
-    });
+    capture.provenance = Provenance::of(&serde_json::json!({"binary": "worker"}), false);
     capture
 }
 
@@ -61,14 +56,14 @@ fn two_captures_compare_only_under_one_loop_and_one_member() {
     }
 
     let mut other_loop = named(REPEAT);
-    other_loop.provenance = Some(Provenance {
-        binary: "pyworker".into(),
-        file: Some("/usr/local/libexec/weaver/loops/alpha_loop.py".into()),
-        sha256: Some("5d34b9df996815d9f228a70f0d38f5dbbb17a878ed5ded578c5e87ec3071cc00".into()),
-        not_a_sum: None,
-        not_a_path: None,
-        state_member: false,
-    });
+    other_loop.provenance = Provenance::of(
+        &serde_json::json!({
+            "binary": "pyworker",
+            "file": "/usr/local/libexec/weaver/loops/alpha_loop.py",
+            "sha256": "5d34b9df996815d9f228a70f0d38f5dbbb17a878ed5ded578c5e87ec3071cc00",
+        }),
+        false,
+    );
     match compare(&named(CERTIFIED), &other_loop) {
         Comparison::Incomparable { detail } => {
             assert!(detail.contains("the loops differ"), "{detail}");
@@ -150,8 +145,8 @@ fn incomparable(out: &std::process::Output) -> String {
 /// identical, and the line carries `loop_file` with the sum and each side's
 /// path. Two captures naming one path carry no `loop_file`.
 ///
-/// Perturbations: compare the `file` in `same_composer` again and the first
-/// case refuses; write `loop_file` on every verdict and the one-path case
+/// Perturbations: hold the `file` to agree too in `capture::parted` and the
+/// first case refuses; write `loop_file` on every verdict and the one-path case
 /// carries it. Watched under each.
 #[test]
 fn two_captures_under_one_loop_file_at_two_paths_compare() {
@@ -188,8 +183,8 @@ fn two_captures_under_one_loop_file_at_two_paths_compare() {
 /// both sums**, whole, ahead of the token-path check. **Each path is spelled
 /// as JSON, quoted**, as `compare-runs` spells it.
 ///
-/// Perturbations: drop the sha256 from `same_composer` and its check and
-/// this pair is identical; name one sum in the sentence, or each by its
+/// Perturbations: leave the sums out of `capture::parted` and this pair is
+/// identical; name one sum in the sentence, or each by its
 /// first twelve characters as `Provenance::composer` does, and an assertion
 /// below fails; write a path bare and both fail. Watched under each.
 #[test]
@@ -216,8 +211,8 @@ fn captures_under_loop_files_of_other_bytes_refuse_naming_both_sums() {
 /// **A path does not vouch for the bytes under it**: two captures whose
 /// loads name one path and two sha256s refuse as two loops, both sums named.
 ///
-/// Perturbation: drop the sha256 from `same_composer` and its check and this
-/// pair is identical. Watched.
+/// Perturbation: leave the sums out of `capture::parted` and this pair is
+/// identical. Watched.
 #[test]
 fn one_path_does_not_vouch_for_a_capture_s_loop() {
     let stderr = incomparable(&compare_under(
@@ -258,7 +253,7 @@ fn names_the_file_and_no_sum(stderr: &str, side: &str, file: &str) {
 /// `compare-runs` says it: until 2026-12-24 it called such a record one
 /// older than the fact, which was false of a current composer. **A record
 /// whose load names no composer keeps that sentence**, since it is true of
-/// it.
+/// it, beside a composer in which nothing is wrong.
 ///
 /// Perturbations: read a file without its digest as no composer in
 /// `Provenance::of` again and the first two cases refuse in the old
@@ -276,11 +271,12 @@ fn a_capture_whose_loop_file_has_no_sum_refuses() {
     ));
     names_the_file_and_no_sum(&stderr, "right", PATH_ONE);
 
+    let whole = file_loop(PATH_ONE, SUM_ONE);
     for (name, left, right, side) in [
-        ("no-composer-left", "{}", no_sum.as_str(), "left"),
+        ("no-composer-left", "{}", whole.as_str(), "left"),
         (
             "no-binary-right",
-            no_sum.as_str(),
+            whole.as_str(),
             r#"{"binary":""}"#,
             "right",
         ),
@@ -423,7 +419,9 @@ fn a_sum_with_no_file_is_matched_by_the_sum_for_a_capture() {
 /// spelling, with a `file` beside it and with none. Two of one spelling are
 /// not matched on it. **The case is not folded**: an upper-case spelling
 /// beside its lower-case twin refuses as no sum, and is never called
-/// another loop's.
+/// another loop's. Each is spelled whole but the one a character long,
+/// which is longer than a sum and is spelled by its first 64 (the bound's
+/// own test is below).
 ///
 /// Perturbations: take any string that is not empty for a sum, as until
 /// that date, and every string here compares; fold the case and the
@@ -432,18 +430,22 @@ fn a_sum_with_no_file_is_matched_by_the_sum_for_a_capture() {
 #[test]
 fn a_sha256_of_another_shape_is_no_sum_for_a_capture() {
     let upper = SUM_ONE.to_uppercase();
-    for (at, other) in [
-        r#""c3c3""#.to_string(),
-        format!(r#""{}""#, &SUM_ONE[1..]),
-        format!(r#""{SUM_ONE}c""#),
-        format!(r#""{upper}""#),
-        format!(r#""{}g""#, &SUM_ONE[1..]),
-        "7".to_string(),
+    let whole = |other: String| (other.clone(), other);
+    for (at, (other, said)) in [
+        whole(r#""c3c3""#.to_string()),
+        whole(format!(r#""{}""#, &SUM_ONE[1..])),
+        (
+            format!(r#""{SUM_ONE}c""#),
+            format!(r#"(the first 64 of its 65 characters) "{SUM_ONE}""#),
+        ),
+        whole(format!(r#""{upper}""#)),
+        whole(format!(r#""{}g""#, &SUM_ONE[1..])),
+        whole("7".to_string()),
     ]
     .iter()
     .enumerate()
     {
-        let escaped = other.replace('"', r#"\""#);
+        let escaped = said.replace('"', r#"\""#);
         for (name, composer) in [
             (
                 "file",
@@ -479,6 +481,467 @@ fn a_sha256_of_another_shape_is_no_sum_for_a_capture() {
         "{stderr}"
     );
     assert!(!stderr.contains("two loops'"), "{stderr}");
+}
+
+/// The detail of a refusal's `incomparable` line, decoded.
+fn detail_of(out: &std::process::Output) -> String {
+    let stderr = incomparable(out);
+    let line: serde_json::Value = serde_json::from_str(stderr.trim_end()).expect("one JSON line");
+    line["incomparable"]
+        .as_str()
+        .expect("an incomparable line")
+        .to_string()
+}
+
+/// `compare-runs` over two invented serving runs, `a` under the left
+/// composer and `b` under the right, equal in everything else: what that
+/// verb answers for a pair of composers, to hold `compare` against.
+fn compare_runs_under(name: &str, left: &str, right: &str) -> std::process::Output {
+    let scratch = Scratch::new(name);
+    let run = |run: &str, composer: &str| {
+        let line = |sequence: u8, kind: &str, turn: &str, payload: &str| {
+            format!(
+                r#"{{"session":"s","run":"{run}",{turn}"sequence":"{sequence}","kind":"{kind}","payload":{payload}}}"#
+            ) + "\n"
+        };
+        let turn = r#""turn":"t-1","#;
+        [
+            line(0, "load", "", &format!(r#"{{"composer":{composer}}}"#)),
+            line(
+                1,
+                "model.request",
+                turn,
+                r#"{"rendered":"prompt","sampling":{"seed":7,"generation_seed":11}}"#,
+            ),
+            line(
+                2,
+                "model.measurement",
+                turn,
+                r#"{"weights_hash":"w","output_tokens":[5,6],"entropies":[1.5,2.5]}"#,
+            ),
+        ]
+        .concat()
+    };
+    let path = scratch.0.join("pair.ndjson");
+    std::fs::write(&path, run("a", left) + &run("b", right)).expect("a record written");
+    std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("compare-runs")
+        .arg(path)
+        .output()
+        .expect("the binary runs")
+}
+
+/// **A composer's `file` and `sha256` are read whether or not a `binary`
+/// stands, and a member that is wrong is named in the words `compare-runs`
+/// names it in**, per `weaver-analysis-Spec` section 5 as of 2026-12-24 and
+/// this repository's issue #54. A composer with no `binary`, one whose
+/// `binary` is empty and one whose `binary` is no string are each read: a
+/// `sha256` that is no sum, a `file` that is no string and a `file` with no
+/// sum refuse, the member named, where until that date each was called a
+/// record older than the fact. **The sentence is `compare-runs`'s own after
+/// the words that name the side**, held here by running that verb over the
+/// same pair of composers. **What is wrong on either side is said before a
+/// composer that names nothing is refused**, as that verb, which asks no
+/// `binary`, says it. **Only a composer that names nothing at all, no
+/// binary, no file and no sum, keeps the sentence of a `load` that names no
+/// composer**, on the Planner's ruling of 2026-12-24, and only where neither
+/// side holds a member that is wrong. A member this verb does not read
+/// names nothing.
+///
+/// Perturbations: return from `Provenance::of` where no `binary` stands,
+/// before the `file` and the `sha256` are read, and every case of the first
+/// loop refuses as a record older than the fact; refuse a composer that
+/// names nothing ahead of every member and they refuse so again; refuse it
+/// after its own side's members and ahead of the other side's and the pairs
+/// of the second loop do; drop that refusal and the last pairs, equal in
+/// naming nothing, are identical. Each watched.
+#[test]
+fn a_composer_with_no_binary_is_read_for_its_file_and_its_sum() {
+    let good = file_loop(PATH_ONE, SUM_ONE);
+    let wrong = [
+        (r#""sha256":"zz""#, "sum"),
+        (r#""file":7"#, "shape"),
+        (r#""file":"/srv/one/loop/main.py""#, "path"),
+        (r#""file":7,"sha256":"zz""#, "both"),
+    ];
+    // The words after those that name the side, which the two verbs share.
+    let after = |detail: &str, side: &str| {
+        detail
+            .strip_prefix(side)
+            .unwrap_or_else(|| panic!("{detail} opens with {side}"))
+            .to_string()
+    };
+    for (binary, named) in [
+        ("", "absent"),
+        (r#""binary":"","#, "empty"),
+        (r#""binary":7,"#, "number"),
+        (r#""binary":"worker","#, "worker"),
+    ] {
+        for (members, shape) in &wrong {
+            let composer = format!("{{{binary}{members}}}");
+            let name = |pair: &str| format!("no-binary-{named}-{shape}-{pair}");
+            let runs = after(
+                &detail_of(&compare_runs_under(&name("runs"), &composer, &composer)),
+                "run a's ",
+            );
+            assert!(runs.starts_with("composer names the "), "{runs}");
+            let both = detail_of(&compare_under(&name("both"), &composer, &composer));
+            assert_eq!(after(&both, "the left record's "), runs, "{composer}");
+            let right = detail_of(&compare_under(&name("right"), &good, &composer));
+            assert_eq!(after(&right, "the right record's "), runs, "{composer}");
+        }
+    }
+
+    // Beside a composer that names no binary and holds nothing wrong, the
+    // other side's member is said, on either side, as `compare-runs` says it.
+    for (none, named) in [
+        ("{}", "absent"),
+        (r#"{"binary":""}"#, "empty"),
+        (r#"{"binary":7}"#, "number"),
+    ] {
+        for (members, shape) in &wrong {
+            let composer = format!(r#"{{"binary":"worker",{members}}}"#);
+            let name = |pair: &str| format!("beside-{named}-{shape}-{pair}");
+            let runs = detail_of(&compare_runs_under(&name("runs-l"), none, &composer));
+            let said = detail_of(&compare_under(&name("left"), none, &composer));
+            assert_eq!(
+                after(&said, "the right record's "),
+                after(&runs, "run b's "),
+                "{none} beside {composer}"
+            );
+            let runs = detail_of(&compare_runs_under(&name("runs-r"), &composer, none));
+            let said = detail_of(&compare_under(&name("right"), &composer, none));
+            assert_eq!(
+                after(&said, "the left record's "),
+                after(&runs, "run a's "),
+                "{composer} beside {none}"
+            );
+        }
+    }
+
+    // Nothing wrong on either side, and nothing named: a composer that names
+    // no binary, no file and no sum names no composer, the left first.
+    let older = |side: &str| {
+        format!(
+            "the {side} record's load names no loop and no member: a record older than the fact cannot be compared"
+        )
+    };
+    let summed = format!(r#"{{"sha256":"{SUM_ONE}"}}"#);
+    for (at, (left, right, side)) in [
+        ("{}", "{}", "left"),
+        (r#"{"binary":""}"#, r#"{"binary":""}"#, "left"),
+        (r#"{"binary":7}"#, good.as_str(), "left"),
+        (
+            r#"{"binary":null,"file":null,"sha256":""}"#,
+            summed.as_str(),
+            "left",
+        ),
+        (r#"{"runtime":"3.12"}"#, good.as_str(), "left"),
+        (good.as_str(), "{}", "right"),
+        (summed.as_str(), r#"{"binary":""}"#, "right"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let out = compare_under(&format!("no-binary-clean-{at}"), left, right);
+        assert_eq!(detail_of(&out), older(side), "{left} beside {right}");
+    }
+}
+
+/// **A composer that names a sum and no `binary` is compared by the sum, as
+/// `compare-runs` compares it**, per `weaver-analysis-Spec` section 5 on the
+/// Planner's ruling of 2026-12-24. Only a composer naming nothing at all is
+/// older than the fact (above). Two such composers over one sum are
+/// identical, with `loop_file` as that verb writes it, where until that date
+/// `compare` refused them as records older than the fact. **The `binary`
+/// member still has to agree, as it does there**: a binary on one side
+/// alone refuses, and so do two spellings of what is no name, an absent one
+/// beside an empty one among them, in that verb's sentence with its own
+/// close, each side spelled as that verb spells it. Two sums refuse as two
+/// loops', and a sum with no binary beside a compiled loop refuses in the
+/// sentence of 2026-09-07, the composer with no binary said in words.
+///
+/// Perturbations: refuse every composer with no binary as older than the
+/// fact, as until that date, and the first loop fails; leave the `binary`
+/// out of the members `capture::parted` holds to agree and the second
+/// loop's pairs are identical; spell a member that is a string bare and
+/// the sentence parts from that verb's; say a composer with no binary by
+/// its empty name and the sentence beside a compiled loop opens on no
+/// composer. Each watched.
+#[test]
+fn a_composer_that_names_a_sum_and_no_binary_compares_by_the_sum() {
+    let good = file_loop(PATH_ONE, SUM_ONE);
+    let with = |binary: &str, rest: &str| format!("{{{binary}{rest}}}");
+    let sum = format!(r#""sha256":"{SUM_ONE}""#);
+    let at = |path: &str| format!(r#""file":"{path}","sha256":"{SUM_ONE}""#);
+    let verdict_of = |out: &std::process::Output| -> serde_json::Value {
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).expect("a verdict")
+    };
+
+    for (pair, (left, right)) in [
+        (with("", &sum), with("", &sum)),
+        (with(r#""binary":"","#, &sum), with(r#""binary":"","#, &sum)),
+        (
+            with(r#""binary":7,"#, &at(PATH_ONE)),
+            with(r#""binary":7,"#, &at(PATH_TWO)),
+        ),
+        (with("", &at(PATH_ONE)), with("", &sum)),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let ours = verdict_of(&compare_under(&format!("by-sum-{pair}"), left, right));
+        let runs = verdict_of(&compare_runs_under(
+            &format!("by-sum-runs-{pair}"),
+            left,
+            right,
+        ));
+        assert_eq!(ours["verdict"], "identical", "{left} beside {right}");
+        assert_eq!(runs["verdict"], "identical", "{left} beside {right}");
+        assert_eq!(
+            ours.get("loop_file"),
+            runs.get("loop_file"),
+            "{left} beside {right}"
+        );
+    }
+    let two_paths = verdict_of(&compare_under(
+        "by-sum-two-paths",
+        &with(r#""binary":7,"#, &at(PATH_ONE)),
+        &with(r#""binary":7,"#, &at(PATH_TWO)),
+    ));
+    assert_eq!(
+        two_paths["loop_file"],
+        serde_json::json!({"sha256": SUM_ONE, "left": PATH_ONE, "right": PATH_TWO})
+    );
+
+    // One sum, and a `binary` member that differs: `compare-runs`'s sentence,
+    // with this verb's side words and its close.
+    for (pair, (left, right, said)) in [
+        (
+            with("", &sum),
+            good.clone(),
+            r#"absent on the left record and "worker" on the right"#,
+        ),
+        (
+            good.clone(),
+            with(r#""binary":"","#, &at(PATH_TWO)),
+            r#""worker" on the left record and "" on the right"#,
+        ),
+        (
+            with(r#""binary":"","#, &sum),
+            with(r#""binary":7,"#, &sum),
+            r#""" on the left record and 7 on the right"#,
+        ),
+        (
+            with("", &sum),
+            with(r#""binary":"","#, &sum),
+            r#"absent on the left record and "" on the right"#,
+        ),
+        (
+            with(r#""binary":null,"#, &sum),
+            with("", &sum),
+            "null on the left record and absent on the right",
+        ),
+        (
+            with(r#""binary":"absent","#, &sum),
+            with("", &sum),
+            r#""absent" on the left record and absent on the right"#,
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let ours = detail_of(&compare_under(&format!("binary-{pair}"), left, right));
+        assert_eq!(
+            ours,
+            format!(
+                "the composers differ at binary: {said}, over one loop file by its sha256, so the prompts are two composers' and no disagreement below is the engine's"
+            ),
+            "{left} beside {right}"
+        );
+        let runs = detail_of(&compare_runs_under(
+            &format!("binary-runs-{pair}"),
+            left,
+            right,
+        ));
+        assert_eq!(
+            ours,
+            runs.replace(" on the left run and ", " on the left record and ")
+                + " and no disagreement below is the engine's",
+            "{left} beside {right}"
+        );
+    }
+
+    let other_sum = format!(r#"{{"sha256":"{SUM_TWO}"}}"#);
+    let ours = detail_of(&compare_under(
+        "no-binary-two-sums",
+        &with("", &sum),
+        &other_sum,
+    ));
+    assert!(
+        ours.starts_with(&format!(
+            "the loops differ: sha256 {SUM_ONE} names the left record's loop file with no path named and sha256 {SUM_TWO} the right's with no path named"
+        )),
+        "{ours}"
+    );
+    for (pair, (left, said)) in [
+        (
+            with("", &sum),
+            "a composer with no binary reading a loop file with no path named (c3c3c3c3c3c3)",
+        ),
+        (
+            with(r#""binary":7,"#, &at(PATH_ONE)),
+            r#"a composer with the binary 7 reading "/srv/one/loop/main.py" (c3c3c3c3c3c3)"#,
+        ),
+        (
+            with(r#""binary":"","#, &sum),
+            r#"a composer with the binary "" reading a loop file with no path named (c3c3c3c3c3c3)"#,
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let ours = detail_of(&compare_under(
+            &format!("no-binary-beside-compiled-{pair}"),
+            left,
+            r#"{"binary":"worker"}"#,
+        ));
+        assert_eq!(
+            ours,
+            format!(
+                "the loops differ: {said} composed the left record and worker the right, so the prompts are two loops' and no disagreement below is the engine's"
+            )
+        );
+        let runs = detail_of(&compare_runs_under(
+            &format!("no-binary-beside-compiled-runs-{pair}"),
+            left,
+            r#"{"binary":"worker"}"#,
+        ));
+        assert!(runs.starts_with("the composers differ: "), "{runs}");
+    }
+}
+
+/// **A composer that is no object refuses in both verbs, named**, per
+/// `weaver-analysis-Spec` section 5 on the Planner's ruling of 2026-12-24:
+/// a number, a boolean, a string and a list each refuse, on either side, in
+/// one sentence after the words that name the side, spelled by no more than
+/// 64 characters. Until that date `compare` called such a record older than
+/// the fact and `compare-runs` matched two of them whole, so two alike
+/// compared. **It is said ahead of any member**, the left side's first, a
+/// member that is wrong on the other side among them. **A `null` is no
+/// composer**, as an absent one is, in the sentence each verb had for it.
+///
+/// Perturbations: read a composer that is no object as an object that holds
+/// nothing and `compare` calls each older than the fact; drop the check in
+/// `compare` and it does the same; say a member that is wrong first and the
+/// pair with one on the left names it; keep a `null` as a composer and it
+/// is refused as no object. Each watched. `compare-runs`'s half is watched
+/// in `tests/runs.rs`.
+#[test]
+fn a_composer_that_is_no_object_refuses_for_a_capture() {
+    let good = file_loop(PATH_ONE, SUM_ONE);
+    let wrong = r#"{"binary":"worker","sha256":"zz"}"#;
+    let long = format!(r#""{}""#, "w".repeat(5000));
+    for (at, (other, said)) in [
+        ("7", "7".to_string()),
+        ("true", "true".to_string()),
+        (r#""worker""#, r#""worker""#.to_string()),
+        (r#"["worker"]"#, r#"["worker"]"#.to_string()),
+        (
+            long.as_str(),
+            format!(
+                r#"(the first 64 of its 5000 characters) "{}""#,
+                "w".repeat(64)
+            ),
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let close = format!(
+            "composer is {said}, which is not an object, so it names no loop and is not one this crate reads"
+        );
+        for (name, left, right, side, run) in [
+            ("both", *other, *other, "left", "a"),
+            ("left", *other, good.as_str(), "left", "a"),
+            ("right", good.as_str(), *other, "right", "b"),
+            ("beside-wrong", *other, wrong, "left", "a"),
+            ("after-wrong", wrong, *other, "right", "b"),
+        ] {
+            let ours = detail_of(&compare_under(
+                &format!("no-object-{name}-{at}"),
+                left,
+                right,
+            ));
+            assert_eq!(
+                ours,
+                format!("the {side} record's {close}"),
+                "{left} | {right}"
+            );
+            let runs = detail_of(&compare_runs_under(
+                &format!("no-object-runs-{name}-{at}"),
+                left,
+                right,
+            ));
+            assert_eq!(runs, format!("run {run}'s {close}"), "{left} | {right}");
+        }
+    }
+    let ours = detail_of(&compare_under("no-object-null", "null", "7"));
+    assert_eq!(
+        ours,
+        "the left record's load names no loop and no member: a record older than the fact cannot be compared"
+    );
+    let runs = detail_of(&compare_runs_under("no-object-null-runs", "null", "7"));
+    assert_eq!(
+        runs,
+        "run a's load names no composer, so the loop that composed it cannot be known"
+    );
+}
+
+/// **`compare` bounds what it spells of a member that is wrong as
+/// `compare-runs` does**, per `weaver-analysis-Spec` section 5 as of
+/// 2026-12-24: a `sha256` of 5,000 characters is spelled by its first 64
+/// with its length, and so is a `file` that is a long list, in that verb's
+/// words after those that name the side. The cut itself is watched in
+/// `tests/runs.rs` and in `src/capture.rs`.
+///
+/// Perturbation: spell the member whole and both cases fail. Watched under
+/// exactly that change.
+#[test]
+fn a_refusal_spells_a_bounded_part_of_a_member_for_a_capture() {
+    let long = format!(r#"{{"binary":"worker","sha256":"{}"}}"#, "c".repeat(5000));
+    let out = compare_under("bounded-sum", &long, &long);
+    assert_eq!(
+        detail_of(&out),
+        format!(
+            r#"the left record's composer names the sha256 (the first 64 of its 5000 characters) "{}", which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named"#,
+            "c".repeat(64)
+        )
+    );
+    assert!(out.stderr.len() < 300, "{} bytes", out.stderr.len());
+    let runs = detail_of(&compare_runs_under("bounded-sum-runs", &long, &long));
+    assert_eq!(
+        detail_of(&out).strip_prefix("the left record's "),
+        runs.strip_prefix("run a's "),
+        "both verbs say it alike"
+    );
+
+    let numbers = serde_json::json!((0..300).collect::<Vec<u32>>()).to_string();
+    let listed = format!(r#"{{"binary":"worker","file":{numbers},"sha256":"{SUM_ONE}"}}"#);
+    assert_eq!(
+        detail_of(&compare_under("bounded-file", &listed, &listed)),
+        format!(
+            "the left record's composer names the file (the first 64 of its {} characters) {}, which is not a string, so it is not a path and the composer is not one this crate reads",
+            numbers.len(),
+            &numbers[..64]
+        )
+    );
 }
 
 /// **A `file` is a path only where it is a string, for a capture too**, per
@@ -543,26 +1006,956 @@ fn a_file_that_is_no_string_refuses_for_a_capture() {
 
 /// **The binary still has to agree**: two captures under one loop file's
 /// sum and two binaries refuse, named as two composers and never as two
-/// loops, since the bytes are one file's.
+/// loops, since the bytes are one file's. **Each binary is spelled as JSON,
+/// quoted**, as `compare-runs` spells a member, from 2026-12-24: it was
+/// spelled bare, and a binary named `absent` read as none.
 ///
-/// Perturbation: drop the binary's check where both name a sum, there and in
-/// `same_composer`, and this pair is identical. Watched.
+/// Perturbations: leave the `binary` out of the members `capture::parted`
+/// holds to agree and this pair is identical; spell the two bare again and
+/// the sentence is not this one. Watched under each.
 #[test]
 fn one_loop_file_under_two_binaries_refuses() {
     let other = file_loop(PATH_TWO, SUM_ONE).replace(r#""worker""#, r#""another""#);
-    let stderr = incomparable(&compare_under(
+    let detail = detail_of(&compare_under(
         "two-binaries",
         &file_loop(PATH_ONE, SUM_ONE),
         &other,
     ));
-    assert!(
-        stderr.contains(
-            "the composers differ at binary: worker on the left record and another on the right"
-        ),
-        "{stderr}"
+    assert_eq!(
+        detail,
+        r#"the composers differ at binary: "worker" on the left record and "another" on the right, over one loop file by its sha256, so the prompts are two composers' and no disagreement below is the engine's"#
     );
-    assert!(stderr.contains("two composers'"), "{stderr}");
-    assert!(!stderr.contains("two loops'"), "one loop file: {stderr}");
+    assert!(!detail.contains("two loops'"), "one loop file: {detail}");
+}
+
+/// **`compare` and `compare-runs` part two composers by one rule**, per
+/// `weaver-analysis-Spec` section 5 on the Planner's rulings of 2026-12-24:
+/// every member of a composer but the `file` has to agree, with a `binary`
+/// and without one, a member this crate does not know among them, and a
+/// member is matched by its value. Until that date `compare` read the
+/// `binary` and the `sha256` alone, so two composers that differed at a
+/// `runtime` compared there and refused in `compare-runs`: a match that was
+/// false.
+///
+/// **Held over a grid.** Every ordered pair of 243 composers is asked of
+/// both, in process: nine `binary` members, none, two that are no name and
+/// alike by value, a list, and three names, one of them `absent`; no
+/// `file` or one of two paths; no `runtime` or one of two; no sum or one of
+/// two. **Where `compare-runs` refuses, `compare` refuses**, and no pair
+/// compares in `compare` that does not compare in `compare-runs`. **The one
+/// place the two part is a composer that names nothing**, no name, no file
+/// and no sum, which `compare` calls older than the fact: two such
+/// composers that are equal compare in `compare-runs`. **Where both refuse
+/// and neither names nothing, the sentence is one** after the words that
+/// name the side, with `compare`'s own close. A pair that names no sum on
+/// both sides keeps `compare`'s sentence of 2026-09-07 where that tells the
+/// two apart, and is spelled whole as `compare-runs` spells it where it
+/// does not.
+///
+/// Perturbations: read the `binary` and the `sha256` alone in
+/// `capture::parted`, as `compare` did, and the pairs that differ at a
+/// `runtime` are a false match; match a member by its text and `0.0`
+/// parts from `-0.0`; hold the `file` to agree and one loop file at two
+/// paths refuses; pass every pair that names no sum on both sides and two
+/// compiled loops that differ at a `runtime` compare; say the sentence of
+/// 2026-09-07 of every such pair and one binary is said to differ from
+/// itself; spell a member that is a string bare and a binary named `absent`
+/// is not told from none. Each watched.
+#[test]
+fn the_two_verbs_part_two_composers_by_one_rule() {
+    use weaver_analysis::stream::Reader;
+    use weaver_analysis::{RunComparison, compare_runs};
+
+    const CLOSE: &str = " and no disagreement below is the engine's";
+    let capture = |composer: &str| {
+        Capture::of(&parse_record(&format!(
+            concat!(
+                r#"{{"session":"s","run":"r","sequence":"0","kind":"load","payload":{{"composer":{composer},"state_member":true}}}}"#,
+                "\n",
+                r#"{{"session":"s","run":"r","turn":"t-1","sequence":"1","kind":"residual.column","payload":{{"position":4,"values":[[1.0,2.0],[3.0,4.0]]}}}}"#,
+                "\n",
+                r#"{{"session":"s","run":"r","turn":"t-1","sequence":"2","kind":"model.measurement","payload":{{"output_tokens":[5]}}}}"#,
+                "\n"
+            ),
+            composer = composer
+        )))
+    };
+    let held = |run: &str, composer: &str| {
+        let mut collector = weaver_analysis::runs::Collector::default();
+        for line in [
+            format!(
+                r#"{{"session":"s","run":"{run}","sequence":"0","kind":"load","payload":{{"composer":{composer}}}}}"#
+            ),
+            format!(
+                r#"{{"session":"s","run":"{run}","turn":"t-1","sequence":"1","kind":"model.request","payload":{{"rendered":"prompt","sampling":{{"seed":7,"generation_seed":11}}}}}}"#
+            ),
+            format!(
+                r#"{{"session":"s","run":"{run}","turn":"t-1","sequence":"2","kind":"model.measurement","payload":{{"weights_hash":"w","output_tokens":[5,6],"entropies":[1.5,2.5]}}}}"#
+            ),
+        ] {
+            collector.line(&line);
+        }
+        collector.runs.pop().expect("one run")
+    };
+    let ours = |left: &Capture, right: &Capture| match compare(left, right) {
+        Comparison::Incomparable { detail } => Some(detail),
+        Comparison::Identical { .. } => None,
+        other => panic!("two captures of one column: {other:?}"),
+    };
+    let theirs = |left: &weaver_analysis::runs::Held, right: &weaver_analysis::runs::Held| {
+        match compare_runs(left, right) {
+            RunComparison::Incomparable { detail } => Some(detail),
+            RunComparison::Identical { .. } => None,
+            other => panic!("two runs of one generation: {other:?}"),
+        }
+    };
+    // `compare-runs`'s sentence in `compare`'s words: the side, and the
+    // close of a sentence that says two loops or two composers.
+    let in_our_words = |theirs: &str| {
+        let said = theirs
+            .replace("run a's", "the left record's")
+            .replace("run b's", "the right record's")
+            .replace("left run", "left record");
+        if said.starts_with("the loops differ: ") || said.starts_with("the composers differ") {
+            said + CLOSE
+        } else {
+            said
+        }
+    };
+    let older = |side: &str| {
+        format!(
+            "the {side} record's load names no loop and no member: a record older than the fact cannot be compared"
+        )
+    };
+
+    // Each composer with its members in the order of their names, as
+    // `compare` spells a composer whole, and whether it names nothing.
+    let mut composers = Vec::new();
+    for binary in [
+        None,
+        Some(r#""""#),
+        Some("0.0"),
+        Some("-0.0"),
+        Some(r#"["w"]"#),
+        Some(r#""one""#),
+        Some(r#""two""#),
+        Some(r#""absent""#),
+        Some("7"),
+    ] {
+        for file in [None, Some(PATH_ONE), Some(PATH_TWO)] {
+            for runtime in [None, Some("x"), Some("y")] {
+                for sum in [None, Some(SUM_ONE), Some(SUM_TWO)] {
+                    let members: Vec<String> = [
+                        binary.map(|binary| format!(r#""binary":{binary}"#)),
+                        file.map(|file| format!(r#""file":"{file}""#)),
+                        runtime.map(|runtime| format!(r#""runtime":"{runtime}""#)),
+                        sum.map(|sum| format!(r#""sha256":"{sum}""#)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                    let named = binary.is_some_and(|b| b.starts_with('"') && b.len() > 2);
+                    let wrong = file.is_some() && sum.is_none();
+                    composers.push((
+                        format!("{{{}}}", members.join(",")),
+                        !named && file.is_none() && sum.is_none(),
+                        wrong,
+                    ));
+                }
+            }
+        }
+    }
+    assert_eq!(composers.len(), 243);
+    let captures: Vec<Capture> = composers.iter().map(|(c, _, _)| capture(c)).collect();
+    let [lefts, rights] = ["a", "b"].map(|run| {
+        composers
+            .iter()
+            .map(|(composer, _, _)| held(run, composer))
+            .collect::<Vec<_>>()
+    });
+
+    let (mut compared, mut at_runtime, mut whole, mut nothing) = (0, 0, 0, 0);
+    for (l, (left, left_nothing, left_wrong)) in composers.iter().enumerate() {
+        for (r, (right, right_nothing, right_wrong)) in composers.iter().enumerate() {
+            let ours = ours(&captures[l], &captures[r]);
+            let theirs = theirs(&lefts[l], &rights[r]);
+            let pair = format!("{left} beside {right}");
+            // A composer that names nothing, where no member is wrong on
+            // either side: older than the fact, the left side's first.
+            if (*left_nothing || *right_nothing) && !(*left_wrong || *right_wrong) {
+                let side = if *left_nothing { "left" } else { "right" };
+                assert_eq!(ours, Some(older(side)), "{pair}");
+                if theirs.is_none() {
+                    let value = |composer: &str| {
+                        serde_json::from_str::<serde_json::Value>(composer).expect("a composer")
+                    };
+                    assert_eq!(
+                        value(left),
+                        value(right),
+                        "two that name nothing, and equal"
+                    );
+                    nothing += 1;
+                }
+                continue;
+            }
+            match (ours, theirs) {
+                (None, None) => compared += 1,
+                (None, Some(theirs)) => panic!("a false match: {pair}: {theirs}"),
+                (Some(ours), None) => panic!("{pair} compares in compare-runs: {ours}"),
+                (Some(ours), Some(theirs)) => {
+                    let said = in_our_words(&theirs);
+                    if ours == said {
+                        at_runtime += usize::from(ours.contains("differ at runtime: "));
+                        whole += usize::from(ours.starts_with("the composers differ: "));
+                        continue;
+                    }
+                    // No sum on both sides, and the binary or the loop file
+                    // tells the two apart: the sentence of 2026-09-07.
+                    assert!(
+                        theirs.starts_with("the composers differ: ")
+                            && ours.starts_with("the loops differ: ")
+                            && !ours.starts_with("the loops differ: sha256 ")
+                            && ours.ends_with(&format!("two loops'{CLOSE}")),
+                        "{pair}: {ours} | {theirs}"
+                    );
+                    let (left, right) = ours["the loops differ: ".len()..]
+                        .split_once(" composed the left record and ")
+                        .expect("two composers said");
+                    let right = right.split_once(" the right, ").expect("the right's").0;
+                    assert_ne!(left, right, "{pair}: one thing said of both");
+                }
+            }
+        }
+    }
+    // The grid met each kind: pairs that compare, pairs one sum holds that
+    // part at the member this crate does not know, pairs spelled whole, and
+    // the equal pairs that name nothing.
+    // Six binaries are no name, and two of them are one value: eight equal
+    // pairs with no file and no sum, under each of three runtimes.
+    assert_eq!(nothing, 8 * 3);
+    // What compares: over one sum, eleven pairs of binaries equal by value,
+    // under one runtime of three and one sum of two, each side at any of
+    // three files; and with no sum, three names under three runtimes.
+    assert_eq!(compared, 11 * 3 * 2 * 9 + 3 * 3);
+    assert!(
+        compared > 0 && at_runtime > 0 && whole > 0,
+        "{compared} {at_runtime} {whole}"
+    );
+
+    // The same through the binary, for the pairs that were a false match.
+    let sum = format!(r#""sha256":"{SUM_ONE}""#);
+    for (name, left, right, said) in [
+        (
+            "no-binary",
+            format!(r#"{{"runtime":"3.11",{sum}}}"#),
+            format!(r#"{{"runtime":"3.12",{sum}}}"#),
+            r#"the composers differ at runtime: "3.11" on the left record and "3.12" on the right, over one loop file by its sha256, so the prompts are two composers'"#,
+        ),
+        (
+            "one-binary",
+            format!(r#"{{"binary":"worker","runtime":"3.11",{sum}}}"#),
+            format!(r#"{{"binary":"worker",{sum}}}"#),
+            r#"the composers differ at runtime: "3.11" on the left record and absent on the right, over one loop file by its sha256, so the prompts are two composers'"#,
+        ),
+        (
+            "compiled",
+            r#"{"binary":"worker","runtime":"3.11"}"#.to_string(),
+            r#"{"binary":"worker","runtime":"3.12"}"#.to_string(),
+            r#"the composers differ: {"binary":"worker","runtime":"3.11"} composed the left record and {"binary":"worker","runtime":"3.12"} the right, so the prompts are two loops'"#,
+        ),
+        (
+            "named-absent",
+            format!(r#"{{"binary":"absent",{sum}}}"#),
+            format!(r#"{{{sum}}}"#),
+            r#"the composers differ at binary: "absent" on the left record and absent on the right, over one loop file by its sha256, so the prompts are two composers'"#,
+        ),
+    ] {
+        let ours = detail_of(&compare_under(&format!("one-rule-{name}"), &left, &right));
+        assert_eq!(ours, format!("{said}{CLOSE}"), "{left} beside {right}");
+        let runs = detail_of(&compare_runs_under(
+            &format!("one-rule-runs-{name}"),
+            &left,
+            &right,
+        ));
+        assert_eq!(ours, in_our_words(&runs), "{left} beside {right}");
+    }
+    for (name, left, right) in [
+        (
+            "zero",
+            format!(r#"{{"binary":0.0,{sum}}}"#),
+            format!(r#"{{"binary":-0.0,{sum}}}"#),
+        ),
+        (
+            "keys",
+            format!(r#"{{"binary":{{"a":1,"b":2}},{sum}}}"#),
+            format!(r#"{{{sum},"binary":{{"b":2,"a":1}}}}"#),
+        ),
+    ] {
+        for out in [
+            compare_under(&format!("one-rule-{name}"), &left, &right),
+            compare_runs_under(&format!("one-rule-runs-{name}"), &left, &right),
+        ] {
+            assert_eq!(out.status.code(), Some(0), "{left} beside {right}");
+            let verdict: serde_json::Value =
+                serde_json::from_slice(&out.stdout).expect("a verdict");
+            assert_eq!(verdict["verdict"], "identical", "{left} beside {right}");
+        }
+    }
+}
+
+/// A third invented sum, and the invented folders of two agents' laid loops.
+const SUM_THREE: &str = "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
+const LAID_ONE: &str = "/srv/one/loop";
+const LAID_TWO: &str = "/srv/two/loop";
+
+/// One entry of a load's `loops`, as the agent writes one: the loop `name`
+/// at `<folder>/<name>.py`.
+fn laid(name: &str, folder: &str, sum: &str, cap: u8) -> String {
+    format!(
+        r#"{{"name":"{name}","file":"{folder}/{name}.py","sha256":"{sum}","max_decodes":{cap}}}"#
+    )
+}
+
+/// A load's `loops` of the entries given.
+fn list(entries: &[&str]) -> String {
+    format!("[{}]", entries.join(","))
+}
+
+/// The `compare` verb over the two column fixtures, each behind a `load`
+/// naming the composer given, the member standing, and the `loops` given,
+/// spliced as spelled, and no `loops` where none is given. `change` is made
+/// to the right capture's columns.
+fn laid_changed(
+    left: (&str, Option<&str>),
+    right: (&str, Option<&str>),
+    change: impl Fn(&str) -> String,
+) -> std::process::Output {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let scratch = Scratch::new(&format!("laid-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+    let write = |file: &str, (composer, loops): (&str, Option<&str>), columns: &str| {
+        let loops = loops.map_or(String::new(), |loops| format!(r#","loops":{loops}"#));
+        let load = format!(
+            r#"{{"session":"s-karl-1","run":"r","sequence":"0","kind":"load","payload":{{"composer":{composer}{loops},"state_member":true}}}}"#
+        );
+        let path = scratch.0.join(file);
+        std::fs::write(&path, load + "\n" + columns).expect("a capture written");
+        path
+    };
+    std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("compare")
+        .arg(write("left.ndjson", left, CERTIFIED))
+        .arg(write("right.ndjson", right, &change(REPEAT)))
+        .output()
+        .expect("the binary runs")
+}
+
+fn laid_under(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> std::process::Output {
+    laid_changed(left, right, str::to_string)
+}
+
+/// The same pair under two compiled loops, so only the `loops` can part it.
+fn laid_pair(left: Option<&str>, right: Option<&str>) -> std::process::Output {
+    let compiled = r#"{"binary":"worker"}"#;
+    laid_under((compiled, left), (compiled, right))
+}
+
+/// The sentence of a refusal: status 1, nothing on standard output, and one
+/// `incomparable` line on standard error, whose text this is.
+fn detail(out: &std::process::Output) -> String {
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty(), "no verdict on a refusal");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let line: serde_json::Value =
+        serde_json::from_str(stderr.trim_end()).unwrap_or_else(|_| panic!("one line: {stderr}"));
+    line["incomparable"]
+        .as_str()
+        .unwrap_or_else(|| panic!("an incomparable line: {stderr}"))
+        .to_string()
+}
+
+/// The verdict line of a pair that was not refused.
+fn laid_verdict(out: &std::process::Output) -> serde_json::Value {
+    serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|_| panic!("a verdict: {}", String::from_utf8_lossy(&out.stderr)))
+}
+
+/// **Two captures whose loads laid one set of loops compare**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-24 on the planning seat's
+/// ruling of that date: every laid loop agrees by its name, its sha256 and
+/// its cap, at one path, so the verdict is the one the pair had with no
+/// `loops` and carries no `laid_loop_files`. **The member is known**: no
+/// line on standard error names it as dropped. **Two loads that name no
+/// laid loop compare as before**, an absent `loops`, a `null` and an empty
+/// list each naming none.
+///
+/// Perturbations: refuse every pair that names a laid loop and the first
+/// case refuses; take `loops` from the known members of a `load` and the
+/// line names it; write `laid_loop_files` on every verdict and the first
+/// case carries one; refuse an empty list, or a `null`, as another shape and
+/// a case of the loop refuses. Each watched.
+#[test]
+fn captures_that_laid_one_set_of_loops_compare() {
+    let both = list(&[
+        &laid("default", LAID_ONE, SUM_ONE, 8),
+        &laid("triage", LAID_ONE, SUM_TWO, 3),
+    ]);
+    let out = laid_pair(Some(&both), Some(&both));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!stderr.contains("loops"), "the member is known: {stderr}");
+    let v = laid_verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert!(v.get("laid_loop_files").is_none(), "one path each: {v}");
+    assert!(v.get("loop_file").is_none(), "{v}");
+
+    for (left, right) in [
+        (None, None),
+        (Some("[]"), None),
+        (Some("null"), Some("[]")),
+        (Some("[]"), Some("[]")),
+    ] {
+        let out = laid_pair(left, right);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{left:?} {right:?}: {stderr}");
+        let v = laid_verdict(&out);
+        assert_eq!(v["verdict"], "identical", "{left:?} {right:?}");
+        assert!(v.get("laid_loop_files").is_none(), "{v}");
+    }
+}
+
+/// **A laid loop of other bytes refuses, naming the loop and both sums**,
+/// whole, though the composers agree: until 2026-12-24 such a pair was
+/// compared, since neither verb read `loops`. Each side's path is said, or
+/// that it names none, and **one path does not vouch for other bytes**.
+///
+/// Perturbations: compare the composer alone again and each pair here is
+/// identical; match the laid loops by their paths and the last is; leave a
+/// sum or the name out of the sentence and the assertion fails. Each
+/// watched.
+#[test]
+fn a_laid_loop_of_other_bytes_refuses_naming_it_and_both_sums_for_a_capture() {
+    let default = laid("default", LAID_ONE, SUM_ONE, 8);
+    let left = list(&[&default, &laid("triage", LAID_ONE, SUM_TWO, 3)]);
+    let right = list(&[&default, &laid("triage", LAID_TWO, SUM_THREE, 3)]);
+    assert_eq!(
+        detail(&laid_pair(Some(&left), Some(&right))),
+        format!(
+            r#"the laid loops differ at "triage": sha256 {SUM_TWO} names the left record's loop file at "{LAID_ONE}/triage.py" and sha256 {SUM_THREE} the right's at "{LAID_TWO}/triage.py", so the turns it composes are two loops'"#
+        )
+    );
+    let unplaced = |sum: &str| format!(r#"[{{"name":"default","sha256":"{sum}"}}]"#);
+    assert_eq!(
+        detail(&laid_pair(
+            Some(&unplaced(SUM_ONE)),
+            Some(&unplaced(SUM_TWO))
+        )),
+        format!(
+            r#"the laid loops differ at "default": sha256 {SUM_ONE} names the left record's loop file with no path named and sha256 {SUM_TWO} the right's with no path named, so the turns it composes are two loops'"#
+        )
+    );
+    let one_path = list(&[&default, &laid("triage", LAID_ONE, SUM_THREE, 3)]);
+    assert!(
+        detail(&laid_pair(Some(&left), Some(&one_path)))
+            .starts_with(r#"the laid loops differ at "triage": sha256 "#)
+    );
+}
+
+/// **A loop laid on one side alone refuses, naming it and the side**: the
+/// loops are matched by name, so a load that lays a loop the other does not
+/// parts the two. **A name decides beside the sum**: one file's bytes laid
+/// under two names are two loops laid, since a route names a loop by its
+/// name.
+///
+/// Perturbations: compare only the loops both sides name and every pair
+/// here is identical; turn the sides in the sentence and each assertion
+/// fails. Each watched.
+#[test]
+fn a_loop_laid_on_one_side_alone_refuses_for_a_capture() {
+    let only = |lays: &str, none: &str, name: &str| {
+        format!(
+            r#"the laid loops differ: the {lays} record's load lays the loop "{name}" and the {none} record's lays none of that name, so the two laid two sets of loops"#
+        )
+    };
+    let default = laid("default", LAID_ONE, SUM_ONE, 8);
+    let two = list(&[&default, &laid("triage", LAID_ONE, SUM_TWO, 3)]);
+    let one = list(&[&default]);
+    assert_eq!(
+        detail(&laid_pair(Some(&two), Some(&one))),
+        only("left", "right", "triage")
+    );
+    assert_eq!(
+        detail(&laid_pair(Some(&one), Some(&two))),
+        only("right", "left", "triage")
+    );
+    let alpha = list(&[&laid("alpha", LAID_ONE, SUM_ONE, 8)]);
+    let beta = list(&[&laid("beta", LAID_ONE, SUM_ONE, 8)]);
+    assert_eq!(
+        detail(&laid_pair(Some(&alpha), Some(&beta))),
+        only("left", "right", "alpha")
+    );
+}
+
+/// **A load that names laid loops beside one that names none refuses,
+/// naming the side that names none**: the agent writes the member wherever
+/// a loop is laid, so that side laid none or is a record older than the
+/// member, and neither is known to have laid the other's loops. An empty
+/// list and a `null` name none, as an absent member does.
+///
+/// Perturbations: compare the laid loops only where both sides name them
+/// and every pair here is identical; refuse an empty list, or a `null`, as
+/// another shape and its pair refuses in that shape's words. Each watched.
+#[test]
+fn a_load_that_names_laid_loops_beside_one_that_names_none_refuses_for_a_capture() {
+    let none = |names: &str, none: &str| {
+        format!(
+            "the laid loops differ: the {names} record's load names the loops laid for it and the {none} record's names none: that record laid none, or is older than the member and does not say which, so the two are not known to have laid one set of loops"
+        )
+    };
+    let one = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    for (left, right, names, other) in [
+        (Some(one.as_str()), None, "left", "right"),
+        (None, Some(one.as_str()), "right", "left"),
+        (Some("[]"), Some(one.as_str()), "right", "left"),
+        (Some(one.as_str()), Some("null"), "left", "right"),
+    ] {
+        assert_eq!(
+            detail(&laid_pair(left, right)),
+            none(names, other),
+            "{left:?} {right:?}"
+        );
+    }
+}
+
+/// **A `loops` that is not the list the agent writes refuses, said as the
+/// record spelled it**, in the words `compare-runs` says it in: one that is no
+/// list, an entry that is no object, a loop with no name or one that is no
+/// string, a name given twice, and a list out of name order. Two loads of
+/// one such spelling are not matched on it, and the left is named first.
+/// Beside a load whose list is read, the side that holds it is named.
+///
+/// Perturbations: read a `loops` that is no list as none named and its
+/// pairs compare, or refuse as one side naming none; pass over an entry that
+/// is no object, or one with no name, and its pairs compare; take a name
+/// that is no string as spelled and its pairs compare; drop the check of a
+/// name given twice, or of the order, and its pair of one spelling
+/// compares; read the right side first and the last assertion names it.
+/// Each watched.
+#[test]
+fn a_list_of_laid_loops_the_agent_does_not_write_refuses_for_a_capture() {
+    let default = laid("default", LAID_ONE, SUM_ONE, 8);
+    let triage = laid("triage", LAID_ONE, SUM_TWO, 3);
+    let good = list(&[&default]);
+    let unread = "is not one this crate reads";
+    let no_list = |spelled: &str| {
+        format!("names its loops as {spelled}, which is not a list, so the list {unread}")
+    };
+    let no_object = |spelled: &str| {
+        format!("lays a loop spelled {spelled}, which is not an object, so the loop {unread}")
+    };
+    let no_name = format!("lays a loop with no name, so the loop {unread}");
+    for (loops, close) in [
+        (
+            r#"{"default":{}}"#.to_string(),
+            no_list(r#"{"default":{}}"#),
+        ),
+        (r#""default""#.to_string(), no_list(r#""default""#)),
+        ("7".to_string(), no_list("7")),
+        ("false".to_string(), no_list("false")),
+        (r#"["default"]"#.to_string(), no_object(r#""default""#)),
+        ("[7]".to_string(), no_object("7")),
+        ("[[]]".to_string(), no_object("[]")),
+        (list(&[&default, "null"]), no_object("null")),
+        (format!(r#"[{{"sha256":"{SUM_ONE}"}}]"#), no_name.clone()),
+        (
+            format!(r#"[{{"name":null,"sha256":"{SUM_ONE}"}}]"#),
+            no_name.clone(),
+        ),
+        (
+            format!(r#"[{{"name":7,"sha256":"{SUM_ONE}"}}]"#),
+            format!("lays a loop whose name is 7, which is not a string, so the loop {unread}"),
+        ),
+        (
+            list(&[&default, &default]),
+            format!(r#"names the loop "default" twice, so the list {unread}"#),
+        ),
+        (
+            list(&[&triage, &default]),
+            format!(
+                r#"names the loop "triage" before the loop "default", which is not name order, so the list {unread}"#
+            ),
+        ),
+    ] {
+        assert_eq!(
+            detail(&laid_pair(Some(&loops), Some(&loops))),
+            format!("the left record's load {close}"),
+            "{loops}"
+        );
+        assert_eq!(
+            detail(&laid_pair(Some(&good), Some(&loops))),
+            format!("the right record's load {close}"),
+            "{loops}"
+        );
+    }
+    assert_eq!(
+        detail(&laid_pair(Some("7"), Some("true"))),
+        format!("the left record's load {}", no_list("7")),
+        "the left is named first"
+    );
+}
+
+/// **A laid loop whose bytes are not named refuses, naming the loop**, read
+/// by the one reading of a sum and of a path the composer's are read by: a
+/// `sha256` that is not 64 lower-case hexadecimal characters, named as
+/// spelled; a `file` that is no string, named as spelled; and a loop with
+/// no sum, with a `file` beside it or none, since a laid loop is a wire file
+/// and a path does not stand for its bytes. They are said in that order of
+/// one entry. Two loads of one such spelling are not matched on it.
+///
+/// Perturbations: take any string for a sum, or fold its case, and its
+/// pairs compare; read a `sha256` of another shape as none named and they
+/// refuse in the words of no sum; read a `file` that is no string as none
+/// named and its pairs compare or refuse in the words of no sum; compare a
+/// loop with no sum by its path, or pass it over, and its pairs compare.
+/// Each watched.
+#[test]
+fn a_laid_loop_whose_bytes_are_not_named_refuses_for_a_capture() {
+    let good = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let entry = |members: &str| format!(r#"[{{"name":"default"{members}}}]"#);
+    let path = format!("{LAID_ONE}/default.py");
+    let no_sum = |spelled: &str| {
+        format!(
+            r#"lays the loop "default" under the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named"#
+        )
+    };
+    let no_path = |spelled: &str| {
+        format!(
+            r#"lays the loop "default" at the file {spelled}, which is not a string, so it is not a path and the loop is not one this crate reads"#
+        )
+    };
+    let file_alone = format!(
+        r#"lays the loop "default" at the file "{path}" and names no sha256, so the bytes of that loop are not named and a path does not stand for them"#
+    );
+    let nothing =
+        r#"lays the loop "default" and names no sha256, so the bytes of that loop are not named"#
+            .to_string();
+    let upper = SUM_ONE.to_uppercase();
+    let mut cases: Vec<(String, String)> = Vec::new();
+    // Each `sha256` as its record spells it, and as the refusal does: one
+    // of more than 64 characters is said by its first 64.
+    for (spelled, said) in [
+        (r#""abc""#.to_string(), None),
+        (format!(r#""{upper}""#), None),
+        (format!(r#""{}""#, &SUM_ONE[1..]), None),
+        (
+            format!(r#""{SUM_ONE}0""#),
+            Some(format!(
+                r#"(the first 64 of its 65 characters) "{SUM_ONE}""#
+            )),
+        ),
+        ("7".to_string(), None),
+        (
+            format!(r#"["{SUM_ONE}"]"#),
+            Some(format!(
+                r#"(the first 64 of its 68 characters) ["{}"#,
+                &SUM_ONE[..62]
+            )),
+        ),
+    ] {
+        cases.push((
+            entry(&format!(r#","file":"{path}","sha256":{spelled}"#)),
+            no_sum(said.as_deref().unwrap_or(&spelled)),
+        ));
+    }
+    for spelled in [
+        "7",
+        "true",
+        r#"["/srv/one/loop/default.py"]"#,
+        r#"{"path":"p"}"#,
+    ] {
+        cases.push((
+            entry(&format!(r#","file":{spelled},"sha256":"{SUM_ONE}""#)),
+            no_path(spelled),
+        ));
+    }
+    cases.push((entry(r#","file":7"#), no_path("7")));
+    cases.push((entry(r#","file":7,"sha256":"abc""#), no_sum(r#""abc""#)));
+    for sum in ["", r#","sha256":null"#, r#","sha256":"""#] {
+        cases.push((
+            entry(&format!(r#","file":"{path}"{sum}"#)),
+            file_alone.clone(),
+        ));
+    }
+    cases.push((entry(""), nothing.clone()));
+    cases.push((entry(r#","file":null,"sha256":"""#), nothing.clone()));
+    for (loops, close) in cases {
+        assert_eq!(
+            detail(&laid_pair(Some(&loops), Some(&loops))),
+            format!("the left record's load {close}"),
+            "{loops}"
+        );
+        assert_eq!(
+            detail(&laid_pair(Some(&good), Some(&loops))),
+            format!("the right record's load {close}"),
+            "{loops}"
+        );
+    }
+}
+
+/// **A `loops` this crate cannot read as a value refuses, and is not passed
+/// over as no member**: a number past a float's range, lists nested past
+/// the depth a value is read to, and a string holding half of a surrogate
+/// pair, as a name and as another member. Each is JSON a record can spell.
+/// It is said in the one sentence of a member that is there and does not
+/// read, with the parser's own ground. Two loads of one such spelling are
+/// not matched on it.
+///
+/// Perturbations: read a member that does not read as a value as none and
+/// each pair of one spelling compares. Watched.
+#[test]
+fn a_list_of_laid_loops_that_does_not_read_as_a_value_refuses_for_a_capture() {
+    let good = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let entry =
+        |name: &str, more: &str| format!(r#"[{{"name":"{name}","sha256":"{SUM_ONE}"{more}}}]"#);
+    let deep = format!(r#","deep":{}{}"#, "[".repeat(200), "]".repeat(200));
+    for (loops, ground) in [
+        (
+            entry("default", r#","max_decodes":1e999"#),
+            "number out of range",
+        ),
+        (entry("default", &deep), "recursion limit exceeded"),
+        (entry(r#"\ud800"#, ""), "hex escape"),
+        (entry("default", r#","novel":"\ud800""#), "hex escape"),
+    ] {
+        for (left, side) in [(&loops, "the left record's"), (&good, "the right record's")] {
+            let said = detail(&laid_pair(Some(left), Some(&loops)));
+            let opens = format!("{side} load names the loops (the first 64 of its ");
+            assert!(said.starts_with(&opens), "{loops}: {said}");
+            let why = said.split_once("which this crate could not read (");
+            assert!(
+                why.is_some_and(|(_, why)| why.contains(ground)),
+                "{loops}: {said}"
+            );
+            assert!(!said.contains(&"[".repeat(65)), "{said}");
+        }
+    }
+}
+
+/// **A wrong member of a `loops` is spelled by no more than 64 characters**,
+/// on the planning seat's ruling of 2026-12-24, in each sentence that spells
+/// one: a `loops` that is no list, an entry that is no object, a name that
+/// is no string, a `sha256` that is no sum and a `file` that is no string.
+/// A string is cut by its characters and quoted, a member that is no string
+/// by the characters of its JSON text, and each says how many of how many
+/// it gives. **A member that is well formed is said whole**: a long name
+/// laid on one side alone, and a long path beside no sum.
+///
+/// Perturbations: spell any of the five whole and its assertion fails; cut
+/// a name, or a path, that is well formed and one of the last two fails.
+/// Each watched. The edges of the cut are watched in `src/capture.rs`.
+#[test]
+fn a_wrong_member_of_a_laid_loop_is_spelled_by_no_more_than_64_characters_for_a_capture() {
+    let unread = "is not one this crate reads";
+    let long = "x".repeat(200);
+    let cut = format!(
+        r#"(the first 64 of its 200 characters) "{}""#,
+        "x".repeat(64)
+    );
+    // A list of 100 sevens: 201 characters of JSON text, `[7,7,` and on.
+    let sevens = format!("[{}]", vec!["7"; 100].join(","));
+    let cut_sevens = format!("(the first 64 of its 201 characters) {}", &sevens[..64]);
+    for (loops, close) in [
+        (
+            format!(r#""{long}""#),
+            format!("names its loops as {cut}, which is not a list, so the list {unread}"),
+        ),
+        (
+            format!(r#"["{long}"]"#),
+            format!("lays a loop spelled {cut}, which is not an object, so the loop {unread}"),
+        ),
+        (
+            format!(r#"[{{"name":{sevens},"sha256":"{SUM_ONE}"}}]"#),
+            format!(
+                "lays a loop whose name is {cut_sevens}, which is not a string, so the loop {unread}"
+            ),
+        ),
+        (
+            format!(r#"[{{"name":"default","sha256":"{long}"}}]"#),
+            format!(
+                r#"lays the loop "default" under the sha256 {cut}, which is not 64 lowercase hexadecimal characters, so the bytes of that loop are not named"#
+            ),
+        ),
+        (
+            format!(r#"[{{"name":"default","file":{sevens},"sha256":"{SUM_ONE}"}}]"#),
+            format!(
+                r#"lays the loop "default" at the file {cut_sevens}, which is not a string, so it is not a path and the loop {unread}"#
+            ),
+        ),
+        (
+            format!(r#"[{{"name":"default","file":"/{long}"}}]"#),
+            format!(
+                r#"lays the loop "default" at the file "/{long}" and names no sha256, so the bytes of that loop are not named and a path does not stand for them"#
+            ),
+        ),
+    ] {
+        assert_eq!(
+            detail(&laid_pair(Some(&loops), Some(&loops))),
+            format!("the left record's load {close}"),
+            "{loops}"
+        );
+    }
+    let named = |name: &str| format!(r#"[{{"name":"{name}","sha256":"{SUM_ONE}"}}]"#);
+    assert!(
+        detail(&laid_pair(Some(&named(&long)), Some(&named("zeta"))))
+            .contains(&format!(r#"lays the loop "{long}" and"#)),
+        "a name is said whole"
+    );
+}
+
+/// **A laid loop kept at two paths compares, and the verdict says so**: the
+/// path decides nothing, so two agents of one set of loops, each under its
+/// own folder, are compared, and the line carries `laid_loop_files`, one
+/// entry for each laid loop whose paths differ, with its name, the sum and
+/// each side's path. A loop at one path on both sides has no entry, and a
+/// side that names no path has no member. A divergence carries it too.
+///
+/// Perturbations: compare the `file` of a laid loop and the first pair
+/// refuses; list every laid loop and `triage` is listed; leave the member
+/// off a verdict, identical or diverged, and its assertion fails; write a
+/// side that names no path as `null` and the second fails. Each watched.
+#[test]
+fn a_laid_loop_kept_at_two_paths_compares_and_the_verdict_says_so_for_a_capture() {
+    let triage = laid("triage", LAID_ONE, SUM_TWO, 3);
+    let left = list(&[&laid("default", LAID_ONE, SUM_ONE, 8), &triage]);
+    let right = list(&[&laid("default", LAID_TWO, SUM_ONE, 8), &triage]);
+    let said = serde_json::json!([{
+        "name": "default",
+        "sha256": SUM_ONE,
+        "left": format!("{LAID_ONE}/default.py"),
+        "right": format!("{LAID_TWO}/default.py"),
+    }]);
+    let out = laid_pair(Some(&left), Some(&right));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v = laid_verdict(&out);
+    assert_eq!(v["verdict"], "identical");
+    assert_eq!(v["laid_loop_files"], said);
+    assert!(
+        v.get("loop_file").is_none(),
+        "the composer names no file: {v}"
+    );
+
+    let unplaced =
+        format!(r#"[{{"name":"default","sha256":"{SUM_ONE}","max_decodes":8}},{triage}]"#);
+    let v = laid_verdict(&laid_pair(Some(&unplaced), Some(&right)));
+    assert_eq!(v["verdict"], "identical");
+    assert_eq!(
+        v["laid_loop_files"],
+        serde_json::json!([{
+            "name": "default",
+            "sha256": SUM_ONE,
+            "right": format!("{LAID_TWO}/default.py"),
+        }])
+    );
+
+    // One value of the right capture's first column, spelled another way.
+    let parted = |columns: &str| {
+        let from = columns.find(r#""values": [["#).expect("a column") + r#""values": [["#.len();
+        let to = from + columns[from..].find(',').expect("a second value");
+        format!("{}0.5{}", &columns[..from], &columns[to..])
+    };
+    let compiled = r#"{"binary":"worker"}"#;
+    let out = laid_changed((compiled, Some(&left)), (compiled, Some(&right)), parted);
+    assert_eq!(out.status.code(), Some(1));
+    let v = laid_verdict(&out);
+    assert_eq!(v["verdict"], "diverged");
+    assert_eq!(v["laid_loop_files"], said);
+}
+
+/// **The rest of a laid loop has to agree**, as the rest of a composer has:
+/// two caps over one file refuse, naming the loop, the member and both
+/// spellings, and so does a member this crate does not know, on one side or
+/// spelled two ways. Nothing but the path is set aside.
+///
+/// Perturbations: compare a laid loop by its name and its sum alone and
+/// every pair here is identical; compare `max_decodes` alone beside them
+/// and the last two are. Each watched.
+#[test]
+fn the_rest_of_a_laid_loop_has_to_agree_for_a_capture() {
+    let rest = |key: &str, left: &str, right: &str| {
+        format!(
+            r#"the laid loops differ at "default" in {key}: {left} on the left record and {right} on the right, over one loop file by its sha256, so the loop was laid two ways"#
+        )
+    };
+    let eight = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let three = list(&[&laid("default", LAID_TWO, SUM_ONE, 3)]);
+    assert_eq!(
+        detail(&laid_pair(Some(&eight), Some(&three))),
+        rest("max_decodes", "8", "3")
+    );
+    let uncapped = eight.replace(r#","max_decodes":8"#, "");
+    assert_ne!(uncapped, eight);
+    assert_eq!(
+        detail(&laid_pair(Some(&eight), Some(&uncapped))),
+        rest("max_decodes", "8", "absent")
+    );
+    let novel = |value: &str| eight.replace('}', &format!(r#","novel":{value}}}"#));
+    assert_eq!(
+        detail(&laid_pair(Some(&eight), Some(&novel("true")))),
+        rest("novel", "absent", "true")
+    );
+    assert_eq!(
+        detail(&laid_pair(
+            Some(&novel(r#"["a"]"#)),
+            Some(&novel(r#"["b"]"#))
+        )),
+        rest("novel", r#"["a"]"#, r#"["b"]"#)
+    );
+}
+
+/// **The composer is read before the laid loops, and the laid loops before
+/// the member and the token path**, so a pair the composer rule refused
+/// before 2026-12-24 refuses in the sentence it had, and two captures whose
+/// laid loops part are not called two runs by the tokens they drew.
+///
+/// Perturbations: read the laid loops first and the first refusal is
+/// theirs; read them after the member, or after the token path, and the
+/// second is the member's or the token path's. Each watched.
+#[test]
+fn the_composer_is_read_before_the_laid_loops_and_they_before_the_member() {
+    let left = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);
+    let right = list(&[&laid("default", LAID_TWO, SUM_TWO, 8)]);
+    let said = detail(&laid_under(
+        (&file_loop(PATH_ONE, SUM_ONE), Some(&left)),
+        (&file_loop(PATH_TWO, SUM_TWO), Some(&right)),
+    ));
+    assert!(
+        said.starts_with(&format!("the loops differ: sha256 {SUM_ONE} names")),
+        "{said}"
+    );
+
+    let lays = |record: &str, loops: &str| {
+        let mut capture = named(record);
+        let loops: serde_json::Value = serde_json::from_str(loops).expect("the test's JSON");
+        capture.laid = weaver_analysis::capture::Laid::of(Some(&loops));
+        capture
+    };
+    let a = lays(CERTIFIED, &left);
+    let mut b = lays(REPEAT, &right);
+    b.provenance.as_mut().unwrap().state_member = true;
+    let key = b.drawn.keys().next().cloned().expect("a drawn token");
+    *b.drawn.get_mut(&key).unwrap() += 1;
+    match compare(&a, &b) {
+        Comparison::Incomparable { detail } => assert!(
+            detail.starts_with(r#"the laid loops differ at "default": sha256 "#),
+            "{detail}"
+        ),
+        other => panic!("two sets of laid loops refuse: {other:?}"),
+    }
 }
 
 /// **Two captures of one run compare exactly**, which is certification
@@ -700,6 +2093,219 @@ fn columns_pair_by_turn() {
         twice.columns.len(),
         capture.columns.len(),
         "one bracket's positions do not multiply with a repeated record"
+    );
+}
+
+/// A capture of one turn, invented: a `load`, two columns of two layers and
+/// the measurement that drew at them.
+fn small_capture() -> String {
+    [
+        r#"{"session":"s","run":"r","sequence":"0","kind":"load","payload":{"composer":{"binary":"worker"},"state_member":true}}"#,
+        r#"{"session":"s","run":"r","turn":"t-1","sequence":"1","kind":"residual.column","payload":{"position":3,"values":[[0.5,0.25],[1.5,2.5]]}}"#,
+        r#"{"session":"s","run":"r","turn":"t-1","sequence":"2","kind":"residual.column","payload":{"position":4,"values":[[0.75,0.125],[3.5,4.5]]}}"#,
+        r#"{"session":"s","run":"r","turn":"t-1","sequence":"3","kind":"model.measurement","payload":{"output_tokens":[5,6]}}"#,
+    ]
+    .join("\n")
+        + "\n"
+}
+
+/// The `compare` verb over two copies of `small_capture`, the one `from` of
+/// each replaced by what is given, or left as written.
+fn compare_changed(
+    name: &str,
+    from: &str,
+    left: Option<&str>,
+    right: Option<&str>,
+) -> std::process::Output {
+    let scratch = Scratch::new(name);
+    let write = |file: &str, to: Option<&str>| {
+        let text = small_capture();
+        assert_eq!(text.matches(from).count(), 1, "{from} once");
+        let path = scratch.0.join(file);
+        std::fs::write(&path, to.map_or(text.clone(), |to| text.replace(from, to)))
+            .expect("a capture written");
+        path
+    };
+    std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("compare")
+        .arg(write("left.ndjson", left))
+        .arg(write("right.ndjson", right))
+        .output()
+        .expect("the binary runs")
+}
+
+/// **A member of a capture that is there and does not read refuses, naming
+/// the side**, per `weaver-analysis-Spec` section 5 as of 2026-12-24, in the
+/// words `compare-runs` says it in: the composer, whether the member stood,
+/// a column's position, its values and the drawn tokens, and a payload whose
+/// own member name does not read, each on both sides, where the two differ
+/// in what could not be read, and on either side alone. Until that date a
+/// composer that did not read was called a record older than the fact, and
+/// two captures that each passed over one column, or one measurement's
+/// tokens, were called identical over the rest. **A `null` is absent, as
+/// before**: two captures whose measurement holds `"output_tokens":null`
+/// compare on their columns, two whose column holds a `null` position or
+/// `null` values compare on the other column, and a `null` `state_member`
+/// is a `load` that does not say whether the member stood. **A later `load`
+/// whose `state_member` is no boolean refuses**: until that date it was
+/// passed over, so a capture holding one, under another binary, kept its
+/// first load's composer and was identical to a capture of the first load
+/// alone. **Values that do not read refuse beside no position too**, as of
+/// 2026-12-26, where the column was passed over with its values unread.
+///
+/// Perturbations: drop the refusal in `compare` and the composer's cases
+/// are called older than the fact and the others' first are identical; read
+/// any one member as before and its cases fail; read a payload that does
+/// not read as one holding no member and the last fails; ask the right
+/// record first and each first case names the right; read the tokens, the
+/// position, the values or the `state_member` as no `Option` and its `null`
+/// pair answers otherwise; read a `state_member` that is no boolean as a
+/// `load` that does not say and the last pair is identical; pass a column
+/// with no position over before its values are read and that pair is
+/// identical. Each watched.
+#[test]
+fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
+    for (event, key, good, left, right, ground) in [
+        (
+            "load",
+            "composer",
+            r#"{"binary":"worker"}"#,
+            r#"{"binary":"one","n":1e999}"#,
+            r#"{"binary":"two","n":1e999}"#,
+            "number out of range",
+        ),
+        (
+            "load",
+            "state_member",
+            "true",
+            r#""true""#,
+            r#""false""#,
+            "expected a boolean",
+        ),
+        (
+            "residual.column in turn t-1",
+            "position",
+            "3",
+            "3.0",
+            "3.5",
+            "expected u64",
+        ),
+        (
+            "residual.column in turn t-1",
+            "values",
+            "[[0.5,0.25],[1.5,2.5]]",
+            "[[0.5,0.25],[1.5,1e999]]",
+            "[[9.5,0.25],[1.5,1e999]]",
+            "number out of range",
+        ),
+        (
+            "model.measurement in turn t-1",
+            "output_tokens",
+            "[5,6]",
+            "[5,1e999]",
+            "[9,1e999]",
+            "number out of range",
+        ),
+        (
+            "residual.column in turn t-1",
+            "payload",
+            r#"{"position":3,"values":[[0.5,0.25],[1.5,2.5]]}"#,
+            r#"{"position":3,"values":[[0.5]],"\ud800":1}"#,
+            r#"{"position":3,"values":[[9.5]],"\ud800":1}"#,
+            "hex escape",
+        ),
+    ] {
+        let member = |value: &str| format!(r#""{key}":{value}"#);
+        let (from, left, right) = (member(good), member(left), member(right));
+        let name = |case: &str| format!("not-read-{key}-{case}");
+        let whole = compare_changed(&name("whole"), &from, None, None);
+        assert_eq!(whole.status.code(), Some(0), "{key} as written");
+        for (case, l, r, side, bad) in [
+            ("both", Some(&left), Some(&right), "left", &left),
+            ("left", Some(&left), None, "left", &left),
+            ("right", None, Some(&right), "right", &right),
+        ] {
+            let out = compare_changed(
+                &name(case),
+                &from,
+                l.map(String::as_str),
+                r.map(String::as_str),
+            );
+            let stderr = incomparable(&out);
+            let spelled = serde_json::json!(bad[key.len() + 3..]).to_string();
+            let named = format!(
+                "the {side} record's {event} names the {key} {}, which this crate could not read (",
+                &spelled[1..spelled.len() - 1]
+            );
+            assert!(stderr.contains(&named), "{named}: {stderr}");
+            assert!(stderr.contains(ground), "{ground}: {stderr}");
+            assert!(
+                stderr.contains("so the pair cannot be compared"),
+                "{stderr}"
+            );
+            assert!(!stderr.contains("older than the fact"), "{stderr}");
+        }
+    }
+    for (key, good) in [
+        ("output_tokens", "[5,6]"),
+        ("position", "3"),
+        ("values", "[[0.5,0.25],[1.5,2.5]]"),
+    ] {
+        let null = format!(r#""{key}":null"#);
+        let out = compare_changed(
+            &format!("not-read-null-{key}"),
+            &format!(r#""{key}":{good}"#),
+            Some(&null),
+            Some(&null),
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{key}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let column = r#""position":3,"values":[[0.5,0.25],[1.5,2.5]]"#;
+    for (case, place) in [("absent", ""), ("null", r#""position":null,"#)] {
+        let bad = format!(r#"{place}"values":[[0.5,0.25],[1.5,1e999]]"#);
+        let stderr = incomparable(&compare_changed(
+            &format!("not-read-values-position-{case}"),
+            column,
+            Some(&bad),
+            Some(&bad),
+        ));
+        assert!(
+            stderr.contains(
+                "the left record's residual.column in turn t-1 names the values [[0.5,0.25],[1.5,1e999]], which this crate could not read ("
+            ),
+            "{case}: {stderr}"
+        );
+    }
+    let null = r#""state_member":null"#;
+    let stderr = incomparable(&compare_changed(
+        "not-read-null-state-member",
+        r#""state_member":true"#,
+        Some(null),
+        Some(null),
+    ));
+    assert!(stderr.contains("older than the fact"), "{stderr}");
+
+    let end = r#""output_tokens":[5,6]}}"#;
+    let later = format!(
+        "{end}\n{}",
+        r#"{"session":"s","run":"r","sequence":"4","kind":"load","payload":{"composer":{"binary":"another"},"state_member":1e999}}"#
+    );
+    let stderr = incomparable(&compare_changed(
+        "not-read-later-load",
+        end,
+        Some(&later),
+        None,
+    ));
+    assert!(
+        stderr.contains(
+            "the left record's load names the state_member 1e999, which this crate could not read (number out of range"
+        ),
+        "{stderr}"
     );
 }
 

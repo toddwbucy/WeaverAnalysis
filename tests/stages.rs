@@ -1340,6 +1340,7 @@ fn the_flag_is_the_docs_search_s_name() {
         vec![],
         vec!["--docs", DOCS],
         vec![path, "--docs"],
+        vec![path, "--docs", ""],
         vec![path, "--docs", "a", "--docs", "b"],
         vec![path, "--results", OTHER],
         vec![path, "--run", "r-1"],
@@ -1987,4 +1988,49 @@ fn a_total_says_of_how_many_turns_each_stage_is_true_false_and_unsaid() {
             "{stage}"
         );
     }
+}
+
+/// **Every name and word is read as the string it holds, and never by its
+/// spelling**: a writer may escape any character of a key or a value and put
+/// space wherever JSON has it, on the line, in a payload and in the `content`
+/// a tool's answer is a string of. A word with a space in it is another word.
+///
+/// Perturbation: find `outcome`, `exit` or `script` in the text of the line;
+/// trim a tool's name. Each fails this. Watched under each.
+#[test]
+fn a_word_is_read_as_the_string_it_holds() {
+    let started = r#"{ "n\u0061me" : "run\u005fpython" , "arguments" : "{}" }"#;
+    let content = json!(" { \"\\u0065xit\" : 1 , \"stdout\" : \"\\\"exit\\\":0\" } ").to_string();
+    let completed = format!(r#"{{ "\u006futcome" : "res\u0075lt" , "content" : {content} }}"#);
+    let docs = format!(
+        r#"{{ "\u0061sk" : "query" , "arguments" : {{ "name" : "{DOCS}" }} ,
+            "value" : {{ "r\u006fws" : [ [ "a" ] ] , "columns" : [ "t" ] , "more" : false }} }}"#
+    )
+    .replace('\n', " ");
+    let close = json!({"close": "clean", "reply": {"decode": 1}});
+    let mut run = Run::new("r-1");
+    run.put("t-1", "turn.started", &json!({}))
+        .raw("t-1", "tool.call.started", started)
+        .raw("t-1", "tool.call.completed", &completed)
+        .raw("t-1", "loop.ask", &docs)
+        .put("t-1", "turn.closed", &close)
+        .put("t-2", "turn.started", &json!({}))
+        .raw("t-2", "loop.ask", r#"{"ask":"scr\u0069pt"}"#)
+        .put("t-2", "turn.closed", &close)
+        // Words with a space, and one that holds the text of another.
+        .turn(
+            "t-3",
+            &[
+                json!({"ask": "script ", "text": "\"ask\":\"script\""}),
+                call("run_python ", ran(1)["ended"].clone()),
+            ],
+        )
+        .unload();
+    let lines = read(&run.text(), &NAMED);
+    let turns = of_line(&lines, "turn");
+    let (t, f) = (Some(true), Some(false));
+    assert_eq!(stages_of(turns[0]), (t, t, t));
+    assert_eq!(stages_of(turns[1]), (f, None, None));
+    assert_eq!(stages_of(turns[2]), (None, f, f));
+    assert_eq!(turns[2]["calls"]["other_tool"], 1);
 }

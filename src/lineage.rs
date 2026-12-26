@@ -28,10 +28,12 @@ use crate::record::{Event, value_at};
 /// section 3. The others (`save_point`, `turn`, `named_at_restore`,
 /// `built_from`) choose nothing here.
 #[derive(Deserialize)]
+#[serde(remote = "Self")]
 struct Named {
     run: String,
     sequence: u64,
 }
+crate::record::object_only!(Named);
 
 /// The events on the chain of the selected prefix's last event, in the
 /// record's landing order. Refuses, naming its ground, where the chain cannot

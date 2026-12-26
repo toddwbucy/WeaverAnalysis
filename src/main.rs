@@ -93,6 +93,7 @@ fn main() -> std::process::ExitCode {
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("bar", rest)) => run_bar(rest),
+        Some(("failures", [text])) => run_failures(text),
         Some(("compare-cells", rest)) => run_compare_cells(rest),
         Some(("stages", rest)) => run_stages(rest),
         _ => refused(
@@ -107,7 +108,7 @@ fn main() -> std::process::ExitCode {
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] | acts <record>... \
-             | bar <manifest> [--json <path>] \
+             | bar <manifest> [--json <path>] | failures <failure-text> \
              | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
              | stages <record>... [--docs <query>] \
              (each <record> or <trace> a run's file from Weaver Web's store or a bare record)",
@@ -179,6 +180,28 @@ fn run_bar(rest: &[String]) -> std::process::ExitCode {
         std::process::ExitCode::SUCCESS
     } else {
         std::process::ExitCode::FAILURE
+    }
+}
+
+/// **The failure sort**, per `weaver-analysis-Spec` section 10 as of
+/// 2026-12-24: one `task` line per failed task with its class and the row
+/// that gave it, then one line per class, one per row and a total, on the
+/// standard output, as `acts` writes its own counts after its lines. The
+/// whole file is sorted before a line is written, so a refusal writes none
+/// of the answer. The status is 0 where it answers and 1 where it refuses:
+/// there is no verdict here for a status of its own, as `bar` has.
+fn run_failures(text: &str) -> std::process::ExitCode {
+    match weaver_analysis::failures::sort(std::path::Path::new(text)) {
+        Ok(sorting) => {
+            for line in sorting.lines() {
+                outln!("{line}");
+            }
+            std::process::ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+            std::process::ExitCode::FAILURE
+        }
     }
 }
 
@@ -275,7 +298,7 @@ fn run_stages(rest: &[String]) -> std::process::ExitCode {
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--docs" => match arguments.next() {
-                Some(name) if docs.is_none() => docs = Some(name.clone()),
+                Some(name) if docs.is_none() && !name.is_empty() => docs = Some(name.clone()),
                 _ => return refuse(USAGE.into()),
             },
             other if other == "-" || !other.starts_with("--") => paths.push(other),
@@ -573,6 +596,17 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         .map(|whole| whole.entry.feeds_entry())
         .collect();
     let (events, marks) = weaver_analysis::record::parse_record_marked(&text);
+    // **A record whose events hold no `session` is refused for that**, per
+    // `weaver-analysis-Spec` section 2 as of 2026-12-24, and not as holding
+    // no event: the inputs are of a form, so they hold events, and this
+    // verb's reader passed each over. The refusal says how many.
+    if events.is_empty() {
+        let mut held = weaver_analysis::dropped::Dropped::asking_session();
+        text.lines().for_each(|line| held.line(line));
+        if let Some(why) = held.none_read("preload") {
+            return refused(why);
+        }
+    }
     let plan = match weaver_analysis::selection::preflight(
         &events,
         diagnostic,
@@ -641,7 +675,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             let mut lines = text.lines().zip(marks);
             let mut event = 0;
             for held in held {
-                let mut own = weaver_analysis::dropped::Dropped::default();
+                let mut own = weaver_analysis::dropped::Dropped::asking_session();
                 for (line, marked) in lines.by_ref().take(held) {
                     let crossed = marked.then(|| {
                         event += 1;
@@ -758,9 +792,15 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two records name one path or no loop file.
     let loop_file = weaver_analysis::capture::loop_file(&left, &right);
+    // **So does one over a laid loop kept at two paths**, as of the same
+    // date: `laid_loop_files`, absent where no laid loop is.
+    let laid_files = weaver_analysis::capture::laid_loop_files(&left.laid, &right.laid);
     let said = |mut verdict: serde_json::Value| {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
             object.insert("loop_file".into(), member);
+        }
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
+            object.insert("laid_loop_files".into(), member);
         }
         verdict
     };
@@ -847,7 +887,10 @@ fn run_runs(records: &[String]) -> std::process::ExitCode {
 /// The admin acts a record carries, per `weaver-analysis-Spec` section 5 as
 /// of 2026-12-12: one line per act in landing order, one summary per verb,
 /// and a total last. A record holding no run refuses; a record whose runs
-/// carry no act answers its total alone.
+/// carry no act answers its total alone. **A record whose events hold no
+/// `session` refuses for that**, per section 2 as of 2026-12-24: this
+/// reader's envelope asks one, so it read none of them, and the record holds
+/// a run all the same.
 fn run_acts(records: &[String]) -> std::process::ExitCode {
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
@@ -865,7 +908,8 @@ fn run_acts(records: &[String]) -> std::process::ExitCode {
         return refuse(why);
     }
     if acts.runs.is_empty() {
-        return refuse("the record holds no run".into());
+        let unread = inputs.dropped().none_read("acts");
+        return refuse(unread.unwrap_or_else(|| "the record holds no run".into()));
     }
     let header = weaver_analysis::header::Header::new("acts")
         .inputs(&inputs)
@@ -1126,9 +1170,15 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two runs name one path or no loop file.
     let loop_file = weaver_analysis::runs::loop_file(&left, &right);
+    // **So does one over a laid loop kept at two paths**, as of the same
+    // date: `laid_loop_files`, absent where no laid loop is.
+    let laid_files = weaver_analysis::capture::laid_loop_files(&left.laid, &right.laid);
     let said = |mut verdict: serde_json::Value| {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
             object.insert("loop_file".into(), member);
+        }
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
+            object.insert("laid_loop_files".into(), member);
         }
         verdict
     };

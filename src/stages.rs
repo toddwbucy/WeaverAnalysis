@@ -459,6 +459,7 @@ struct Run {
 // **It takes the lines `runs` takes and no other**, so each run's total can
 // carry what `runs` says of it: `session` is held to that end alone.
 #[derive(Deserialize)]
+#[serde(remote = "Self")]
 struct Line {
     sequence: String,
     #[allow(dead_code)]
@@ -468,6 +469,7 @@ struct Line {
     kind: String,
     payload: Option<Box<RawValue>>,
 }
+crate::record::object_only!(Line);
 
 /// The reader, gathered on the drain: every run, in the order each first
 /// landed.
@@ -793,6 +795,10 @@ fn form<'a>(
 impl Reader for Stages {
     fn event(&mut self, _event: &Event) -> Step {
         Step::Continue
+    }
+
+    fn asks_session(&self) -> bool {
+        false
     }
 
     fn line(&mut self, line: &str) -> Step {

@@ -73,13 +73,13 @@ pub fn wilson(passed: u64, tasks: u64) -> Option<(f64, f64)> {
 }
 
 /// The kind of a verdict this crate knows: the verdict itself, or what
-/// stands before its `:` where something stands after it.
+/// stands before its `:` where something but space stands after it.
 fn kind_of(verdict: &str) -> Option<&str> {
     if WHOLE.contains(&verdict) {
         return Some(verdict);
     }
     let (kind, named) = verdict.split_once(':')?;
-    (NAMED.contains(&kind) && !named.is_empty()).then_some(kind)
+    (NAMED.contains(&kind) && !named.trim().is_empty()).then_some(kind)
 }
 
 /// One task of a cell.
