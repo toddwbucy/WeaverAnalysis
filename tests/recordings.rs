@@ -314,7 +314,10 @@ fn m06_carries_its_large_event_whole_and_breaks_only_where_ids_stood_in() {
 /// The two `runs` pins are of 2026-12-24, when an entry took the three counts
 /// that `turns` is made of.
 /// The digests of what the crate does not know joined that day too,
-/// standard output staying as it was.
+/// standard output staying as it was. **Those eight digests moved once that
+/// day**, when a load's `loops` became known (`weaver-analysis-Spec` section
+/// 5, the laid-loop rule): each run's load lays one loop, and each line is
+/// the line it was less `payload.loops` and the five paths beneath it.
 #[test]
 fn the_readings_of_each_run_s_file_are_pinned() {
     let scratch = Scratch::new();
@@ -361,17 +364,17 @@ fn the_readings_of_each_run_s_file_are_pinned() {
 }
 
 const PINNED: &str = r#"
-b05 runs Some(0) 4d8795e6287f5a1a28e27cc8af07ae92563a78b2a9d2cdea856321c4015bdefb dropped 7c8a5a50ac159cc353e4de4ca8cb394980e71f31a0605b49fe4a1c9bbd9eeb85
-b05 acts Some(0) 01a1b3b8c5283b55bf3f1494a945bd26bbc75dae5a563c61681110b84c290d9a dropped 7c8a5a50ac159cc353e4de4ca8cb394980e71f31a0605b49fe4a1c9bbd9eeb85
-b05 transcript Some(0) 3007b0049324ca14fa9a6d95a4697eae2d73e7569674d01740b792b48faf8151 dropped 7c8a5a50ac159cc353e4de4ca8cb394980e71f31a0605b49fe4a1c9bbd9eeb85
-b05 signals Some(0) 0ae6a49d004d73aa4c4c4f602f142fd508f3d027e5ee0995759118c911ee5f03 {"spike_bar_deviations":2.0,"spikes":[]} dropped 7c8a5a50ac159cc353e4de4ca8cb394980e71f31a0605b49fe4a1c9bbd9eeb85
+b05 runs Some(0) 4d8795e6287f5a1a28e27cc8af07ae92563a78b2a9d2cdea856321c4015bdefb dropped 656bc038806f30a4dbdba11469ff6b41a398a7df28835b140040705534a9714f
+b05 acts Some(0) 01a1b3b8c5283b55bf3f1494a945bd26bbc75dae5a563c61681110b84c290d9a dropped 656bc038806f30a4dbdba11469ff6b41a398a7df28835b140040705534a9714f
+b05 transcript Some(0) 3007b0049324ca14fa9a6d95a4697eae2d73e7569674d01740b792b48faf8151 dropped 656bc038806f30a4dbdba11469ff6b41a398a7df28835b140040705534a9714f
+b05 signals Some(0) 0ae6a49d004d73aa4c4c4f602f142fd508f3d027e5ee0995759118c911ee5f03 {"spike_bar_deviations":2.0,"spikes":[]} dropped 656bc038806f30a4dbdba11469ff6b41a398a7df28835b140040705534a9714f
 b05 read Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and read reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 b05 derive Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and derive reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 b05 preload Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and preload reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
-m06 runs Some(0) 683a2157cca1c613828ed4300f0051ecc4c828ad033707a7bcb6476d2d64f8bd dropped d79f2301fb542cc21a81bd4af95c0b62436360f7902e7879d03d3f5bf0821fdb
-m06 acts Some(0) d04be81a5b2027090628043f1611f1f61fc1ceda36acd730dcf491d67284bfc7 dropped d79f2301fb542cc21a81bd4af95c0b62436360f7902e7879d03d3f5bf0821fdb
-m06 transcript Some(0) c0284d0c38325bb500ec8e6422094a5236f9ef8c2ec08780a5e166a8558b561c dropped d79f2301fb542cc21a81bd4af95c0b62436360f7902e7879d03d3f5bf0821fdb
-m06 signals Some(0) 5455d0bfb270f9b41160516f7c2934ef5e3abff9512a34bec917e987f2101b3e {"spike_bar_deviations":2.0,"spikes":[]} dropped d79f2301fb542cc21a81bd4af95c0b62436360f7902e7879d03d3f5bf0821fdb
+m06 runs Some(0) 683a2157cca1c613828ed4300f0051ecc4c828ad033707a7bcb6476d2d64f8bd dropped 57e42a95a9d8afda40e6afe15c2360fe52008c450d943f2130136344a36070c2
+m06 acts Some(0) d04be81a5b2027090628043f1611f1f61fc1ceda36acd730dcf491d67284bfc7 dropped 57e42a95a9d8afda40e6afe15c2360fe52008c450d943f2130136344a36070c2
+m06 transcript Some(0) c0284d0c38325bb500ec8e6422094a5236f9ef8c2ec08780a5e166a8558b561c dropped 57e42a95a9d8afda40e6afe15c2360fe52008c450d943f2130136344a36070c2
+m06 signals Some(0) 5455d0bfb270f9b41160516f7c2934ef5e3abff9512a34bec917e987f2101b3e {"spike_bar_deviations":2.0,"spikes":[]} dropped 57e42a95a9d8afda40e6afe15c2360fe52008c450d943f2130136344a36070c2
 m06 read Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and read reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 m06 derive Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and derive reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}
 m06 preload Some(1) e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 {"analysis_refusal":"the input <run> holds a break, and preload reads no run across one: its first is chain: line 4 does not follow line 3: the chain breaks here"}

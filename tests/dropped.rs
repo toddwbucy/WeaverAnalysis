@@ -217,6 +217,119 @@ fn a_known_member_that_is_not_read_is_not_dropped() {
     }
 }
 
+/// **A member of a laid loop past the four the agent writes is named**, over
+/// every entry of `loops`, so one the agent adds does not pass unseen. A
+/// `loops` that is no list and an entry that is no object are named by their
+/// shape, a `null` is nothing, and a key a record spells `loops[]` is not the
+/// step to an entry.
+///
+/// Perturbations: know `loops` whole and this fails; walk the first entry
+/// alone and the count does; pass over a value of another shape and its
+/// cases do; ask the known paths of a key spelled `loops[]` and the last
+/// does. Each watched.
+#[test]
+fn a_member_of_a_laid_loop_past_its_four_is_named() {
+    let scratch = Scratch::new("loops");
+    let sum = "a".repeat(64);
+    let entry = |name: &str, more: &str| {
+        format!(r#"{{"name":"{name}","file":"/f","sha256":"{sum}","max_decodes":8{more}}}"#)
+    };
+    let more = r#","runtime":{"v":1}"#;
+    for (member, expected) in [
+        (
+            format!(r#""loops":[{},{}]"#, entry("a", ""), entry("b", "")),
+            vec![],
+        ),
+        (
+            format!(r#""loops":[{},{}]"#, entry("a", more), entry("b", more)),
+            vec!["payload.loops[].runtime 2", "payload.loops[].runtime.v 2"],
+        ),
+        // A key of an entry is spelled, and one given twice counted, as any.
+        (
+            format!(
+                r#""loops":[{}]"#,
+                entry("a", r#","x.y":1,"new":{"p":1},"new":{"q":1}"#)
+            ),
+            vec![
+                "payload.loops[].new 1",
+                "payload.loops[].new.q 1",
+                r"payload.loops[].x\.y 1",
+            ],
+        ),
+        (r#""loops":7"#.to_string(), vec!["payload.loops(shape) 1"]),
+        (
+            r#""loops":{"name":"a"}"#.to_string(),
+            vec!["payload.loops(shape) 1"],
+        ),
+        (
+            r#""loops":[7,null,"a"]"#.to_string(),
+            vec!["payload.loops[](shape) 2"],
+        ),
+        (r#""loops":null"#.to_string(), vec![]),
+        (
+            r#""loops[]":{"name":"a"}"#.to_string(),
+            vec![r"payload.loops\[] 1", r"payload.loops\[].name 1"],
+        ),
+    ] {
+        let load = format!(r#"{{"composer":{{"binary":"w"}},{member}}}"#);
+        let path = scratch.write("record.ndjson", &event(0, "", "load", "", &load));
+        let out = verb(&["runs", &path]);
+        assert!(out.status.success(), "{member}: {:?}", said(&out));
+        let named: Vec<String> = said(&out).iter().flat_map(|line| names(line)).collect();
+        let expected: Vec<String> = expected.iter().map(|path| format!("load {path}")).collect();
+        assert_eq!(named, expected, "{member}");
+    }
+}
+
+/// **A member of a composer past `binary`, `file` and `sha256` is named**, by
+/// `runs`, which splices the composer whole, and by `compare-runs`, which
+/// holds it to agree: one the agent adds does not pass unseen. A composer
+/// that is no object holds none of the three and is named by its shape, and
+/// a `null` one is no composer.
+///
+/// Perturbation: know the composer whole, as `KNOWN` did until 2026-12-26,
+/// and this fails. Watched.
+#[test]
+fn a_member_of_a_composer_past_its_three_is_named() {
+    let scratch = Scratch::new("composer");
+    let sum = "a".repeat(64);
+    let load = |composer: &str| {
+        let line = format!(r#"{{"composer":{composer},"declaration":"d","state_member":true}}"#);
+        event(0, "", "load", "", &line)
+    };
+    let three = format!(r#""binary":"w","file":"/f","sha256":"{sum}""#);
+    for (composer, expected) in [
+        (format!("{{{three}}}"), vec![]),
+        (
+            format!(r#"{{{three},"runtime":{{"v":1}}}}"#),
+            vec!["payload.composer.runtime", "payload.composer.runtime.v"],
+        ),
+        ("7".to_string(), vec!["payload.composer(shape)"]),
+        ("null".to_string(), vec![]),
+    ] {
+        let path = scratch.write("record.ndjson", &load(&composer));
+        let out = verb(&["runs", &path]);
+        assert!(out.status.success(), "{composer}: {:?}", said(&out));
+        let named: Vec<String> = said(&out).iter().flat_map(|line| names(line)).collect();
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|path| format!("load {path} 1"))
+            .collect();
+        assert_eq!(named, expected, "{composer}");
+    }
+    let real = include_str!("fixtures/two-loads.ndjson");
+    let added = real.replace(r#""composer":{"#, r#""composer":{"runtime":"x","#);
+    assert_ne!(added, real, "the fixture's loads name composers");
+    let path = scratch.write("two.ndjson", &added);
+    let out = verb(&["compare-runs", &path]);
+    assert!(out.status.success(), "{:?}", said(&out));
+    let last = said(&out).pop().expect("a line");
+    assert!(
+        names(&last).contains(&"load payload.composer.runtime 2".to_string()),
+        "{last}"
+    );
+}
+
 /// The `(kind, path, count)` names a test expects, in the line's order.
 fn sorted(mut expected: Vec<(String, String, u64)>) -> Vec<String> {
     expected.sort();

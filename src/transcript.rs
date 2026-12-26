@@ -403,8 +403,14 @@ impl Transcript {
                 .payload
                 .as_deref()
                 .and_then(|p| value_at(p, "reset"))
-            && value_at(reset, "prior_run").map(RawValue::get)
-                == Some(serde_json::json!(asked).to_string().as_str())
+            // The run the `reset` names is read as the string it holds, as
+            // of 2026-12-24 (this repository's issue #54), and not matched as raw text against
+            // one spelling of the run asked for: a name a writer escaped is
+            // the same name.
+            && value_at(reset, "prior_run")
+                .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+                .as_deref()
+                == Some(asked.as_str())
         {
             let mut line = Line::new("load", None, envelope.sequence);
             line.run = Some(envelope.run);
@@ -610,14 +616,24 @@ impl Transcript {
                     if let Some(parent) = &line.causal_parent
                         && let Some(&(landed, _)) = self.landings.get(parent)
                     {
-                        let state = record.get("state").map(|v| v.get());
-                        let cause = record.get("cause").map(|v| v.get());
-                        let landing = match (state, cause) {
-                            (Some(r#""acted""#), _) => Some("landed"),
-                            (
-                                Some(r#""failed""#),
-                                Some(r#""save_refused""# | r#""append_refused""#),
-                            ) => Some("refused"),
+                        // **`state` and `cause` are read as the strings they
+                        // hold, and not as their spelling**, as of
+                        // 2026-12-24 (this repository's issue #54), as `Close::read` reads a
+                        // close: JSON lets a writer escape any character, so
+                        // `"\u0061cted"` is `acted`, and a match on the raw
+                        // text lost that landing with no word. A member that
+                        // is no string matches nothing, as before.
+                        let said = |member: &str| {
+                            record
+                                .get(member)
+                                .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+                        };
+                        let (state, cause) = (said("state"), said("cause"));
+                        let landing = match (state.as_deref(), cause.as_deref()) {
+                            (Some("acted"), _) => Some("landed"),
+                            (Some("failed"), Some("save_refused" | "append_refused")) => {
+                                Some("refused")
+                            }
                             _ => None,
                         };
                         // **Only an acted or a refused save or append is the
@@ -701,13 +717,19 @@ impl Transcript {
     /// The hold's state table, per Spec section 8.1 and
     /// `weaver-admin-operator-contract` section 8.17: what the record cannot
     /// hold refuses.
+    ///
+    /// **A `turn.path`'s `state` is read as the string it holds, and not as
+    /// its spelling**, as of 2026-12-24 (this repository's issue #54): `"h\u0065ld"` is `held`.
+    /// Until that date the raw text was matched, so a hold spelled with an
+    /// escape was not held and nothing after it was refused. A `state` that
+    /// is no string is no state of a hold, as before.
     fn hold(&mut self, envelope: &Envelope) -> Result<(), String> {
         let state = (envelope.kind == "turn.path")
             .then_some(envelope.payload.as_deref())
             .flatten()
             .and_then(|p| value_at(p, "state"))
-            .map(|v| v.get().to_string());
-        let end = matches!(state.as_deref(), Some(r#""released""# | r#""refused""#));
+            .and_then(|v| serde_json::from_str::<String>(v.get()).ok());
+        let end = matches!(state.as_deref(), Some("released" | "refused"));
         if let Some((turn, held)) = &self.open_hold {
             let ends_it = end && envelope.turn.as_deref() == Some(turn.as_str());
             // **A `conversation.set` may stand inside a hold** too, as of
@@ -725,7 +747,7 @@ impl Transcript {
                 ));
             }
         }
-        if state.as_deref() == Some(r#""held""#) {
+        if state.as_deref() == Some("held") {
             if let Some(turn) = &envelope.turn {
                 self.holds.insert(turn.clone(), Hold::Open);
                 self.open_hold = Some((turn.clone(), envelope.sequence.clone()));

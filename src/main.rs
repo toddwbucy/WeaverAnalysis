@@ -606,9 +606,15 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two records name one path or no loop file.
     let loop_file = weaver_analysis::capture::loop_file(&left, &right);
+    // **So does one over a laid loop kept at two paths**, as of the same
+    // date: `laid_loop_files`, absent where no laid loop is.
+    let laid_files = weaver_analysis::capture::laid_loop_files(&left.laid, &right.laid);
     let said = |mut verdict: serde_json::Value| {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
             object.insert("loop_file".into(), member);
+        }
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
+            object.insert("laid_loop_files".into(), member);
         }
         verdict
     };
@@ -978,9 +984,15 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two runs name one path or no loop file.
     let loop_file = weaver_analysis::runs::loop_file(&left, &right);
+    // **So does one over a laid loop kept at two paths**, as of the same
+    // date: `laid_loop_files`, absent where no laid loop is.
+    let laid_files = weaver_analysis::capture::laid_loop_files(&left.laid, &right.laid);
     let said = |mut verdict: serde_json::Value| {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
             object.insert("loop_file".into(), member);
+        }
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
+            object.insert("laid_loop_files".into(), member);
         }
         verdict
     };

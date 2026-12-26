@@ -1107,6 +1107,205 @@ fn a_match_shows_its_pass_its_time_and_the_landing_it_names() {
     assert!(before.iter().all(|l| l["kind"] != "state.write"));
 }
 
+/// **A `state` and a `cause` are read as the strings they hold, and not as
+/// their spelling**, per `weaver-analysis-Spec` sections 8.1 and 8.2 as of
+/// 2026-12-24 and this repository's issue #54. JSON lets a writer escape any
+/// character, so `"\u0061cted"` is `acted`. A match so spelled that names a
+/// write lands it, and a `failed` one with an escaped `save_refused` or
+/// `append_refused` refuses it. A `held` so spelled opens its hold, so a
+/// record inside it refuses, and a `released` or `refused` so spelled ends
+/// one, and refuses where no `held` stands. The next run's `load` is shown
+/// beside a `held` with no end where its `prior_run` names the run with an
+/// escape. Until that date each was matched as raw text, and the landing,
+/// the hold or the line was lost with no word. **A member that is no string
+/// matches nothing, as before**: a number, a `null` and a list holding the
+/// word each land nothing, open no hold and end none. The line shows every
+/// member as the record spelled it, the escape included.
+///
+/// Perturbations: match `state` as raw text at the landing and the escaped
+/// `acted` shows no write; match `cause` so and the escaped refusals are
+/// lost; match the hold's `state` so and the message inside the escaped hold
+/// reads clean; match `prior_run` so and the next run's `load` is not shown;
+/// read a member that is no string by what it holds and the list holding
+/// `acted` lands the write, the list holding `held` opens a hold, and the
+/// list holding the run shows the `load`. Each watched.
+#[test]
+fn a_state_is_read_as_the_string_it_holds() {
+    let landing = |state: &str, cause: Option<&str>| {
+        let cause = cause.map_or(String::new(), |c| format!(r#","cause":{c}"#));
+        let text = [
+            full("r", 0, "load", None, None, "0", "{}"),
+            full("r", 1, "turn.started", Some("t-1"), None, "1", "{}"),
+            full(
+                "r",
+                2,
+                "state.write",
+                Some("t-1"),
+                None,
+                "1000",
+                r#"{"key":"note","value":"v","origin":"model"}"#,
+            ),
+            full(
+                "r",
+                3,
+                "match",
+                Some("t-1"),
+                Some(2),
+                "2000",
+                &format!(r#"{{"state":{state},"side":"state_output","at":0,"hop":0{cause}}}"#),
+            ),
+            full("r", 4, "turn.closed", Some("t-1"), None, "3000", "{}"),
+        ]
+        .concat();
+        let (list, raw) = lines(&verb(&["transcript", "-", "--run", "r"], &text));
+        assert!(
+            raw.contains(&format!(r#""state":{state}"#)),
+            "the line shows the state as spelled: {raw}"
+        );
+        list.iter().find(|l| l["kind"] == "state.write").map(|l| {
+            assert_eq!(l["named_by"], "3");
+            l["landing"].as_str().unwrap().to_string()
+        })
+    };
+    let landed = Some("landed".to_string());
+    let refused = Some("refused".to_string());
+    for (state, cause, want) in [
+        (r#""acted""#, None, &landed),
+        (r#""\u0061cted""#, None, &landed),
+        (r#""act\u0065d""#, Some(r#""timeout""#), &landed),
+        (r#""failed""#, Some(r#""save_refused""#), &refused),
+        (r#""f\u0061iled""#, Some(r#""save_refused""#), &refused),
+        (r#""failed""#, Some(r#""save\u005frefused""#), &refused),
+        (r#""failed""#, Some(r#""\u0061ppend_refused""#), &refused),
+        (
+            r#""f\u0061iled""#,
+            Some(r#""append_refus\u0065d""#),
+            &refused,
+        ),
+        // What lands nothing, as before: another end, and a member that is
+        // no string, whatever it holds.
+        (r#""failed""#, Some(r#""timeout""#), &None),
+        (r#""f\u0061iled""#, None, &None),
+        (r#""\u0073topped""#, None, &None),
+        ("7", None, &None),
+        ("null", None, &None),
+        (r#"["acted"]"#, None, &None),
+        (r#"{"acted":1}"#, None, &None),
+        (r#""failed""#, Some("7"), &None),
+        (r#""failed""#, Some("null"), &None),
+        (r#""failed""#, Some(r#"["save_refused"]"#), &None),
+    ] {
+        assert_eq!(&landing(state, cause), want, "{state} {cause:?}");
+    }
+
+    let start = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        full("r", 1, "turn.started", Some("t-1"), None, "1", "{}"),
+    ]
+    .concat();
+    let path = |sequence: u64, state: &str| {
+        full(
+            "r",
+            sequence,
+            "turn.path",
+            Some("t-1"),
+            None,
+            "100",
+            &format!(r#"{{"state":{state},"by":"hold","risky":[],"hold_ms":1}}"#),
+        )
+    };
+    let message = |sequence: u64| {
+        full(
+            "r",
+            sequence,
+            "message.user",
+            Some("t-2"),
+            None,
+            "200",
+            r#"{"role":"user","content":"next"}"#,
+        )
+    };
+    // An escaped `held` opens its hold, and the record inside it refuses.
+    for held in [
+        r#""held""#,
+        r#""h\u0065ld""#,
+        r#""\u0068\u0065\u006c\u0064""#,
+    ] {
+        refused_with(
+            &(start.clone() + &path(2, held) + &message(3)),
+            "run r sequence 3: a message.user record stands between the held at sequence 2 and its end",
+        );
+    }
+    // An escaped end with no `held` refuses, and after a `held` it ends the
+    // hold: the record after it reads clean, and a second end refuses.
+    for end in [r#""rele\u0061sed""#, r#""\u0072efused""#] {
+        refused_with(
+            &(start.clone() + &path(2, end)),
+            "run r sequence 2: a released or refused with no held before it",
+        );
+        let ended = start.clone() + &path(2, r#""h\u0065ld""#) + &path(3, end);
+        let (list, _) = lines(&verb(
+            &["transcript", "-", "--run", "r"],
+            &(ended.clone() + &message(4)),
+        ));
+        let kinds: Vec<&str> = list.iter().map(|l| l["kind"].as_str().unwrap()).collect();
+        assert_eq!(
+            kinds,
+            ["turn.started", "turn.path", "turn.path", "message.user"],
+            "{end} ends the hold"
+        );
+        refused_with(
+            &(ended + &path(4, r#""released""#)),
+            "run r sequence 4: a second end of the hold its turn ended at sequence 3",
+        );
+    }
+    // A `state` that is no string is no state of a hold, as before: it opens
+    // none, so the message after it reads clean, and it ends none.
+    for other in [
+        "7",
+        "null",
+        r#"["held"]"#,
+        r#"["released"]"#,
+        r#"{"held":1}"#,
+    ] {
+        let (list, _) = lines(&verb(
+            &["transcript", "-", "--run", "r"],
+            &(start.clone() + &path(2, other) + &message(3)),
+        ));
+        assert_eq!(list.len(), 3, "{other} opens no hold and ends none");
+    }
+
+    // The next run's `load` beside a `held` with no end, by its `prior_run`.
+    let died = |prior: &str| {
+        let text = start.clone()
+            + &path(2, r#""held""#)
+            + &full(
+                "q",
+                3,
+                "load",
+                None,
+                None,
+                "0",
+                &format!(r#"{{"reset":{{"prior_run":{prior},"reason":"no-clean-unload"}}}}"#),
+            )
+            + &full("q", 4, "unload", None, None, "1", "{}");
+        let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &text));
+        list.iter()
+            .map(|l| l["kind"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    for prior in [r#""r""#, r#""\u0072""#] {
+        assert_eq!(
+            died(prior),
+            ["turn.started", "turn.path", "load"],
+            "{prior}"
+        );
+    }
+    for prior in [r#""other""#, r#""\u0071""#, "7", "null", r#"["r"]"#] {
+        assert_eq!(died(prior), ["turn.started", "turn.path"], "{prior}");
+    }
+}
+
 /// **The records of the loop contract's version 6 read as written**, per
 /// `weaver-analysis-Spec` section 8 as of WeaverAgent #814: a turn's start
 /// carries its `source` and `loop` under `record`, and a start that names
