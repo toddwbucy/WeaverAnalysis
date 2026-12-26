@@ -772,7 +772,7 @@ fn a_loop_laid_on_one_side_alone_refuses_for_a_capture() {
 fn a_load_that_names_laid_loops_beside_one_that_names_none_refuses_for_a_capture() {
     let none = |names: &str, none: &str| {
         format!(
-            "the laid loops differ: the {names} record's load names the loops laid for it and the {none} record's names none, so the two are not known to have laid one set of loops"
+            "the laid loops differ: the {names} record's load names the loops laid for it and the {none} record's names none: that record laid none, or is older than the member and does not say which, so the two are not known to have laid one set of loops"
         )
     };
     let one = list(&[&laid("default", LAID_ONE, SUM_ONE, 8)]);

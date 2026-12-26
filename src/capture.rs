@@ -430,7 +430,7 @@ pub fn same_laid(left: &[LaidLoop], right: &[LaidLoop], noun: &str) -> Result<()
             ("right", "left")
         };
         return Err(format!(
-            "the laid loops differ: the {names} {noun}'s load names the loops laid for it and the {none} {noun}'s names none, so the two are not known to have laid one set of loops"
+            "the laid loops differ: the {names} {noun}'s load names the loops laid for it and the {none} {noun}'s names none: that {noun} laid none, or is older than the member and does not say which, so the two are not known to have laid one set of loops"
         ));
     }
     for (one, other) in paired(left, right) {

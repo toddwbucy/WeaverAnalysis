@@ -89,7 +89,8 @@ const ENVELOPE: &[&str] = &[
 /// A path names a member with all that is beneath it, so a member spliced
 /// whole is one path. A member of which only some are known is given by those
 /// paths alone, `stop.max_tokens`, and the rest beneath it are not known.
-/// `*` is the whole payload.
+/// `*` is the whole payload. A step ending in `[]` is a list's element, so
+/// `loops[].name` is the `name` of each entry of `loops`.
 pub const KNOWN: &[(&str, &[&str])] = &[
     // `boot`, `command`, `inputs` and `uid` are unread.
     (
@@ -119,7 +120,10 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "declaration",
             "field",
             "lineage",
-            "loops",
+            "loops[].file",
+            "loops[].max_decodes",
+            "loops[].name",
+            "loops[].sha256",
             "reset",
             "runner",
             "schema",
@@ -237,23 +241,28 @@ pub const KNOWN: &[(&str, &[&str])] = &[
 enum Place {
     /// Known, with all beneath it.
     Known,
-    /// Some of what is beneath it is known.
+    /// Some of what is beneath it is known, an object's members.
     Within,
+    /// Some of what is beneath it is known, the members of a list's elements.
+    Elements,
     Unknown,
 }
 
 fn place(known: &[&str], path: &str) -> Place {
-    let mut within = false;
+    let (mut within, mut elements) = (false, false);
     for member in known {
         if *member == "*" || *member == path {
             return Place::Known;
         }
-        within |= member
-            .strip_prefix(path)
-            .is_some_and(|rest| rest.starts_with('.'));
+        if let Some(rest) = member.strip_prefix(path) {
+            within |= rest.starts_with('.');
+            elements |= rest.starts_with("[].");
+        }
     }
     if within {
         Place::Within
+    } else if elements {
+        Place::Elements
     } else {
         Place::Unknown
     }
@@ -642,7 +651,12 @@ fn elements<'a>(array: &'a RawValue, each: impl FnMut(&'a RawValue)) {
 fn at<'t>(root: &'t mut Node, path: &str) -> &'t mut Node {
     path.split('.')
         .filter(|step| !step.is_empty())
-        .fold(root.known("payload"), |node, step| node.known(step))
+        .fold(root.known("payload"), |node, step| {
+            match step.strip_suffix("[]") {
+                Some(list) => node.known(list).known("[]"),
+                None => node.known(step),
+            }
+        })
 }
 
 /// The key paths that can still name a member at or beneath `key`: none
@@ -715,8 +729,9 @@ fn known_walk(
         // of it, as of 2026-12-24: a known path steps by `.` from one
         // object's key to the next, as a carried one does ([`beneath`]), so
         // `stop.max_tokens` knows the `max_tokens` of `stop` and never a
-        // member spelled `stop.max_tokens`, which no reader reads.
-        let placed = if key.contains('.') {
+        // member spelled `stop.max_tokens`, which no reader reads. Nor is it
+        // asked of a key that ends as an element's step does, `loops[]`.
+        let placed = if key.contains('.') || key.ends_with("[]") {
             Place::Unknown
         } else {
             place(known, path)
@@ -732,6 +747,22 @@ fn known_walk(
                 Shape::Null => {}
                 Shape::Other => at(root, path).child(SHAPE, names).count += 1,
             },
+            // **A list known by its elements' members is walked entry by
+            // entry**, as of 2026-12-26, so a member the agent adds to one is
+            // named. A value that is no list, and an element that is no
+            // object, are each named [`SHAPE`] at their own path.
+            Place::Elements => {
+                if value.get().starts_with('[') {
+                    path.push_str("[]");
+                    elements(value, |entry| match Shape::of(entry) {
+                        Shape::Object => known_walk(known, entry, path, root, names, &[]),
+                        Shape::Null => {}
+                        Shape::Other => at(root, path).child(SHAPE, names).count += 1,
+                    });
+                } else if value.get() != "null" {
+                    at(root, path).child(SHAPE, names).count += 1;
+                }
+            }
             Place::Unknown => {
                 let node = at(root, &path[..held]).child(&key, names);
                 unknown_walk(value, node, names, 1, path, carried);

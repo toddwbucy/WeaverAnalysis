@@ -344,15 +344,15 @@ unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
 `schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
-known with all beneath it. **A load's `loops` joined the list on 2026-12-24, whole**, in
-the act that began to compare it (section 5, the laid-loop rule). `compare-runs` and
-`compare` read every member of an entry: each is compared or said there, a member not
-known among them. No other verb reads the member. **So a member the writer adds beneath
-an entry is named by no verb's line**, where until that date the line named
-`payload.loops` and each member beneath it, such a one among them. A load's `composer`
-is known whole the same way. The list holds a member with all beneath it, or by a path
-of keys, and has no step for the elements of a list, so it cannot hold four members of
-an entry and leave a fifth to be named.
+known with all beneath it. **A load's `loops` joined the list on 2026-12-24**, in
+the act that began to compare it (section 5, the laid-loop rule), **by the four members
+the agent writes of an entry**, as of 2026-12-26: `loops[].name`, `loops[].file`,
+`loops[].sha256` and `loops[].max_decodes`, where `[]` is the step to a list's elements.
+So a member the agent adds to an entry is named, `payload.loops[].runtime` say, on the
+Planner's ruling of 2026-12-24 that none should pass unseen. Both comparisons still hold
+every member of an entry to agree. A `loops` that is no list is `payload.loops(shape)`,
+and an entry that is no object `payload.loops[](shape)`. A key a record spells `loops[]`
+is not that step and is not known.
 
 **A key that holds a `.` is not known, as of 2026-12-24.** A known path steps by `.` from
 one object's key to the next, as every key path this crate reads does (`value_at` in
@@ -2101,7 +2101,9 @@ the fifth and the sixth choices answer them:
   the member. The record does not say which. A run that laid none did not lay the
   other's loops, and what an older record laid beyond its composer's loop is not in it.
   So neither is known to have laid the other's set, and the pair refuses, naming the side
-  that names none. Reading the older record as agreeing would match on what it does not
+  that names none and saying that it laid none or is older than the member. **So every
+  serving record written before the agent wrote the member, on 2026-12-17, refuses beside
+  one that names a loop**, and the sentence tells its reader why. Reading the older record as agreeing would match on what it does not
   say.
 - **Two loads that name no laid loop compare as before.** Neither says more than its
   composer, which the composer rule has matched. The standard output of every pair that
@@ -2149,7 +2151,8 @@ the right record:
   more;
 - a `sha256` that is no sum, a `file` that is no string and a loop with no sum each name
   the side, the loop and the member as spelled;
-- a load that names laid loops beside one that names none names both sides;
+- a load that names laid loops beside one that names none names both sides, and says that
+  the second laid none or is older than the member;
 - a loop laid on one side alone names the loop and the side that lays it;
 - sums that differ name the loop, both sums whole and each side's path, or that it names
   none;
@@ -2633,6 +2636,10 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - a line with no `session` is counted and a line that is no event is not, watched to
     fail when a `session` is asked of it, when no `sequence` is, and when a member given
     twice is taken;
+  - a member of a laid loop past its four is named, over every entry, with the shapes that
+    are not known, watched to fail when `loops` is known whole, when only the first entry
+    is walked, when a value of another shape is passed over, and when a key spelled
+    `loops[]` is taken for the step;
   - a member known and not read is not named, watched to fail when one leaves the list,
     and nothing is said where nothing is dropped;
   - a map whose keys are data keeps its first 32 names and counts the rest under `*`,
