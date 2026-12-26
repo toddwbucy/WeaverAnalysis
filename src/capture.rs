@@ -754,7 +754,6 @@ pub struct Provenance {
     /// A `file` the composer spells that is no string ([`File::Other`]), as
     /// a refusal spells it, which [`compare`] refuses naming it.
     pub not_a_path: Option<String>,
-    pub state_member: bool,
 }
 
 impl Provenance {
@@ -833,7 +832,7 @@ impl Provenance {
     /// as spelled**: the path decides nothing. Both verbs read the two
     /// members alike in this, the `sha256` by [`Sum::of`] and the `file` by
     /// [`File::of`].
-    pub fn of(composer: &Json, state_member: bool) -> Option<Provenance> {
+    pub fn of(composer: &Json) -> Option<Provenance> {
         if composer.is_null() {
             return None;
         }
@@ -859,7 +858,6 @@ impl Provenance {
             sha256,
             not_a_sum,
             not_a_path,
-            state_member,
         })
     }
 }
@@ -874,7 +872,10 @@ pub struct Capture {
     /// The first member that is there and did not read ([`read`]), as the
     /// close of the refusal that names it.
     pub not_read: Option<String>,
+    /// The composer the record's `load` names, or none where it names none.
     pub provenance: Option<Provenance>,
+    /// Whether the state member stood, where that `load` says so.
+    pub state_member: Option<bool>,
     /// The loops the record's `load` laid, read beside the provenance and
     /// from the same `load`.
     pub laid: Laid,
@@ -890,6 +891,7 @@ impl Capture {
             drawn: self.drawn.clone(),
             not_read: self.not_read.clone(),
             provenance: self.provenance.clone(),
+            state_member: self.state_member,
             laid: self.laid.clone(),
         }
     }
@@ -911,17 +913,24 @@ impl Capture {
                 // **A `state_member` that is there and is no boolean is
                 // noted too** ([`read`]), as of 2026-12-24: it read as a load
                 // that does not say whether the member stood, which a later
-                // `load` of a record is passed over for, so the provenance of
+                // `load` of a record was passed over for, so the provenance of
                 // an earlier one stood and matched. An absent one and a
-                // `null` are as they were.
+                // `null` say nothing.
+                // **The composer is read whether or not the load says that**,
+                // as of 2026-12-26 on the planning seat's ruling of that date
+                // (this repository's issue #56), and the other way round, so
+                // [`compare`] says what is wrong in either. A `load` that
+                // holds neither is passed over for an earlier one, as before.
                 "load" => {
                     let composer = read::<Json>(event, "composer", &mut capture.not_read);
                     let state_member =
                         read::<Option<bool>>(event, "state_member", &mut capture.not_read)
                             .flatten();
                     let loops = read::<Json>(event, "loops", &mut capture.not_read);
-                    if let (Some(composer), Some(state_member)) = (composer, state_member) {
-                        capture.provenance = Provenance::of(&composer, state_member);
+                    let provenance = composer.as_ref().and_then(Provenance::of);
+                    if provenance.is_some() || state_member.is_some() {
+                        capture.provenance = provenance;
+                        capture.state_member = state_member;
                         // **The loops laid are read from the load the
                         // provenance is read from**, as of 2026-12-24, so
                         // the two are one load's.
@@ -1016,18 +1025,27 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
     // section 5 as of 2026-09-07 and issue #381: a prompt assembled by
     // another loop diverges at the first token, and the token-path refusal
     // below would report that as two runs rather than as two loops.
+    // **Only a `load` that names no composer and does not say whether the
+    // state member stood is older than the fact**, on the planning seat's
+    // ruling of 2026-12-26 (this repository's issue #56). One that says the
+    // one and not the other is current, and refuses for what it does not
+    // say, a missing composer in the words `compare-runs` says it in.
+    let older = |side: &str| Comparison::Incomparable {
+        detail: format!(
+            "the {side} record's load names no loop and no member: a record older than the fact cannot be compared"
+        ),
+    };
+    let unnamed = |side: &str| Comparison::Incomparable {
+        detail: format!(
+            "the {side} record's load names no composer, so the loop that composed it cannot be known"
+        ),
+    };
     let (a, b) = match (&left.provenance, &right.provenance) {
         (Some(a), Some(b)) => (a, b),
-        (None, _) => {
-            return Comparison::Incomparable {
-                detail: "the left record's load names no loop and no member: a record older than the fact cannot be compared".to_string(),
-            };
-        }
-        (_, None) => {
-            return Comparison::Incomparable {
-                detail: "the right record's load names no loop and no member: a record older than the fact cannot be compared".to_string(),
-            };
-        }
+        (None, _) if left.state_member.is_none() => return older("left"),
+        (None, _) => return unnamed("left"),
+        (_, None) if right.state_member.is_none() => return older("right"),
+        (_, None) => return unnamed("right"),
     };
     // **A composer that is no object refuses, named**, on the Planner's
     // ruling of 2026-12-24, the left side's first and ahead of any member,
@@ -1073,18 +1091,21 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
         }
     }
     // **A composer that names nothing at all, no binary, no file and no
-    // sum, names no composer, and refuses as a `load` that names none
-    // does**, after every member that is wrong on either side has been said
+    // sum, leaves its loop unknown, and refuses**, after every member that is wrong on either side has been said
     // (above), as of 2026-12-24 (this repository's issue #54). **One that
     // names a sum and no binary is compared by the sum**, on the Planner's
     // ruling of that date, as `compare-runs`, which asks no `binary` of a
-    // composer, compares it: only a composer naming nothing is older than
-    // the fact. A file is never without its sum here (above).
-    for (side, composer) in [("left", a), ("right", b)] {
+    // composer, compares it. **It is older than the fact only where the
+    // `load` does not say whether the state member stood either**, as of
+    // 2026-12-26. A file is never without its sum here (above).
+    for (side, capture, composer) in [("left", left, a), ("right", right, b)] {
         if composer.binary.is_empty() && composer.file.is_none() && composer.sha256.is_none() {
+            if capture.state_member.is_none() {
+                return older(side);
+            }
             return Comparison::Incomparable {
                 detail: format!(
-                    "the {side} record's load names no loop and no member: a record older than the fact cannot be compared"
+                    "the {side} record's composer names no binary, no file and no sha256, so the loop that composed it cannot be known"
                 ),
             };
         }
@@ -1167,14 +1188,33 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
     if let Err(detail) = laid {
         return Comparison::Incomparable { detail };
     }
-    if a.state_member != b.state_member {
-        return Comparison::Incomparable {
-            detail: format!(
-                "the state member stood for the {} record and not the {}, so one session's past reached a prompt the other's did not",
-                if a.state_member { "left" } else { "right" },
-                if a.state_member { "right" } else { "left" }
-            ),
-        };
+    // **Each record says whether the state member stood, and the two say
+    // one thing.** A `load` that does not say it refuses after everything
+    // its composer and its loops have to say, as `compare-runs` orders it
+    // and in its words where one side alone says it. Where neither does,
+    // `compare-runs` compares the pair and this verb does not, on the
+    // planning seat's rulings of 2026-12-26: a match here licenses a
+    // discard.
+    let detail = match (left.state_member, right.state_member) {
+        (Some(l), Some(r)) if l == r => None,
+        (Some(l), Some(_)) => {
+            let (stood, not) = if l { ("left", "right") } else { ("right", "left") };
+            Some(format!(
+                "the state member stood for the {stood} record and not the {not}, so one session's past reached a prompt the other's did not"
+            ))
+        }
+        (None, None) => Some(
+            "neither record's load says whether the state member stood, so whether one session's past reached both records' prompts cannot be known".to_string(),
+        ),
+        (l, _) => {
+            let (says, mute) = if l.is_some() { ("left", "right") } else { ("right", "left") };
+            Some(format!(
+                "the {says} record's load says whether the state member stood and the {mute} record's does not, so whether one session's past reached both records' prompts cannot be known"
+            ))
+        }
+    };
+    if let Some(detail) = detail {
+        return Comparison::Incomparable { detail };
     }
     if left.columns.is_empty() || right.columns.is_empty() {
         return Comparison::Incomparable {
@@ -1513,8 +1553,8 @@ mod tests {
     /// **The provenance holds what the load's composer says, as spelled**,
     /// per `weaver-trace-Spec` section 3: a compiled loop is a binary alone
     /// and a file loop a file with its sum. A load that does not say
-    /// whether the member stood names no provenance, and neither does a
-    /// composer that is `null`. **A composer that is no object is kept as a
+    /// whether the member stood names its composer all the same, as of
+    /// 2026-12-26 (issue #56), and a composer that is `null` names none. **A composer that is no object is kept as a
     /// refusal spells it**, with no member read, as of 2026-12-24, since
     /// `compare` refuses naming it. **A composer with no binary, an empty
     /// one, or one that is no string is kept with an empty `binary`, and
@@ -1569,14 +1609,16 @@ mod tests {
                 sha256: None,
                 not_a_sum: None,
                 not_a_path: None,
-                state_member: false
             })
         );
         let file = Capture::of(&parse_record(&load(
             &format!(r#"{{"binary":"pyworker","file":"/l/a.py","sha256":"{SUM}"}}"#),
             "true",
         )));
-        assert_eq!(file.provenance.as_ref().map(|p| p.state_member), Some(true));
+        assert_eq!(
+            (file.state_member, compiled.state_member),
+            (Some(true), Some(false))
+        );
         assert_eq!(
             file.provenance.as_ref().unwrap().composer(),
             r#"pyworker reading "/l/a.py" (e5e5e5e5e5e5)"#
@@ -1730,10 +1772,11 @@ mod tests {
                 "{other} is no path, and is kept as spelled"
             );
         }
-        let unnamed = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "null")));
-        assert!(
-            unnamed.provenance.is_none(),
-            "a member standing that is not stated"
+        let mute = Capture::of(&parse_record(&load(r#"{"binary":"worker"}"#, "null")));
+        assert_eq!(
+            (mute.provenance, mute.state_member),
+            (compiled.provenance, None),
+            "the composer is read where the member standing is not stated"
         );
     }
 
@@ -1859,13 +1902,15 @@ mod tests {
     }
 
     /// **The load's `loops` is read beside the provenance, from the same
-    /// `load`**: a capture holds the loops its load laid, and a `load` that
-    /// names no composer, whose provenance is not read, gives none.
+    /// `load`**: a capture holds the loops its load laid. **A later `load`
+    /// that names no composer and does not say whether the member stood is
+    /// passed over whole**, and one that says either is the one read.
     ///
     /// Perturbations: do not read the member in `Capture::of` and the first
-    /// holds none; read it from a `load` that names no composer and the
-    /// second holds one; leave it out of `clone_shallow` and the copy holds
-    /// none. Each watched.
+    /// holds none; read it from a `load` that says neither and the second
+    /// holds the later one's; pass over a `load` that says one of the two
+    /// and the last pair keep the first one's composer; leave it out of
+    /// `clone_shallow` and the copy holds none.
     #[test]
     fn a_capture_holds_the_loops_its_load_laid() {
         let loops = format!(r#"[{{"name":"default","sha256":"{LAID_SUM}"}}]"#);
@@ -1878,9 +1923,27 @@ mod tests {
         assert_eq!(held.laid, laid(&loops));
         assert_ne!(held.laid, Laid::default());
         assert_eq!(held.clone_shallow().laid, held.laid);
-        let mute = Capture::of(&parse_record(&line("")));
-        assert!(mute.provenance.is_none());
-        assert_eq!(mute.laid, Laid::default());
+        let first = line(r#""composer":{"binary":"worker"},"#);
+        let after = |payload: &str| {
+            let later = format!(
+                "{{\"session\":\"s\",\"run\":\"r\",\"sequence\":\"1\",\"kind\":\"load\",\"payload\":{{{payload}}}}}\n"
+            );
+            let held = Capture::of(&parse_record(&format!("{first}{later}")));
+            let binary = held.provenance.map(|p| p.binary);
+            (binary, held.state_member, held.laid)
+        };
+        assert_eq!(
+            after(r#""loops":[]"#),
+            (Some("worker".to_string()), Some(false), laid(&loops))
+        );
+        assert_eq!(
+            after(r#""composer":{"binary":"another"}"#),
+            (Some("another".to_string()), None, Laid::default())
+        );
+        assert_eq!(
+            after(r#""state_member":true"#),
+            (None, Some(true), Laid::default())
+        );
     }
 
     /// **A laid loop kept at two paths is said, in name order, and one kept
