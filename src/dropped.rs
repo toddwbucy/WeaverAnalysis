@@ -25,6 +25,19 @@
 //! the header's reader, which asks a `session`), and because the line says
 //! what the inputs held, which no verb's choice of reader changes.
 //!
+//! **An event a reader passed over for want of a `session` is said**, as of
+//! 2026-12-24: where the verb's reader asks one ([`Dropped::asking_session`])
+//! an event of a kind the crate knows that holds none is counted under
+//! [`NO_SESSION`], so a verb that answers says what it passed over. A verb
+//! that refuses the record says no dropped line: `acts` and `preload` name
+//! the want of a `session` in the refusal itself, and the refusals of the
+//! other verbs that ask one do not.
+//!
+//! **A key is spelled so that it is never read as the path's own marks**, as
+//! of 2026-12-24 ([`spelled`]): a `\` stands before each `\`, `.`, `*`, `[`
+//! and `(` a key holds. **A key given twice in one object is one member, the
+//! last**, as every reading through a map has it ([`each_member`]).
+//!
 //! **A preload counts beside its projection.** What crossed is not dropped,
 //! and only the projection knows what crossed, event by event, so
 //! [`Dropped::line_past`] takes that from the distillate itself
@@ -61,6 +74,8 @@ const CHILDREN: usize = 32;
 const NAMES: usize = 256;
 /// The name every key past a bound counts under, in the member it stands in.
 const REST: &str = "*";
+/// What an element that is an object or an array is named.
+const ELEMENT: &str = "[]";
 /// The longest key that is a name.
 const KEY: usize = 64;
 /// The levels named from a member that is not known down.
@@ -89,7 +104,8 @@ const ENVELOPE: &[&str] = &[
 /// A path names a member with all that is beneath it, so a member spliced
 /// whole is one path. A member of which only some are known is given by those
 /// paths alone, `stop.max_tokens`, and the rest beneath it are not known.
-/// `*` is the whole payload.
+/// `*` is the whole payload. A step ending in `[]` is a list's element, so
+/// `loops[].name` is the `name` of each entry of `loops`.
 pub const KNOWN: &[(&str, &[&str])] = &[
     // `boot`, `command`, `inputs` and `uid` are unread.
     (
@@ -111,14 +127,23 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "uid",
         ],
     ),
-    // `schema` is unread.
+    // `schema` is unread. The composer is known by its three members and not
+    // whole, though `runs` splices it and both comparisons hold every member
+    // of it to agree: a member the agent adds to it is said, on the
+    // Planner's ruling of 2026-12-24.
     (
         "load",
         &[
-            "composer",
+            "composer.binary",
+            "composer.file",
+            "composer.sha256",
             "declaration",
             "field",
             "lineage",
+            "loops[].file",
+            "loops[].max_decodes",
+            "loops[].name",
+            "loops[].sha256",
             "reset",
             "runner",
             "schema",
@@ -236,23 +261,28 @@ pub const KNOWN: &[(&str, &[&str])] = &[
 enum Place {
     /// Known, with all beneath it.
     Known,
-    /// Some of what is beneath it is known.
+    /// Some of what is beneath it is known, an object's members.
     Within,
+    /// Some of what is beneath it is known, the members of a list's elements.
+    Elements,
     Unknown,
 }
 
 fn place(known: &[&str], path: &str) -> Place {
-    let mut within = false;
+    let (mut within, mut elements) = (false, false);
     for member in known {
         if *member == "*" || *member == path {
             return Place::Known;
         }
-        within |= member
-            .strip_prefix(path)
-            .is_some_and(|rest| rest.starts_with('.'));
+        if let Some(rest) = member.strip_prefix(path) {
+            within |= rest.starts_with('.');
+            elements |= rest.starts_with("[].");
+        }
     }
     if within {
         Place::Within
+    } else if elements {
+        Place::Elements
     } else {
         Place::Unknown
     }
@@ -278,17 +308,19 @@ impl Node {
     ///
     /// **A name once given is kept**: a bound refuses a new name and takes
     /// none back, so the first [`CHILDREN`] seen under a member stay named
-    /// and only the keys past them count under `*`. The two marks, `*` and
-    /// [`SHAPE`], are no key's name and stand under no bound: a member holds
-    /// at most one of each.
+    /// and only the keys past them count under `*`. The three marks, `*`,
+    /// [`SHAPE`] and [`NO_SESSION`], are no key's name and stand under no
+    /// bound: a member holds at most one of each. **`key` is a name as the
+    /// line writes it**, a record's key through [`spelled`], so no key of a
+    /// record is one of the marks.
     fn child(&mut self, key: &str, names: &mut usize) -> &mut Node {
-        if key != REST && key != SHAPE && !self.beneath.contains_key(key) {
+        if !mark(key) && !self.beneath.contains_key(key) {
             let named = self
                 .beneath
                 .iter()
-                .filter(|(held, node)| *held != REST && *held != SHAPE && !node.known)
+                .filter(|(held, node)| !mark(held) && !node.known)
                 .count();
-            if named >= CHILDREN || key.len() > KEY || *names >= NAMES {
+            if named >= CHILDREN || key_bytes(key) > KEY || *names >= NAMES {
                 return self.beneath.entry(REST.into()).or_default();
             }
             self.beneath.insert(
@@ -378,7 +410,7 @@ impl Node {
         for (key, child) in &self.beneath {
             let path = match (path, key.as_str()) {
                 ("", key) => key.to_owned(),
-                (path, "[]") => format!("{path}[]"),
+                (path, ELEMENT) => format!("{path}{ELEMENT}"),
                 (path, SHAPE) => format!("{path}{SHAPE}"),
                 (path, key) => format!("{path}.{key}"),
             };
@@ -398,11 +430,15 @@ type Read<'n> = (usize, Steps<'n>, u64);
 /// One member not known, as the line on standard error names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Name {
+    /// The event's kind, a kind the crate does not know as [`spelled_kind`]
+    /// writes it, and `*` the kinds past a bound.
     pub kind: String,
-    /// The key path from the event's own members, `[]` an element that is an
-    /// object or an array, `*` the names past a bound, [`SHAPE`] closing the
-    /// path of a member that is not of the shape known, and [`LINE`] the
-    /// whole event, of a kind that is not known.
+    /// The key path from the event's own members, each key as [`spelled`]
+    /// writes it, `[]` an element that is an object or an array, `*` the
+    /// names past a bound, [`SHAPE`] closing the path of a member that is not
+    /// of the shape known, [`LINE`] the whole event, of a kind that is not
+    /// known, and [`NO_SESSION`] the whole event, passed over for want of a
+    /// `session`.
     pub path: String,
     pub count: u64,
 }
@@ -423,6 +459,83 @@ pub const LINE: &str = "(line)";
 /// `null` is not marked: it holds nothing, and reads as the member absent.
 pub const SHAPE: &str = "(shape)";
 
+/// The path of an event of a kind the crate knows that the verb's reader
+/// passed over for want of a `session`, per `weaver-analysis-Spec` section 2
+/// as of 2026-12-24: the event holds no `session` that is one string, and
+/// the reader's envelope asks one (`record.rs`). **It is said only of a
+/// reading whose reader asks**: `runs`, `signals` and `transcript` read such
+/// a line, and say nothing was passed over. **Its members are named beside
+/// it as before**, what the line held being no less for who read it. An
+/// event of a kind not known is [`LINE`] with or without a `session`: no
+/// reader reads it either way, and the one mark says so.
+pub const NO_SESSION: &str = "(no session)";
+
+/// Whether a name is one of the line's own marks, which no bound counts.
+fn mark(name: &str) -> bool {
+    name == REST || name == SHAPE || name == NO_SESSION
+}
+
+/// **A key as a path spells it**, per `weaver-analysis-Spec` section 2 as of
+/// 2026-12-24: a `\` before each `\`, `.`, `*`, `[` and `(` it holds, and
+/// every other key byte for byte as the record spelled it. A path steps by
+/// `.`, and each mark opens with `*`, `[` or `(`, so with the five escaped a
+/// key is never read as a step or as a mark: a key spelled `a.b` is
+/// `a\.b` and not the `b` of `a`, and keys spelled `*`, `q[]`, `r(shape)`
+/// and `(line)` are `\*`, `q\[]`, `r\(shape)` and `\(line)`. A reader of
+/// the line reads a path from its start: a `\` gives the character after it
+/// as the key's own, and any other `.`, `*`, `[` or `(` is the path's.
+///
+/// **An escape is chosen over one name for all such keys**, because the line
+/// is there to name what the writer added, and a key spelled with a mark is
+/// as likely a mistake as any. **Every key with one of the five is escaped,
+/// and not only one that spells a whole mark**, so the rule is one sentence
+/// and a mark added later, opening as these do, needs no new one.
+///
+/// Until that date a key was written as spelled, so `{"a.b":1,"a":{"b":2}}`
+/// gave two rows of one path (this repository's issue #53), and a key
+/// spelled as a mark read as the mark (issue #54).
+fn spelled(key: &str) -> Cow<'_, str> {
+    escaped(key, true)
+}
+
+/// **A kind not known as the line's `kind` spells it**: escaped as a key is
+/// but for its `.`, which a kind holds by its form and which is no step
+/// there. So a kind spelled `*` is `\*`, and is not the kinds past a bound.
+fn spelled_kind(kind: &str) -> Cow<'_, str> {
+    escaped(kind, false)
+}
+
+/// The bytes of the key a name spells, its escapes not counted, so that the
+/// longest key that is a name is the [`KEY`] bytes it was before the escape:
+/// a key the line named until 2026-12-24 is named still, and a name is at
+/// most twice [`KEY`].
+fn key_bytes(name: &str) -> usize {
+    let mut bytes = name.bytes();
+    let mut count = 0;
+    while let Some(byte) = bytes.next() {
+        if byte == b'\\' {
+            bytes.next();
+        }
+        count += 1;
+    }
+    count
+}
+
+fn escaped(text: &str, steps: bool) -> Cow<'_, str> {
+    let syntax = |c: char| matches!(c, '\\' | '*' | '[' | '(') || (steps && c == '.');
+    if !text.contains(syntax) {
+        return Cow::Borrowed(text);
+    }
+    let mut spelled = String::with_capacity(text.len() + 1);
+    for c in text.chars() {
+        if syntax(c) {
+            spelled.push('\\');
+        }
+        spelled.push(c);
+    }
+    Cow::Owned(spelled)
+}
+
 /// What the drained lines held and the crate does not know.
 #[derive(Debug, Clone, Default)]
 pub struct Dropped {
@@ -433,9 +546,47 @@ pub struct Dropped {
     kinds: Node,
     /// The names held in all.
     names: usize,
+    /// Whether the reader of these lines asks a `session` of an event.
+    session_asked: bool,
+    /// The events that hold no `session`, of any kind, where one is asked.
+    no_session: u64,
 }
 
 impl Dropped {
+    /// The count for a reading whose reader asks a `session` of an event
+    /// (`stream::Reader::asks_session`), so an event without one is counted
+    /// under [`NO_SESSION`]. The default asks none.
+    pub fn asking_session() -> Self {
+        Self {
+            session_asked: true,
+            ..Self::default()
+        }
+    }
+
+    /// How many events the reader passed over for want of a `session`, of a
+    /// kind known or not.
+    pub fn no_session(&self) -> u64 {
+        self.no_session
+    }
+
+    /// **The refusal of a verb that read no event because none holds a
+    /// `session`**, per `weaver-analysis-Spec` section 2 as of 2026-12-24, or
+    /// nothing where no event was passed over for want of one. A refusal
+    /// names no dropped member, so the sentence itself says what was passed
+    /// over: until that date `preload` answered "the record holds no event"
+    /// and `acts` "the record holds no run" of a record that held both.
+    pub fn none_read(&self, verb: &str) -> Option<String> {
+        let events = match self.no_session {
+            0 => return None,
+            1 => "1 event".to_owned(),
+            several => format!("{several} events"),
+        };
+        Some(format!(
+            "the record holds {events} with no `session`, and {verb} reads no event without \
+             one: it read none"
+        ))
+    }
+
     /// Count one line. A line that is no event is not counted, since every
     /// reader passes it over whole.
     pub fn line(&mut self, line: &str) {
@@ -468,31 +619,40 @@ impl Dropped {
         let payload = event
             .payload
             .filter(|_| !matches!(crossed, Some(Carried::Whole)));
+        // An event that holds no `session` where the reader asks one was
+        // passed over, and never crossed.
+        let unread = self.session_asked && !event.session;
+        self.no_session += u64::from(unread);
         let Some((kind, known)) = KNOWN.iter().find(|(kind, _)| *kind == event.kind) else {
+            let kind = spelled_kind(&event.kind);
             if crossed.is_none() {
-                self.kinds.child(&event.kind, &mut self.names).count += 1;
+                self.kinds.child(&kind, &mut self.names).count += 1;
                 return;
             }
             // Gathered apart, so a line that names nothing takes no name.
             let (mut root, mut names) = (Node::default(), 0);
             for key in &event.others {
-                root.child(key, &mut names).count += 1;
+                root.child(&spelled(key), &mut names).count += 1;
             }
             if let Some(payload) = payload {
                 payload_walk(&[], payload, &mut root, &mut names, carried);
             }
             if !root.beneath.is_empty() {
-                let held = self.kinds.child(&event.kind, &mut self.names);
+                let held = self.kinds.child(&kind, &mut self.names);
                 held.take(&root, &mut self.names);
             }
             return;
         };
+        if unread {
+            let root = self.kinds.known(kind);
+            root.child(NO_SESSION, &mut self.names).count += 1;
+        }
         if event.others.is_empty() && payload.is_none() {
             return;
         }
         let root = self.kinds.known(kind);
         for key in &event.others {
-            root.child(key, &mut self.names).count += 1;
+            root.child(&spelled(key), &mut self.names).count += 1;
         }
         if let Some(payload) = payload {
             payload_walk(known, payload, root, &mut self.names, carried);
@@ -502,6 +662,7 @@ impl Dropped {
     /// Another input's counts added, its names in the order it first read
     /// them ([`Node::take`]).
     pub fn take(&mut self, other: Dropped) {
+        self.no_session += other.no_session;
         self.kinds.take(&other.kinds, &mut self.names);
     }
 
@@ -547,11 +708,16 @@ pub fn said(names: &[Name]) -> Option<String> {
 /// more**: a `sequence`, a `run` and a `kind`, each a string and each once,
 /// since every reader's envelope refuses a member given twice. A `session`
 /// is not asked for: `runs`, `signals` and `transcript` read a line without
-/// one, and a line a reading reads is a line that is counted.
+/// one, and a line a reading reads is a line that is counted. Whether it
+/// holds one is kept, for the reading whose reader asks ([`NO_SESSION`]).
 struct Line<'a> {
     kind: Cow<'a, str>,
     payload: Option<&'a RawValue>,
+    /// Each once, a member given twice being one member ([`last_given`]).
     others: Vec<Cow<'a, str>>,
+    /// Whether it holds a `session` that is a string and stands once, which
+    /// is what `record.rs` asks of one.
+    session: bool,
 }
 
 impl<'a> Line<'a> {
@@ -561,6 +727,8 @@ impl<'a> Line<'a> {
         // The asked members seen, a bit each, and whether each so far is a
         // string and stands once.
         let (mut seen, mut once) = (0u8, true);
+        // The `session` members seen, and whether the last is a string.
+        let (mut sessions, mut named) = (0u8, false);
         let whole = members(line, |key, value| match key.as_ref() {
             asked @ ("kind" | "run" | "sequence") => {
                 let bit = match asked {
@@ -575,13 +743,21 @@ impl<'a> Line<'a> {
                 }
             }
             "payload" => payload = Some(value),
+            "session" => {
+                sessions = sessions.saturating_add(1);
+                named = value.get().starts_with('"');
+            }
             known if ENVELOPE.contains(&known) => {}
-            _ => others.push(key),
+            _ => others.push((key, ())),
         });
         (whole && once && seen == 7).then_some(Line {
             kind: kind?.0,
             payload,
-            others,
+            others: last_given(others)
+                .into_iter()
+                .map(|(key, ())| key)
+                .collect(),
+            session: sessions == 1 && named,
         })
     }
 }
@@ -590,9 +766,10 @@ impl<'a> Line<'a> {
 #[derive(Deserialize)]
 struct Text<'a>(#[serde(borrow)] Cow<'a, str>);
 
-/// Each member of an object, in order, its value raw: **no value is parsed**,
-/// so a number no f64 holds stops nothing. False where the value is no
-/// object, or one whose keys do not read.
+/// Each member of an object as given, in order, its value raw, a key given
+/// twice given twice: **no value is parsed**, so a number no f64 holds stops
+/// nothing. False where the value is no object, or one whose keys do not
+/// read.
 fn members<'a>(object: &'a RawValue, each: impl FnMut(Cow<'a, str>, &'a RawValue)) -> bool {
     struct Members<F>(F);
     impl<'de, F: FnMut(Cow<'de, str>, &'de RawValue)> Visitor<'de> for Members<F> {
@@ -611,6 +788,47 @@ fn members<'a>(object: &'a RawValue, each: impl FnMut(Cow<'a, str>, &'a RawValue
         && serde_json::Deserializer::from_str(object.get())
             .deserialize_map(Members(each))
             .is_ok()
+}
+
+/// **A key given twice in one object is one member, the last**, per
+/// `weaver-analysis-Spec` section 2 as of 2026-12-24, which is what every
+/// reading through a map keeps: a map read by `serde_json` holds the last
+/// value given under a key, and `record::value_at` reads a path through such
+/// a map, so of `{"novel":1,"novel":2}` the `2` is the member and the `1` is
+/// none. A reading into a struct is no such reading: it refuses a member of
+/// its own given twice. Until that date the walk counted each, `payload.novel` twice
+/// on one line, and under a path a preload carried took both as crossed
+/// where one did (this repository's issue #53).
+///
+/// **The member stands where its last value stands**, the earlier ones being
+/// no members, so the order the names are first read in is the order of the
+/// members that are read. What is held meanwhile is one object's keys, of a
+/// line already held whole.
+fn last_given<'a, T>(mut given: Vec<(Cow<'a, str>, T)>) -> Vec<(Cow<'a, str>, T)> {
+    let mut last: BTreeMap<&str, usize> = BTreeMap::new();
+    for (at, (key, _)) in given.iter().enumerate() {
+        last.insert(key, at);
+    }
+    if last.len() < given.len() {
+        let mut kept = given
+            .iter()
+            .enumerate()
+            .map(|(at, (key, _))| last[key.as_ref()] == at)
+            .collect::<Vec<_>>()
+            .into_iter();
+        given.retain(|_| kept.next().is_some_and(|kept| kept));
+    }
+    given
+}
+
+/// Each member of an object, a key given twice once ([`last_given`]), in the
+/// order the members stand. Nothing where the value is no object.
+fn each_member<'a>(object: &'a RawValue, mut each: impl FnMut(Cow<'a, str>, &'a RawValue)) {
+    let mut given = Vec::new();
+    members(object, |key, value| given.push((key, value)));
+    for (key, value) in last_given(given) {
+        each(key, value);
+    }
 }
 
 /// Each element of an array, raw. Nothing where the value is no array.
@@ -641,7 +859,12 @@ fn elements<'a>(array: &'a RawValue, each: impl FnMut(&'a RawValue)) {
 fn at<'t>(root: &'t mut Node, path: &str) -> &'t mut Node {
     path.split('.')
         .filter(|step| !step.is_empty())
-        .fold(root.known("payload"), |node, step| node.known(step))
+        .fold(root.known("payload"), |node, step| {
+            match step.strip_suffix("[]") {
+                Some(list) => node.known(list).known("[]"),
+                None => node.known(step),
+            }
+        })
 }
 
 /// The key paths that can still name a member at or beneath `key`: none
@@ -703,7 +926,7 @@ fn known_walk(
     names: &mut usize,
     carried: &[String],
 ) {
-    members(object, |key, value| {
+    each_member(object, |key, value| {
         let held = path.len();
         if held > 0 {
             path.push('.');
@@ -714,8 +937,11 @@ fn known_walk(
         // of it, as of 2026-12-24: a known path steps by `.` from one
         // object's key to the next, as a carried one does ([`beneath`]), so
         // `stop.max_tokens` knows the `max_tokens` of `stop` and never a
-        // member spelled `stop.max_tokens`, which no reader reads.
-        let placed = if key.contains('.') {
+        // member spelled `stop.max_tokens`, which no reader reads. **Nor is
+        // it asked of any other key the path escapes** ([`spelled`]), as of
+        // 2026-12-26: `KNOWN` spells the step to a list's elements `[]`, so
+        // a key a record spells `loops[]` would read as that step.
+        let placed = if matches!(spelled(&key), Cow::Owned(_)) {
             Place::Unknown
         } else {
             place(known, path)
@@ -731,8 +957,24 @@ fn known_walk(
                 Shape::Null => {}
                 Shape::Other => at(root, path).child(SHAPE, names).count += 1,
             },
+            // **A list known by its elements' members is walked entry by
+            // entry**, as of 2026-12-26, so a member the agent adds to one is
+            // named. A value that is no list, and an element that is no
+            // object, are each named [`SHAPE`] at their own path.
+            Place::Elements => {
+                if value.get().starts_with('[') {
+                    path.push_str("[]");
+                    elements(value, |entry| match Shape::of(entry) {
+                        Shape::Object => known_walk(known, entry, path, root, names, &[]),
+                        Shape::Null => {}
+                        Shape::Other => at(root, path).child(SHAPE, names).count += 1,
+                    });
+                } else if value.get() != "null" {
+                    at(root, path).child(SHAPE, names).count += 1;
+                }
+            }
             Place::Unknown => {
-                let node = at(root, &path[..held]).child(&key, names);
+                let node = at(root, &path[..held]).child(&spelled(&key), names);
                 unknown_walk(value, node, names, 1, path, carried);
             }
         }
@@ -757,11 +999,11 @@ fn unknown_walk(
     if depth == DEPTH {
         return;
     }
-    members(value, |key, value| {
+    each_member(value, |key, value| {
         if carried.is_empty() {
             unknown_walk(
                 value,
-                node.child(&key, names),
+                node.child(&spelled(&key), names),
                 names,
                 depth + 1,
                 path,
@@ -776,7 +1018,7 @@ fn unknown_walk(
         if !carried.iter().any(|crossed| crossed == path) {
             unknown_walk(
                 value,
-                node.child(&key, names),
+                node.child(&spelled(&key), names),
                 names,
                 depth + 1,
                 path,
@@ -789,23 +1031,433 @@ fn unknown_walk(
         if value.get().starts_with(['{', '[']) {
             // A key path steps through objects alone, so nothing beneath an
             // element crossed by one.
-            unknown_walk(value, node.child("[]", names), names, depth + 1, path, &[]);
+            let element = node.child(ELEMENT, names);
+            unknown_walk(value, element, names, depth + 1, path, &[]);
         }
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Dropped, KNOWN, Place, place};
+    use std::borrow::Cow;
+
+    use super::{Dropped, KNOWN, Place, place, spelled, spelled_kind};
     use crate::project::Carried;
+
+    /// Each name of a count, `kind path count`.
+    fn rows(dropped: &Dropped) -> Vec<String> {
+        let names = dropped.names().into_iter();
+        names
+            .map(|n| format!("{} {} {}", n.kind, n.path, n.count))
+            .collect()
+    }
+
+    /// The rows of one `flush` whose envelope holds `more` and whose payload
+    /// is `payload`, with the two members the crate knows of it.
+    fn flushed(more: &str, payload: &str) -> Vec<String> {
+        let mut dropped = Dropped::default();
+        dropped.line(&format!(
+            r#"{{"run":"r","sequence":"1","kind":"flush"{more},"payload":{{{payload}"resident_before":1,"resident_after":0}}}}"#
+        ));
+        rows(&dropped)
+    }
+
+    /// A path read back to its steps, as `spelled` says a reader reads one:
+    /// a `\` gives the character after it as the key's own, and any other
+    /// `.` is a step.
+    fn steps(path: &str) -> Vec<String> {
+        let (mut steps, mut key, mut given) = (Vec::new(), String::new(), path.chars());
+        while let Some(c) = given.next() {
+            match c {
+                '\\' => key.extend(given.next()),
+                '.' => steps.push(std::mem::take(&mut key)),
+                c => key.push(c),
+            }
+        }
+        steps.push(key);
+        steps
+    }
+
+    /// **A key is never read as the path's own marks or as a step**: keys
+    /// spelled as the five marks, keys that end as two of them, and keys that
+    /// hold a `.` or a `\`, in the envelope and in a payload, each stand
+    /// under a path of their own, which reads back to the key. **An ordinary
+    /// key is spelled byte for byte as the record spelled it**, one that
+    /// holds a `]`, a `)` or a space among them.
+    ///
+    /// Perturbations: spell a key as the record does and the envelope's `*`
+    /// and `(line)` and the payload's `[]` and `(shape)` read as the marks;
+    /// leave any one of the five characters out of the escape and its key
+    /// here reads as a mark or as a step; bound a name by its bytes as
+    /// written and the key of 64 `.` counts under `*`. Each watched.
+    #[test]
+    fn a_key_is_spelled_apart_from_a_mark_and_a_step() {
+        let keys = [
+            "*",
+            "[]",
+            "(shape)",
+            "(line)",
+            "(no session)",
+            "q[]",
+            "r(shape)",
+            "a.b",
+            r"back\slash",
+            r"\.",
+            ".",
+            "..",
+        ];
+        let members: String = keys
+            .iter()
+            .map(|key| format!("{}:1,", serde_json::json!(key)))
+            .collect();
+        let envelope = format!(",{}", members.trim_end_matches(','));
+        let mut expected = vec![
+            r"flush \(line) 1",
+            r"flush \(no session) 1",
+            r"flush \(shape) 1",
+            r"flush \* 1",
+            r"flush \. 1",
+            r"flush \.\. 1",
+            r"flush \[] 1",
+            r"flush \\\. 1",
+            r"flush a\.b 1",
+            r"flush back\\slash 1",
+            r"flush payload.\(line) 1",
+            r"flush payload.\(no session) 1",
+            r"flush payload.\(shape) 1",
+            r"flush payload.\* 1",
+            r"flush payload.\. 1",
+            r"flush payload.\.\. 1",
+            r"flush payload.\[] 1",
+            r"flush payload.\\\. 1",
+            r"flush payload.a\.b 1",
+            r"flush payload.back\\slash 1",
+            r"flush payload.q\[] 1",
+            r"flush payload.r\(shape) 1",
+            r"flush q\[] 1",
+            r"flush r\(shape) 1",
+        ];
+        expected.sort_unstable();
+        let named = flushed(&envelope, &members);
+        assert_eq!(named, expected);
+        // Each path reads back to the key, under `payload` or alone.
+        let mut read: Vec<Vec<String>> = named
+            .iter()
+            .map(|row| steps(&row["flush ".len()..row.len() - " 1".len()]))
+            .collect();
+        read.sort();
+        let mut asked: Vec<Vec<String>> = keys
+            .iter()
+            .flat_map(|key| {
+                [
+                    vec![(*key).to_owned()],
+                    vec!["payload".to_owned(), (*key).to_owned()],
+                ]
+            })
+            .collect();
+        asked.sort();
+        assert_eq!(read, asked);
+
+        // A member beneath one, and an element's: each step is its own key.
+        assert_eq!(
+            flushed("", r#""a.b":{"c.d":[{"*":1}]},"a":{"b":2},"#),
+            [
+                "flush payload.a 1",
+                "flush payload.a.b 1",
+                r"flush payload.a\.b 1",
+                r"flush payload.a\.b.c\.d 1",
+                r"flush payload.a\.b.c\.d[] 1",
+                r"flush payload.a\.b.c\.d[].\* 1",
+            ]
+        );
+
+        // The longest key that is a name is 64 bytes as the record spells it,
+        // whatever its escapes, counted alone and joined alike.
+        let (longest, longer) = (".".repeat(64), ".".repeat(65));
+        let mut dropped = Dropped::default();
+        for key in [&longest, &longer] {
+            dropped.line(&format!(
+                r#"{{"run":"r","sequence":"1","kind":"flush","payload":{{"{key}":1}}}}"#
+            ));
+        }
+        let expected = [
+            "flush payload.* 1".to_owned(),
+            format!("flush payload.{} 1", r"\.".repeat(64)),
+        ];
+        assert_eq!(rows(&dropped), expected);
+        let mut joined = Dropped::default();
+        joined.take(dropped);
+        assert_eq!(rows(&joined), expected);
+
+        for ordinary in [
+            "resident_before",
+            "kebab-case",
+            "with space",
+            "closes])",
+            "a/b:c",
+            "",
+        ] {
+            assert!(
+                matches!(spelled(ordinary), Cow::Borrowed(_)),
+                "{ordinary:?} is spelled as it stands"
+            );
+        }
+    }
+
+    /// **A key spelled `*` is a name, and the names past a bound still count
+    /// under `*` beside it**: of 34 keys under one member the first 32 read
+    /// are named, the key spelled `*` among them, and the last two count
+    /// under the mark. **A kind spelled `*` is a kind**, written `\*`, and is
+    /// not the kinds past a bound; a kind keeps its `.`.
+    ///
+    /// Perturbations: spell a key as the record does and the key spelled `*`
+    /// counts under the mark, three there and no name for it; spell a kind
+    /// so and the kind is `*`. Each watched.
+    #[test]
+    fn a_key_spelled_as_the_rest_mark_is_a_name_under_the_bound() {
+        let keys: String = (0..33).map(|at| format!(r#","k{at:02}":1"#)).collect();
+        let named = flushed("", &format!(r#""m":{{"*":1{keys}}},"#));
+        assert_eq!(named.len(), 34, "the member, its 32 names and the mark");
+        assert!(named.contains(&r"flush payload.m.\* 1".to_owned()));
+        assert!(named.contains(&"flush payload.m.k30 1".to_owned()));
+        assert!(
+            named.contains(&"flush payload.m.* 2".to_owned()),
+            "k31 and k32"
+        );
+
+        let mut dropped = Dropped::default();
+        for kind in ["*", "kind.of_tomorrow", "(shape)"] {
+            dropped.line(&format!(
+                r#"{{"run":"r","sequence":"1","kind":"{kind}","payload":{{}}}}"#
+            ));
+        }
+        assert_eq!(
+            rows(&dropped),
+            [
+                r"\(shape) (line) 1",
+                r"\* (line) 1",
+                "kind.of_tomorrow (line) 1"
+            ]
+        );
+        assert!(matches!(spelled_kind("model.request"), Cow::Borrowed(_)));
+    }
+
+    /// **No member the crate knows needs the escape**: `KNOWN` names a member
+    /// by its keys joined with `.`, with `[]` after a key whose list it steps
+    /// into, and no key holds one of the five characters. So the walk asks
+    /// the list of no key that is escaped and passes over no member the
+    /// crate knows, and no known member's spelling moved with the escape.
+    /// Nor did a known kind's.
+    ///
+    /// Perturbation: add a member spelled `a(b)` or `a*` to a kind and this
+    /// fails. Watched.
+    #[test]
+    fn no_known_member_needs_the_escape() {
+        for (kind, members) in KNOWN {
+            assert!(matches!(spelled_kind(kind), Cow::Borrowed(_)), "{kind}");
+            for member in members.iter().filter(|member| **member != "*") {
+                for step in member.split('.') {
+                    let step = step.strip_suffix("[]").unwrap_or(step);
+                    assert!(matches!(spelled(step), Cow::Borrowed(_)), "{kind} {member}");
+                }
+            }
+        }
+    }
+
+    /// **A key given twice in one object is one member, the last**: it is
+    /// counted once, what is beneath it is the last value's, and a member
+    /// known beneath it is of the shape the last value has. An envelope's
+    /// member not known that is given twice is one too. **Under a path a
+    /// preload carried, what crossed is the last**, as `record::value_at`
+    /// reads it: where the last holds the path's member nothing is named,
+    /// and where only an earlier one did, the last is named with what it
+    /// holds. **The member stands where its last value stands**, so of 33
+    /// keys the one given first and again last is the 33rd read.
+    ///
+    /// Perturbations: walk every member as given and `payload.novel` counts
+    /// 2; keep the first of two and the names beneath are the first's; keep
+    /// the member at its first place and `dup` is named where `k31` is not.
+    /// Each watched.
+    #[test]
+    fn a_key_given_twice_is_one_member_the_last() {
+        assert_eq!(
+            flushed("", r#""novel":1,"novel":2,"#),
+            ["flush payload.novel 1"]
+        );
+        assert_eq!(
+            flushed("", r#""novel":{"a":1},"other":1,"novel":{"b":2},"#),
+            [
+                "flush payload.novel 1",
+                "flush payload.novel.b 1",
+                "flush payload.other 1"
+            ]
+        );
+        assert_eq!(
+            flushed(r#","added":1,"added":{"x":2}"#, ""),
+            ["flush added 1"]
+        );
+        let request = |payload: &str| {
+            let mut dropped = Dropped::default();
+            dropped.line(&format!(
+                r#"{{"run":"r","sequence":"1","kind":"model.request","payload":{payload}}}"#
+            ));
+            rows(&dropped)
+        };
+        assert!(request(r#"{"stop":5,"stop":{"max_tokens":8}}"#).is_empty());
+        assert_eq!(
+            request(r#"{"stop":{"max_tokens":8},"stop":5}"#),
+            ["model.request payload.stop(shape) 1"]
+        );
+
+        let past = |payload: &str, carried: &[&str]| {
+            let line = format!(
+                r#"{{"run":"r","sequence":"1","kind":"flush","payload":{{{payload},"resident_before":1,"resident_after":0}}}}"#
+            );
+            let carried = Carried::Paths(carried.iter().map(|path| (*path).to_owned()).collect());
+            let mut dropped = Dropped::default();
+            dropped.line_past(&line, Some(&carried));
+            rows(&dropped)
+        };
+        assert!(past(r#""novel":1,"novel":2"#, &["novel"]).is_empty());
+        // What `value_at` reads at `a.b` here is nothing: the last `a` holds
+        // no `b`.
+        let twice = r#"{"a":{"b":1},"a":{"c":2}}"#;
+        let payload: &serde_json::value::RawValue = serde_json::from_str(twice).unwrap();
+        assert!(crate::record::value_at(payload, "a.b").is_none());
+        assert_eq!(
+            past(r#""a":{"b":1},"a":{"c":2}"#, &["a.b"]),
+            ["flush payload.a 1", "flush payload.a.c 1"]
+        );
+
+        let keys: String = (0..32).map(|at| format!(r#""k{at:02}":1,"#)).collect();
+        let named = flushed("", &format!(r#""m":{{"dup":1,{keys}"dup":2}},"#));
+        assert!(named.contains(&"flush payload.m.k31 1".to_owned()));
+        assert!(named.contains(&"flush payload.m.* 1".to_owned()));
+        assert!(!named.iter().any(|row| row.contains("dup")), "{named:?}");
+    }
+
+    /// **An event passed over for want of a `session` is said where the
+    /// reader asks one, and only there**: an event of a kind the crate knows
+    /// that holds no `session`, one that is no string, a `null`, or two, is
+    /// counted under `(no session)`. That is the one fault of an envelope
+    /// said here: an event `record.rs` does not read for another, a `turn`
+    /// that is a number or a `payload` given twice, is passed over and not
+    /// said. The members of the event are named beside the mark as before. An
+    /// event of a kind not known is `(line)` with a `session` or without. A
+    /// key spelled as the mark stands apart from it. **A reader that asks no
+    /// `session` says none**, the other rows being the same. **The mark is no
+    /// name**, so it takes no key's place under a bound. **The count joins as
+    /// the rows do**, and the refusal of a verb that read nothing names it.
+    ///
+    /// Perturbations: count it whatever the reader asks and the second half
+    /// fails; take a `session` that is no string, or one of two, for one and
+    /// the count is short; count the mark after the walk and the event that
+    /// holds nothing else is not said; take the mark for a name and the 32nd
+    /// key beside it counts under `*`; leave the count out of the join and
+    /// no refusal is made. Each watched.
+    #[test]
+    fn an_event_with_no_session_is_said_where_one_is_asked() {
+        let line = |session: &str, kind: &str, payload: &str| {
+            format!(r#"{{{session}"run":"r","sequence":"1","kind":"{kind}","payload":{payload}}}"#)
+        };
+        let lines = [
+            line("", "flush", r#"{"extra":1}"#),
+            line(r#""session":5,"#, "flush", "{}"),
+            line(r#""session":null,"#, "unload", "{}"),
+            line(r#""session":"s","session":"s","#, "flush", "{}"),
+            line("", "kind.of_tomorrow", "{}"),
+            line(r#""session":"s","#, "flush", r#"{"extra":1}"#),
+            line(r#""session":"s","#, "kind.of_tomorrow", "{}"),
+            line(r#""session":"s","(no session)":1,"#, "unload", "{}"),
+            // An event that holds its envelope and nothing else.
+            r#"{"run":"r","sequence":"1","kind":"fault"}"#.to_owned(),
+        ];
+        // The mark says what `record.rs` does: of these it reads three.
+        let read: Vec<bool> = lines
+            .iter()
+            .map(|line| crate::record::Event::parse(line).is_some())
+            .collect();
+        assert_eq!(
+            read,
+            [false, false, false, false, false, true, true, true, false]
+        );
+
+        let counted = |mut dropped: Dropped| {
+            lines.iter().for_each(|line| dropped.line(line));
+            dropped
+        };
+        let asked = counted(Dropped::asking_session());
+        assert_eq!(
+            rows(&asked),
+            [
+                "fault (no session) 1",
+                "flush (no session) 3",
+                "flush payload.extra 2",
+                "kind.of_tomorrow (line) 2",
+                "unload (no session) 1",
+                r"unload \(no session) 1",
+            ]
+        );
+        assert_eq!(asked.no_session(), 6, "the event of a kind not known too");
+        let unasked = counted(Dropped::default());
+        assert_eq!(
+            rows(&unasked),
+            [
+                "flush payload.extra 2",
+                "kind.of_tomorrow (line) 2",
+                r"unload \(no session) 1",
+            ]
+        );
+        assert_eq!(unasked.no_session(), 0);
+        assert_eq!(unasked.none_read("acts"), None);
+
+        let mut joined = Dropped::default();
+        joined.take(asked.clone());
+        joined.take(asked);
+        assert!(rows(&joined).contains(&"flush (no session) 6".to_owned()));
+        assert_eq!(
+            joined.none_read("acts").as_deref(),
+            Some(
+                "the record holds 12 events with no `session`, and acts reads no event \
+                 without one: it read none"
+            )
+        );
+        // The mark is no name: 32 keys beside it are all named, counted alone
+        // and joined alike.
+        let keys: String = (0..32).map(|at| format!(r#""k{at:02}":1,"#)).collect();
+        let mut beside = Dropped::asking_session();
+        beside.line(&format!(
+            r#"{{{keys}"run":"r","sequence":"1","kind":"fault"}}"#
+        ));
+        let mut joined = Dropped::default();
+        joined.take(beside.clone());
+        for count in [beside, joined] {
+            let named = rows(&count);
+            assert_eq!(named.len(), 33, "{named:?}");
+            assert_eq!(named[0], "fault (no session) 1");
+            assert_eq!(named[32], "fault k31 1");
+        }
+
+        let mut one = Dropped::asking_session();
+        one.line(&lines[0]);
+        assert_eq!(
+            one.none_read("preload").as_deref(),
+            Some(
+                "the record holds 1 event with no `session`, and preload reads no event \
+                 without one: it read none"
+            )
+        );
+    }
 
     /// **A key that holds a `.` stands on no carried path**: a path steps
     /// from key to key by `.`, so `a.b` carried is the `b` of `a` and never a
-    /// member spelled `a.b`, which did not cross and is named. Both are
-    /// written `payload.a.b`, a name being its keys joined.
+    /// member spelled `a.b`, which did not cross and is named. **The two are
+    /// told apart in the line**: the nested one is `payload.a.b` and the one
+    /// key is `payload.a\.b`.
     ///
-    /// Perturbation: match a carried path against a key of any spelling and
-    /// the member spelled `a.b` is not named. Watched.
+    /// Perturbations: match a carried path against a key of any spelling and
+    /// the member spelled `a.b` is not named; spell a key as the record does
+    /// and the two are one path again. Each watched.
     #[test]
     fn a_key_holding_a_dot_stands_on_no_carried_path() {
         let line = concat!(
@@ -820,7 +1472,7 @@ mod tests {
         };
         assert_eq!(
             named(Some(&Carried::Paths(vec!["a.b".into()]))),
-            ["payload.a 1", "payload.a.b 1", "payload.a.d 1"],
+            ["payload.a 1", "payload.a.d 1", r"payload.a\.b 1"],
             "the member spelled `a.b`, and not the `b` of `a`"
         );
         assert_eq!(
@@ -828,11 +1480,11 @@ mod tests {
             [
                 "payload.a 1",
                 "payload.a.b 1",
-                "payload.a.b 1",
                 "payload.a.b.c 1",
-                "payload.a.d 1"
+                "payload.a.d 1",
+                r"payload.a\.b 1"
             ],
-            "where nothing crossed, the two members of one spelling"
+            "where nothing crossed, both, each by its own path"
         );
         assert!(named(Some(&Carried::Whole)).is_empty());
     }
@@ -860,7 +1512,7 @@ mod tests {
         };
         assert_eq!(
             named("model.request", r#"{"stop.max_tokens":8}"#),
-            ["payload.stop.max_tokens 1"]
+            [r"payload.stop\.max_tokens 1"]
         );
         assert_eq!(
             named(
@@ -868,22 +1520,22 @@ mod tests {
                 r#"{"adapter.scale":1,"timings.decode_ns":2,"timings.prefill_ns":3}"#
             ),
             [
-                "payload.adapter.scale 1",
-                "payload.timings.decode_ns 1",
-                "payload.timings.prefill_ns 1"
+                r"payload.adapter\.scale 1",
+                r"payload.timings\.decode_ns 1",
+                r"payload.timings\.prefill_ns 1"
             ]
         );
         assert_eq!(
             named("model.request", r#"{"stop.max_tokens":{"a":{"b":1}}}"#),
             [
-                "payload.stop.max_tokens 1",
-                "payload.stop.max_tokens.a 1",
-                "payload.stop.max_tokens.a.b 1"
+                r"payload.stop\.max_tokens 1",
+                r"payload.stop\.max_tokens.a 1",
+                r"payload.stop\.max_tokens.a.b 1"
             ]
         );
         assert_eq!(
             named("model.request", r#"{"stop.x":1,"stop":{"max.tokens":2}}"#),
-            ["payload.stop.max.tokens 1", "payload.stop.x 1"]
+            [r"payload.stop.max\.tokens 1", r"payload.stop\.x 1"]
         );
         let nested = r#"{"stop":{"max_tokens":8},"rendered":"p"}"#;
         assert!(named("model.request", nested).is_empty());

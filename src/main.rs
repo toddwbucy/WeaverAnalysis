@@ -433,6 +433,17 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         .map(|whole| whole.entry.feeds_entry())
         .collect();
     let (events, marks) = weaver_analysis::record::parse_record_marked(&text);
+    // **A record whose events hold no `session` is refused for that**, per
+    // `weaver-analysis-Spec` section 2 as of 2026-12-24, and not as holding
+    // no event: the inputs are of a form, so they hold events, and this
+    // verb's reader passed each over. The refusal says how many.
+    if events.is_empty() {
+        let mut held = weaver_analysis::dropped::Dropped::asking_session();
+        text.lines().for_each(|line| held.line(line));
+        if let Some(why) = held.none_read("preload") {
+            return refused(why);
+        }
+    }
     let plan = match weaver_analysis::selection::preflight(
         &events,
         diagnostic,
@@ -501,7 +512,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             let mut lines = text.lines().zip(marks);
             let mut event = 0;
             for held in held {
-                let mut own = weaver_analysis::dropped::Dropped::default();
+                let mut own = weaver_analysis::dropped::Dropped::asking_session();
                 for (line, marked) in lines.by_ref().take(held) {
                     let crossed = marked.then(|| {
                         event += 1;
@@ -618,9 +629,15 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two records name one path or no loop file.
     let loop_file = weaver_analysis::capture::loop_file(&left, &right);
+    // **So does one over a laid loop kept at two paths**, as of the same
+    // date: `laid_loop_files`, absent where no laid loop is.
+    let laid_files = weaver_analysis::capture::laid_loop_files(&left.laid, &right.laid);
     let said = |mut verdict: serde_json::Value| {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
             object.insert("loop_file".into(), member);
+        }
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
+            object.insert("laid_loop_files".into(), member);
         }
         verdict
     };
@@ -707,7 +724,10 @@ fn run_runs(records: &[String]) -> std::process::ExitCode {
 /// The admin acts a record carries, per `weaver-analysis-Spec` section 5 as
 /// of 2026-12-12: one line per act in landing order, one summary per verb,
 /// and a total last. A record holding no run refuses; a record whose runs
-/// carry no act answers its total alone.
+/// carry no act answers its total alone. **A record whose events hold no
+/// `session` refuses for that**, per section 2 as of 2026-12-24: this
+/// reader's envelope asks one, so it read none of them, and the record holds
+/// a run all the same.
 fn run_acts(records: &[String]) -> std::process::ExitCode {
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
@@ -725,7 +745,8 @@ fn run_acts(records: &[String]) -> std::process::ExitCode {
         return refuse(why);
     }
     if acts.runs.is_empty() {
-        return refuse("the record holds no run".into());
+        let unread = inputs.dropped().none_read("acts");
+        return refuse(unread.unwrap_or_else(|| "the record holds no run".into()));
     }
     let header = weaver_analysis::header::Header::new("acts")
         .inputs(&inputs)
@@ -986,9 +1007,15 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two runs name one path or no loop file.
     let loop_file = weaver_analysis::runs::loop_file(&left, &right);
+    // **So does one over a laid loop kept at two paths**, as of the same
+    // date: `laid_loop_files`, absent where no laid loop is.
+    let laid_files = weaver_analysis::capture::laid_loop_files(&left.laid, &right.laid);
     let said = |mut verdict: serde_json::Value| {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
             object.insert("loop_file".into(), member);
+        }
+        if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
+            object.insert("laid_loop_files".into(), member);
         }
         verdict
     };

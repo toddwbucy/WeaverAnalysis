@@ -232,6 +232,12 @@ impl Reader for Both<'_> {
         self.reader.end()
     }
 
+    /// The reader's own answer: the facts are drained beside a reading and
+    /// are not it, so a line the reader read was not passed over.
+    fn asks_session(&self) -> bool {
+        self.reader.asks_session()
+    }
+
     fn said(&mut self, run: Option<&str>, said: &crate::feed::Break) -> Step {
         self.reader.said(run, said)
     }

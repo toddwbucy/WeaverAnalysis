@@ -217,6 +217,119 @@ fn a_known_member_that_is_not_read_is_not_dropped() {
     }
 }
 
+/// **A member of a laid loop past the four the agent writes is named**, over
+/// every entry of `loops`, so one the agent adds does not pass unseen. A
+/// `loops` that is no list and an entry that is no object are named by their
+/// shape, a `null` is nothing, and a key a record spells `loops[]` is not the
+/// step to an entry.
+///
+/// Perturbations: know `loops` whole and this fails; walk the first entry
+/// alone and the count does; pass over a value of another shape and its
+/// cases do; ask the known paths of a key spelled `loops[]` and the last
+/// does. Each watched.
+#[test]
+fn a_member_of_a_laid_loop_past_its_four_is_named() {
+    let scratch = Scratch::new("loops");
+    let sum = "a".repeat(64);
+    let entry = |name: &str, more: &str| {
+        format!(r#"{{"name":"{name}","file":"/f","sha256":"{sum}","max_decodes":8{more}}}"#)
+    };
+    let more = r#","runtime":{"v":1}"#;
+    for (member, expected) in [
+        (
+            format!(r#""loops":[{},{}]"#, entry("a", ""), entry("b", "")),
+            vec![],
+        ),
+        (
+            format!(r#""loops":[{},{}]"#, entry("a", more), entry("b", more)),
+            vec!["payload.loops[].runtime 2", "payload.loops[].runtime.v 2"],
+        ),
+        // A key of an entry is spelled, and one given twice counted, as any.
+        (
+            format!(
+                r#""loops":[{}]"#,
+                entry("a", r#","x.y":1,"new":{"p":1},"new":{"q":1}"#)
+            ),
+            vec![
+                "payload.loops[].new 1",
+                "payload.loops[].new.q 1",
+                r"payload.loops[].x\.y 1",
+            ],
+        ),
+        (r#""loops":7"#.to_string(), vec!["payload.loops(shape) 1"]),
+        (
+            r#""loops":{"name":"a"}"#.to_string(),
+            vec!["payload.loops(shape) 1"],
+        ),
+        (
+            r#""loops":[7,null,"a"]"#.to_string(),
+            vec!["payload.loops[](shape) 2"],
+        ),
+        (r#""loops":null"#.to_string(), vec![]),
+        (
+            r#""loops[]":{"name":"a"}"#.to_string(),
+            vec![r"payload.loops\[] 1", r"payload.loops\[].name 1"],
+        ),
+    ] {
+        let load = format!(r#"{{"composer":{{"binary":"w"}},{member}}}"#);
+        let path = scratch.write("record.ndjson", &event(0, "", "load", "", &load));
+        let out = verb(&["runs", &path]);
+        assert!(out.status.success(), "{member}: {:?}", said(&out));
+        let named: Vec<String> = said(&out).iter().flat_map(|line| names(line)).collect();
+        let expected: Vec<String> = expected.iter().map(|path| format!("load {path}")).collect();
+        assert_eq!(named, expected, "{member}");
+    }
+}
+
+/// **A member of a composer past `binary`, `file` and `sha256` is named**, by
+/// `runs`, which splices the composer whole, and by `compare-runs`, which
+/// holds it to agree: one the agent adds does not pass unseen. A composer
+/// that is no object holds none of the three and is named by its shape, and
+/// a `null` one is no composer.
+///
+/// Perturbation: know the composer whole, as `KNOWN` did until 2026-12-26,
+/// and this fails. Watched.
+#[test]
+fn a_member_of_a_composer_past_its_three_is_named() {
+    let scratch = Scratch::new("composer");
+    let sum = "a".repeat(64);
+    let load = |composer: &str| {
+        let line = format!(r#"{{"composer":{composer},"declaration":"d","state_member":true}}"#);
+        event(0, "", "load", "", &line)
+    };
+    let three = format!(r#""binary":"w","file":"/f","sha256":"{sum}""#);
+    for (composer, expected) in [
+        (format!("{{{three}}}"), vec![]),
+        (
+            format!(r#"{{{three},"runtime":{{"v":1}}}}"#),
+            vec!["payload.composer.runtime", "payload.composer.runtime.v"],
+        ),
+        ("7".to_string(), vec!["payload.composer(shape)"]),
+        ("null".to_string(), vec![]),
+    ] {
+        let path = scratch.write("record.ndjson", &load(&composer));
+        let out = verb(&["runs", &path]);
+        assert!(out.status.success(), "{composer}: {:?}", said(&out));
+        let named: Vec<String> = said(&out).iter().flat_map(|line| names(line)).collect();
+        let expected: Vec<String> = expected
+            .iter()
+            .map(|path| format!("load {path} 1"))
+            .collect();
+        assert_eq!(named, expected, "{composer}");
+    }
+    let real = include_str!("fixtures/two-loads.ndjson");
+    let added = real.replace(r#""composer":{"#, r#""composer":{"runtime":"x","#);
+    assert_ne!(added, real, "the fixture's loads name composers");
+    let path = scratch.write("two.ndjson", &added);
+    let out = verb(&["compare-runs", &path]);
+    assert!(out.status.success(), "{:?}", said(&out));
+    let last = said(&out).pop().expect("a line");
+    assert!(
+        names(&last).contains(&"load payload.composer.runtime 2".to_string()),
+        "{last}"
+    );
+}
+
 /// The `(kind, path, count)` names a test expects, in the line's order.
 fn sorted(mut expected: Vec<(String, String, u64)>) -> Vec<String> {
     expected.sort();
@@ -1215,5 +1328,161 @@ fn the_readings_of_a_capture_and_a_position_name_them() {
             [format!("load payload.new {count}")],
             "{arguments:?}"
         );
+    }
+}
+
+/// **A key spelled as a mark, or one that holds a `.`, has a path of its
+/// own, and a key given twice is one member**, under every verb, by the one
+/// mechanism: a `\` stands before each `\`, `.`, `*`, `[` and `(` of a key.
+/// The four members this repository's issue #54 measured, `*`, `q[]`,
+/// `r(shape)` and `(line)` on one event, are four names and none of the four
+/// marks, and of issue #53's `{"a.b":1,"a":{"b":2}}` the one key is
+/// `payload.a\.b` and the nested member `payload.a.b`. A `novel` given twice
+/// is counted once.
+///
+/// Perturbation: spell a key as the record does, or walk a key given twice
+/// twice, and this fails under each verb. Each watched.
+#[test]
+fn a_key_spelled_as_a_mark_is_named_apart_from_it_by_every_verb() {
+    let scratch = Scratch::new("spelled");
+    let text = record(
+        LOAD,
+        r#","*":1,"q[]":1,"r(shape)":1,"(line)":1"#,
+        &[r#"{"resident_before":3,"a.b":1,"a":{"b":2},"novel":1,"novel":2,"resident_after":0}"#],
+    );
+    let path = scratch.write("record.ndjson", &text);
+    for arguments in verbs(&path) {
+        let out = verb(&arguments);
+        let lines = said(&out);
+        assert!(out.status.success(), "{arguments:?}: {lines:?}");
+        let more = usize::from(matches!(arguments[0], "signals" | "preload"));
+        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        assert_eq!(
+            names(&lines[more]),
+            [
+                "flush payload.a 1",
+                "flush payload.a.b 1",
+                r"flush payload.a\.b 1",
+                "flush payload.novel 1",
+                r"load \(line) 1",
+                r"load \* 1",
+                r"load q\[] 1",
+                r"load r\(shape) 1",
+            ],
+            "{arguments:?}"
+        );
+    }
+}
+
+const ACT: &str = r#"{"act":"0123456789abcdef","verb":"load","answer":"loaded","started_wall_ms":1,"ended_wall_ms":2,"started_monotonic_ns":"1000000","ended_monotonic_ns":"3000000"}"#;
+
+/// **A verb whose reader asks a `session` says the events it passed over
+/// for want of one**, each kind's under `(no session)`: `acts`, `derive` and
+/// `preload` read through `record.rs`, whose envelope holds a `session`, so
+/// a `flush` and an `admin.act` without one reach none of them. `acts`
+/// counted no act and said nothing of the one it passed over until
+/// 2026-12-24. **A verb whose reader asks none says no such row**: `runs`,
+/// `signals` and `transcript` read both lines, and their line is as it was.
+/// Standard output is the same either way.
+///
+/// Perturbations: ask no `session` of any reader's count and the first three
+/// say nothing; answer that every reader asks one and the last three name
+/// the two events. Each watched.
+#[test]
+fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
+    let scratch = Scratch::new("passed-over");
+    // The act stands before the run's last line, its `unload`.
+    let mut whole = record(LOAD, "", &[CUT]);
+    let last = whole.trim_end().rfind('\n').unwrap() + 1;
+    whole.insert_str(
+        last,
+        &event(13, "", "admin.act", "", ACT).replace(r#""13""#, r#""12b""#),
+    );
+    let mut mixed = String::new();
+    for line in whole.lines() {
+        let passed = line.contains(r#""kind":"flush""#) || line.contains(r#""kind":"admin.act""#);
+        mixed.push_str(&match passed {
+            true => line.replace(r#""session":"s","#, ""),
+            false => line.to_owned(),
+        });
+        mixed.push('\n');
+    }
+    assert_eq!(mixed.matches("session").count(), whole.lines().count() - 2);
+    let path = scratch.write("record.ndjson", &mixed);
+    for arguments in verbs(&path) {
+        let out = verb(&arguments);
+        let lines = said(&out);
+        assert!(out.status.success(), "{arguments:?}: {lines:?}");
+        assert!(!out.stdout.is_empty(), "{arguments:?} wrote its reading");
+        let more = usize::from(matches!(arguments[0], "signals" | "preload"));
+        if matches!(arguments[0], "runs" | "signals" | "transcript") {
+            assert_eq!(lines.len(), more, "{arguments:?}: {lines:?}");
+            continue;
+        }
+        assert_eq!(lines.len(), 1 + more, "{arguments:?}: {lines:?}");
+        assert_eq!(
+            names(&lines[more]),
+            ["admin.act (no session) 1", "flush (no session) 1"],
+            "{arguments:?}"
+        );
+    }
+    let acts = String::from_utf8(verb(&["acts", &path]).stdout).unwrap();
+    assert!(
+        acts.contains(r#""line":"total","acts":0,"standings":0"#),
+        "{acts}"
+    );
+}
+
+/// **A record none of whose events holds a `session` refuses by that**,
+/// under `acts` and under `preload`, each naming how many events it passed
+/// over, and the refusal stands alone. Until 2026-12-24 `acts` answered "the
+/// record holds no run" and `preload` "the record holds no event", of a
+/// record that holds a run of fifteen events. `derive` names the member, as
+/// it did.
+///
+/// Perturbation: answer either verb's refusal as it was and this fails.
+/// Each watched.
+#[test]
+fn a_record_with_no_session_refuses_by_what_it_holds() {
+    let scratch = Scratch::new("none-read");
+    let text = format!(
+        "{}{}",
+        record(LOAD, "", &[CUT]),
+        event(90, "", "admin.act", "", ACT)
+    )
+    .replace(r#""session":"s","#, "");
+    assert!(!text.contains("session"));
+    let events = text.lines().count();
+    let path = scratch.write("record.ndjson", &text);
+    for (arguments, typed, refusal) in [
+        (
+            vec!["acts", path.as_str()],
+            "analysis_refusal",
+            format!(
+                "the record holds {events} events with no `session`, and acts reads no event \
+                 without one: it read none"
+            ),
+        ),
+        (
+            vec!["preload", path.as_str(), "-"],
+            "analysis_refusal",
+            format!(
+                "the record holds {events} events with no `session`, and preload reads no \
+                 event without one: it read none"
+            ),
+        ),
+        (
+            vec!["derive", path.as_str(), "--as", "d", "--devices", "0"],
+            "derive_refusal",
+            r#"MemberAbsent { member: "session" }"#.to_owned(),
+        ),
+    ] {
+        let out = verb(&arguments);
+        assert_eq!(out.status.code(), Some(1), "{arguments:?}");
+        assert!(out.stdout.is_empty(), "{arguments:?}");
+        let lines = said(&out);
+        assert_eq!(lines.len(), 1, "{arguments:?}: {lines:?}");
+        let line: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(line[typed], refusal.as_str(), "{arguments:?}");
     }
 }

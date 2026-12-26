@@ -81,9 +81,11 @@ pub struct Answer {
 /// The one member of a candidate this reader reads for itself, to place
 /// the realized rank. The probability is never parsed here.
 #[derive(Deserialize)]
+#[serde(remote = "Self")]
 struct Peek {
     token: u32,
 }
+crate::record::object_only!(Peek);
 
 /// The reader: one address, one pending answer at most, and a counter for
 /// the generation in flight. Nothing else is held.

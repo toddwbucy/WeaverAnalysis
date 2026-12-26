@@ -114,20 +114,24 @@ pub struct GenerationSummary {
 /// event as the record spelled it (#523). It crosses once per run, on the
 /// entry for the generation the run's close names.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Verdict {
     pub predicate: String,
     pub passed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ratio: Option<Ratio>,
 }
+crate::record::object_only!(Verdict, serialize);
 
 /// The ratio as its two terms, what the run measured over the task's
 /// denominator, carried as the record carries it and never divided here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Ratio {
     pub measured: u64,
     pub denominator: u64,
 }
+crate::record::object_only!(Ratio, serialize);
 
 /// A number as the f64 nearest its spelling, so the shortest spelling the
 /// writer gave it is the one it is written with again. **The standard
@@ -257,6 +261,7 @@ struct Generation {
 // This reader admits pre-session records; the reconstruction parser continues
 // to require its full envelope. No missing session is manufactured for it.
 #[derive(Deserialize)]
+#[serde(remote = "Self")]
 struct SignalEvent {
     sequence: String,
     session: Option<String>,
@@ -265,6 +270,7 @@ struct SignalEvent {
     kind: String,
     payload: Option<Box<RawValue>>,
 }
+crate::record::object_only!(SignalEvent);
 
 impl Run {
     fn begin(&mut self, turn: Option<String>) {
@@ -546,6 +552,10 @@ impl Reader for Signals {
             Ok(event) => self.observe(event, Some(line)),
             Err(_) => Step::Continue,
         }
+    }
+
+    fn asks_session(&self) -> bool {
+        false
     }
 
     /// **A verdict still held when the drain ends refuses, naming its run**
