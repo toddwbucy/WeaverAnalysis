@@ -3011,7 +3011,7 @@ trace dependency, rather than through a new link from this crate.
     the float it is read as, when a whole number below zero or one above the signed
     64 bits refuses, and when the first of two paths is taken;
   - each traceback row fits where the table says and nowhere before it, watched to
-    fail under fourteen changes of order or reach (`answer-raised` before `os-error`,
+    fail under fourteen changes of order or reach (`os-error` before `answer-raised`,
     `signature` before `outside-answer` and before `none-value`, `value-type` before
     `test-double`, an operator form raised in a library read as `value-type`, a type
     matched by its last part, a `raise` in a library's frame read as the answer's,
@@ -3100,11 +3100,17 @@ trace dependency, rather than through a new link from this crate.
     ASCII refuses where a type's part opens or after, when a frame's path ends at the
     first `", line ` of its line, and when a block ends at a chain line that no
     header follows;
-  - several tracebacks take one class by the combining rows, watched to fail when a
-    wrong library call is first in the order, when environment comes before wrong
-    logic, unsorted before environment or wrong logic before a limit, when the row is
-    that of the last traceback of the class, when every task with several is
-    `agreed`, and when a class is counted once;
+  - several tracebacks take one class under each order by the combining rows, and the
+    lines count both, watched to fail when a wrong library call is first under `all` or
+    last under `any`, when one order's class or count is given for the other's, when in
+    either order environment comes before wrong logic, unsorted before environment or
+    wrong logic before a limit, when the row is that of the last traceback of the class,
+    when every task with several is `agreed`, and when a class is counted once;
+  - an operating system's error the answer raises itself is its logic, and one a call
+    raised first is `os-error`, by itself, under the answer's own `raise` over it and
+    from a library's frame, watched to fail when `os-error` is tried first, when a
+    chain is read at its last block always, and when a `raise` in a library's frame is
+    the answer's;
   - no line carries text of the run, `base` is not sorted and `reply_reason` is
     carried, watched to fail when the message or the raising frame's path is carried,
     when `base` is sorted where it stands, and when a `null` `reply_reason` is
@@ -3204,18 +3210,17 @@ section 4.
 - **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
   `s121`'s reply, read in the shape of ours, and the rate's token count, read at
   `gate.output_tokens`.
-- **The failure sort's four readings to rule on, opened 2026-12-24** (section 10):
-  - the combining order, under which a task is a wrong library call only where every
-    traceback read is one, against the order that takes any wrong library call first;
-  - what `environment` holds: every operating system's type, the answer's own `raise`
-    of one included, and a test's double met where the real thing was wanted;
+- **The failure sort's readings, opened 2026-12-24** (section 10). The Planner ruled
+  that day that both combining orders are given side by side, that an operating
+  system's error the answer raises itself is its logic unless the traceback shows a
+  call raised it first, that a refused value or a wrong shape that arrives as a
+  `ValueError` stays `wrong-logic` and keeps the count of wrong calls a floor, and that
+  the `type` member stays, a class of the answer's own among its names. Open still:
   - whose a frame of `solution.py` is, read from its function's name and its line,
     since the record does not say where the tests begin;
   - the rows left `unsorted` because the text does not part a wrong call from wrong
     logic, `argument-type` and `attribute-of-value`, with `library-assertion`,
-    `attribute-of-self` and `two-failures` beside them, and the three sorted
-    `wrong-logic` that hold some wrong calls, `value-in-library`, `value-in-answer`
-    and `name-undefined`.
+    `attribute-of-self` and `two-failures` beside them.
 - **A turn that says it is the unload's, opened 2026-12-24.** Section 5 tells the
   wind-down by what its turn does not hold, so a last turn that never closed, or one with
   a line missing, is `unsettled`. `weaver-trace-Spec` section 3 already says
@@ -4022,7 +4027,8 @@ task failed.
 status, the exception's type, the first line of its message by fixed forms, the frame
 it was raised in, and whether the answer stood on the stack. No rule names a task, a
 benchmark or a library, and none is fitted to one task's text. Every task gets one
-class and the row that gave it, by the row's name. Where the text does not decide, the
+class and the row that gave it, by the row's name, under each of two combining orders
+(below). Where the text does not decide, the
 class is `unsorted` and the row says why: an unsorted share that is honest is worth
 more than a class that is guessed.
 
@@ -4248,8 +4254,8 @@ giving the class:
 | `library-assertion` | the type is `AssertionError`, the raising frame is a library's and of no testing package, and the answer stood on the stack | `unsorted` |
 | `assertion` | any other `AssertionError` | `wrong-logic` |
 | `memory` | the type is `MemoryError` | `limit` |
-| `os-error` | the type is one of the operating system's (below) | `environment` |
 | `answer-raised` | the raising frame is the answer's and its source line is the answer's `raise` of the exception | `wrong-logic` |
+| `os-error` | the type is one of the operating system's (below) | `environment` |
 | `outside-answer` | the answer did not stand on the stack | `wrong-logic` |
 | `test-double` | the message names a test's double (below) | `environment` |
 | `double-raised` | the raising frame is the test's | `wrong-logic` |
@@ -4285,12 +4291,15 @@ row's reason, in a sentence:
   frame or by a testing package's helper, whoever called the helper, or the answer's
   own `assert`. A failed check is a wrong value.
 - `memory`: the run's memory bound was reached.
-- `os-error`: the operating system refused a path or a call, and no text says whether
-  the path was the answer's mistake or the test's world. The answer's own `raise` of
-  one of these types is sorted here too, so the same missing path is one class whether
-  the answer looked first or let the call fail.
 - `answer-raised`: the answer's own check refused what the test handed it, which is
-  the answer's logic whatever type it chose to raise.
+  the answer's logic whatever type it chose to raise, an operating system's among
+  them, on the Planner's ruling of 2026-12-24. **Where the traceback shows that a call
+  raised first**, and the answer caught it and raised its own over it, the call's block
+  is the one read (above), and an operating system's error there is `os-error`. A
+  `raise ... from None` prints no earlier block, so the text shows none and the row is
+  this one. Until 2026-12-26 `os-error` was tried first and took these too.
+- `os-error`: the operating system refused a path or a call, and no text says whether
+  the path was the answer's mistake or the test's world.
 - `outside-answer`: the answer had returned, or was refused at its own signature, so
   what failed is what it gave back or left behind.
 - `test-double`: a test's double reached an operation that wanted the real thing, so
@@ -4427,7 +4436,16 @@ record's source of the answer, read beside the text, would close them.
   support item assignment`, ` object does not support item deletion`, `can't multiply
   sequence by non-int` and `bad operand type for `, each with the spaces shown.
 
-**A task with several tracebacks takes one class**, by the combining rows:
+**A task with several tracebacks takes one class under each of two orders**, by the
+combining rows, and the answer gives both side by side, on the Planner's ruling of
+2026-12-24. **Neither is the headline alone**:
+- `all`: the first of `limit`, `wrong-logic`, `environment`, `unsorted` and
+  `wrong-library-call`, so a task is a wrong library call only where every traceback
+  read is one. That is the task a lookup of the library's documents could turn by
+  itself: any other failure leaves the task failing when every call is mended;
+- `any`: the first of `wrong-library-call`, `limit`, `wrong-logic`, `environment` and
+  `unsorted`, so a task is a wrong library call where any traceback read is one. That
+  is the task whose answer called a library wrongly, whatever else it did.
 
 | `combined` | Where | The task's class and row |
 | --- | --- | --- |
@@ -4435,31 +4453,28 @@ record's source of the answer, read beside the text, would close them.
 | `none` | no traceback was read | `unsorted`, by the row `no-traceback` |
 | `one` | one traceback was read | its own |
 | `agreed` | several were read and sorted to one class | that class, by the row of the first of them |
-| `precedence` | several were read and sorted to more than one class | the first of `limit`, `wrong-logic`, `environment`, `unsorted` and `wrong-library-call` that any of them holds, by the row of the first of them in that class |
+| `precedence` | several were read and sorted to more than one class | the first class of the order that any of them holds, by the row of the first of them in that class |
 
-The first is the first in the record's order. **A task is a wrong library call only
-where every traceback read is one.** That is the task a lookup of the library's
-documents could turn by itself: any other failure leaves the task failing when every
-call is mended, so the task takes that failure's class. Among the others a limit
-reached comes first, since it ended the run; a settled fault of the answer's logic
-comes before a refusal of the test's world; and a failure that was read comes before
-one that was not. The reading under the other order is kept on the line: `classes`
-counts the tracebacks of each class, so the tasks holding any wrong library call can
-be counted from the answer without a second sort.
+The first is the first in the record's order. The two orders can part only under
+`precedence`. Among the classes but the wrong call they are one: a limit reached comes
+first, since it ended the run; a settled fault of the answer's logic comes before a
+refusal of the test's world; and a failure that was read comes before one that was not.
 
 **The answer goes to standard output as JSON lines**, as `acts` writes its own
 (section 5), each told by its `line`:
-- one `task` line per task, in the file's order: `task_id`, `status`, `class`, `rule`
-  and `combined`. A `task_id` is written as a string, a whole number as its digits.
-  Where a traceback gave the row and was parsed, it carries the exception's `type`,
-  `raised_in` (`answer`, `test`, `library` or `runner`) and `in_answer`. Where
-  tracebacks were read, it carries `tracebacks`, their count, and `classes`. It
-  carries `reply_reason` where the record's is a string;
-- one `class` line per class, all six, in the order above: its count of `tasks`;
+- one `task` line per task, in the file's order: `task_id`, `status`, `combined`, `all`
+  and `any`. A `task_id` is written as a string, a whole number as its digits. `all` and
+  `any` are each an object, the task under that order: its `class` and its `rule`, and,
+  where a traceback gave the row and was parsed, the exception's `type`, `raised_in`
+  (`answer`, `test`, `library` or `runner`) and `in_answer`. Where tracebacks were read,
+  the line carries `tracebacks`, their count, and `classes`, how many of them sorted to
+  each class. It carries `reply_reason` where the record's is a string;
+- one `class` line per class, all six, in the order above: its count of `tasks`, an
+  object of the count under `all` and the count under `any`;
 - one `rule` line per row, every row of the tables in their order, with
   `two-failures`, `no-traceback`, `traceback-cut` and `traceback-unread` last: its
-  `class`, the `tasks` whose line names it, and the `tracebacks` it sorted, so a row
-  that sorts nothing or nearly everything is seen;
+  `class`, the `tasks` that name it under `all` and under `any`, and the `tracebacks` it
+  sorted, so a row that sorts nothing or nearly everything is seen;
 - one `total` line: `tasks`, `tracebacks` read, `table`, the date of this table, and
   `input`, the file's `sha256` and `bytes`.
 
@@ -4477,10 +4492,10 @@ does not know a library's own exception types. It cannot tell a missing path tha
 the answer's mistake from one the sandbox lacks, nor a file the test looked for and
 the answer never wrote: all are `environment`. And it reads no exception group.
 
-**The wrong-library-call class is a floor, but for names of the answer's own.** A
-row gives it only where the text shows a name or a signature that the thing named
-does not hold. A wrong call that arrives as a refused value, a wrong shape or a
-library's own exception type is sorted `wrong-logic` or `unsorted` by the rows
-above, and one a second failure followed is `two-failures`, so the true count of
-wrong calls is at or above the class's, less the answer's own classes and functions
-that "What the text does not say of a name" reads as a library's.
+**The wrong-library-call class is a floor under both orders, but for names of the
+answer's own**, and a count of it is said so. A row gives it only where the text shows a
+name or a signature that the thing named does not hold. A wrong call that arrives as a
+refused value, a wrong shape or a library's own exception type is sorted `wrong-logic`
+or `unsorted` by the rows above, and one a second failure followed is `two-failures`, so
+the true count of wrong calls is at or above the class's, less the answer's own classes
+and functions that "What the text does not say of a name" reads as a library's.

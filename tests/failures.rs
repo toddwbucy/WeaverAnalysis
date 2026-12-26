@@ -203,12 +203,26 @@ fn sort(name: &str, records: &[Value]) -> Answer {
     answer
 }
 
-fn assert_sorted(line: &Value, class: &str, rule: &str) {
+/// The class and the row under one combining order.
+fn assert_under(order: &str, line: &Value, class: &str, rule: &str) {
+    let sorted = &line[order];
     assert_eq!(
-        (line["class"].as_str(), line["rule"].as_str()),
+        (sorted["class"].as_str(), sorted["rule"].as_str()),
         (Some(class), Some(rule)),
-        "{line}"
+        "{order}: {line}"
     );
+}
+
+/// The class and the row of a task the two orders do not part.
+fn assert_sorted(line: &Value, class: &str, rule: &str) {
+    assert_under("all", line, class, rule);
+    assert_eq!(line["any"], line["all"], "{line}");
+}
+
+/// A `class` line's class and its two counts.
+fn both(line: &Value) -> (&str, u64, u64) {
+    let count = |order: &str| line["tasks"][order].as_u64().unwrap();
+    (line["class"].as_str().unwrap(), count("all"), count("any"))
 }
 
 /// The whole table, as the Spec states it: each row and its class, in order.
@@ -221,8 +235,8 @@ const TABLE: [(&str, &str); 33] = [
     ("library-assertion", "unsorted"),
     ("assertion", "wrong-logic"),
     ("memory", "limit"),
-    ("os-error", "environment"),
     ("answer-raised", "wrong-logic"),
+    ("os-error", "environment"),
     ("outside-answer", "wrong-logic"),
     ("test-double", "environment"),
     ("double-raised", "wrong-logic"),
@@ -311,20 +325,16 @@ fn the_answer_is_tasks_then_classes_then_rows_then_a_total() {
         .collect();
     assert_eq!(tasks, ["T/2", "T/1", "T/3"], "the file's order");
 
-    let classes: Vec<(&str, u64)> = answer
-        .of("class")
-        .iter()
-        .map(|l| (l["class"].as_str().unwrap(), l["tasks"].as_u64().unwrap()))
-        .collect();
+    let classes: Vec<(&str, u64, u64)> = answer.of("class").into_iter().map(both).collect();
     assert_eq!(
         classes,
         [
-            ("wrong-library-call", 1),
-            ("wrong-logic", 1),
-            ("malformed", 0),
-            ("environment", 0),
-            ("limit", 1),
-            ("unsorted", 0),
+            ("wrong-library-call", 1, 1),
+            ("wrong-logic", 1, 1),
+            ("malformed", 0, 0),
+            ("environment", 0, 0),
+            ("limit", 1, 1),
+            ("unsorted", 0, 0),
         ]
     );
 
@@ -335,7 +345,8 @@ fn the_answer_is_tasks_then_classes_then_rows_then_a_total() {
         .collect();
     assert_eq!(rows, TABLE);
     for line in answer.of("rule") {
-        let counts = (line["tasks"].as_u64(), line["tracebacks"].as_u64());
+        assert_eq!(line["tasks"]["any"], line["tasks"]["all"], "{line}");
+        let counts = (line["tasks"]["all"].as_u64(), line["tracebacks"].as_u64());
         let expected = match line["rule"].as_str().unwrap() {
             "timeout" => (Some(1), Some(0)),
             "assertion" => (Some(1), Some(1)),
@@ -348,7 +359,7 @@ fn the_answer_is_tasks_then_classes_then_rows_then_a_total() {
     let total = answer.of("total")[0];
     assert_eq!(total["tasks"], 3);
     assert_eq!(total["tracebacks"], 3);
-    assert_eq!(total["table"], "2026-12-24");
+    assert_eq!(total["table"], "2026-12-26");
     let digest: String = sha2::Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -468,9 +479,9 @@ fn a_load_that_failed_is_sorted_by_its_traceback() {
     );
     let first = answer.task("T/1");
     assert_sorted(first, "wrong-library-call", "import-name");
-    assert_eq!(first["type"], "ImportError");
-    assert_eq!(first["raised_in"], "answer");
-    assert_eq!(first["in_answer"], true);
+    assert_eq!(first["all"]["type"], "ImportError");
+    assert_eq!(first["all"]["raised_in"], "answer");
+    assert_eq!(first["all"]["in_answer"], true);
     assert_eq!(first["combined"], "one");
     assert_sorted(answer.task("T/2"), "wrong-library-call", "import-name");
     assert_sorted(answer.task("T/3"), "unsorted", "unread-type");
@@ -674,8 +685,8 @@ fn the_verb_takes_one_path() {
 /// carries the exception's type, the raising frame's kind and whether the
 /// answer stood on the stack.
 ///
-/// Perturbations, each of which fails here: try `answer-raised` before
-/// `os-error`; try `signature` before `outside-answer`; try `value-type`
+/// Perturbations, each of which fails here: try `os-error` before
+/// `answer-raised`; try `signature` before `outside-answer`; try `value-type`
 /// before `test-double`; drop `double-raised`; try `signature` before
 /// `none-value`; read `signature` for a `TypeError` alone; read any
 /// receiver as an object's; sort an operator form raised in a library as
@@ -816,8 +827,8 @@ fn each_traceback_row_fits_where_the_spec_says() {
                 "raise FileNotFoundError(f\"no rows at {path}\")",
                 "FileNotFoundError: no rows at rows.csv",
             ),
-            "environment",
-            "os-error",
+            "wrong-logic",
+            "answer-raised",
             "FileNotFoundError",
             "answer",
             true,
@@ -1192,9 +1203,9 @@ fn each_traceback_row_fits_where_the_spec_says() {
     for (name, _, class, rule, kind, raised_in, in_answer) in &cases {
         let line = answer.task(name);
         assert_sorted(line, class, rule);
-        assert_eq!(line["type"], *kind, "{line}");
-        assert_eq!(line["raised_in"], *raised_in, "{line}");
-        assert_eq!(line["in_answer"], *in_answer, "{line}");
+        assert_eq!(line["all"]["type"], *kind, "{line}");
+        assert_eq!(line["all"]["raised_in"], *raised_in, "{line}");
+        assert_eq!(line["all"]["in_answer"], *in_answer, "{line}");
         assert_eq!(line["combined"], "one");
         assert_eq!(line["tracebacks"], 1);
     }
@@ -1557,50 +1568,50 @@ fn the_block_read_is_the_failure_and_not_the_answers_word_about_it() {
     );
     let caught = answer.task("caught");
     assert_sorted(caught, "wrong-library-call", "signature");
-    assert_eq!(caught["type"], "TypeError");
-    assert_eq!(caught["raised_in"], "library");
-    assert_eq!(caught["in_answer"], true);
+    assert_eq!(caught["all"]["type"], "TypeError");
+    assert_eq!(caught["all"]["raised_in"], "library");
+    assert_eq!(caught["all"]["in_answer"], true);
 
     let fallback = answer.task("fallback");
     assert_sorted(fallback, "wrong-library-call", "attribute-of-module");
-    assert_eq!(fallback["type"], "AttributeError");
+    assert_eq!(fallback["all"]["type"], "AttributeError");
 
     let guarded = answer.task("guarded");
     assert_sorted(guarded, "wrong-logic", "value-in-answer");
-    assert_eq!(guarded["type"], "IndexError");
+    assert_eq!(guarded["all"]["type"], "IndexError");
 
     let handled = answer.task("handled-path");
     assert_sorted(handled, "wrong-library-call", "attribute-of-module");
 
     let library = answer.task("library");
     assert_sorted(library, "wrong-logic", "value-in-library");
-    assert_eq!(library["type"], "ValueError");
-    assert_eq!(library["in_answer"], true);
+    assert_eq!(library["all"]["type"], "ValueError");
+    assert_eq!(library["all"]["in_answer"], true);
 
     let test = answer.task("test");
     assert_sorted(test, "wrong-logic", "outside-answer");
-    assert_eq!(test["type"], "KeyError");
+    assert_eq!(test["all"]["type"], "KeyError");
 
     let three = answer.task("three");
     assert_sorted(three, "unsorted", "unread-type");
-    assert_eq!(three["type"], "tablekit.errors.NoColumn");
+    assert_eq!(three["all"]["type"], "tablekit.errors.NoColumn");
 
     let planted = answer.task("planted");
     assert_sorted(planted, "wrong-logic", "double-raised");
-    assert_eq!(planted["raised_in"], "test");
-    assert_eq!(planted["in_answer"], true);
+    assert_eq!(planted["all"]["raised_in"], "test");
+    assert_eq!(planted["all"]["in_answer"], true);
 
     let called_back = answer.task("called-back");
     assert_sorted(called_back, "wrong-logic", "answer-raised");
-    assert_eq!(called_back["type"], "ValueError");
+    assert_eq!(called_back["all"]["type"], "ValueError");
 
     let test_held = answer.task("test-held");
     assert_sorted(test_held, "wrong-logic", "answer-raised");
-    assert_eq!(test_held["type"], "ValueError");
+    assert_eq!(test_held["all"]["type"], "ValueError");
 
     let refused = answer.task("refused-in-handler");
     assert_sorted(refused, "wrong-logic", "value-in-library");
-    assert_eq!(refused["type"], "ValueError");
+    assert_eq!(refused["all"]["type"], "ValueError");
 }
 
 /// **A frame of the one file is the test's by its name, or by standing
@@ -1828,12 +1839,12 @@ fn a_frame_of_the_one_file_is_the_tests_by_name_or_by_line() {
     let answer = sort("kinds", &records);
     let below = answer.task("below");
     assert_sorted(below, "wrong-logic", "outside-answer");
-    assert_eq!(below["raised_in"], "test");
-    assert_eq!(below["in_answer"], false);
+    assert_eq!(below["all"]["raised_in"], "test");
+    assert_eq!(below["all"]["in_answer"], false);
 
     let above = answer.task("above");
     assert_sorted(above, "wrong-logic", "value-in-answer");
-    assert_eq!(above["raised_in"], "answer");
+    assert_eq!(above["all"]["raised_in"], "answer");
 
     let between = answer.task("between");
     assert_eq!(between["classes"], json!({"wrong-logic": 2}));
@@ -1841,53 +1852,53 @@ fn a_frame_of_the_one_file_is_the_tests_by_name_or_by_line() {
 
     let listcomp = answer.task("listcomp-in-test");
     assert_sorted(listcomp, "wrong-logic", "outside-answer");
-    assert_eq!(listcomp["raised_in"], "test");
+    assert_eq!(listcomp["all"]["raised_in"], "test");
 
     let genexpr = answer.task("genexpr-in-answer");
     assert_sorted(genexpr, "wrong-logic", "value-in-answer");
-    assert_eq!(genexpr["raised_in"], "answer");
+    assert_eq!(genexpr["all"]["raised_in"], "answer");
 
     let lambda = answer.task("lambda-under-a-library");
     assert_sorted(lambda, "wrong-logic", "value-in-answer");
-    assert_eq!(lambda["raised_in"], "answer");
+    assert_eq!(lambda["all"]["raised_in"], "answer");
 
     let package = answer.task("test-package");
     assert_sorted(package, "wrong-logic", "outside-answer");
-    assert_eq!(package["raised_in"], "test");
-    assert_eq!(package["in_answer"], false);
+    assert_eq!(package["all"]["raised_in"], "test");
+    assert_eq!(package["all"]["in_answer"], false);
 
     let check = answer.task("check-then-answer");
     assert_sorted(check, "wrong-library-call", "signature");
-    assert_eq!(check["raised_in"], "answer");
-    assert_eq!(check["in_answer"], true);
+    assert_eq!(check["all"]["raised_in"], "answer");
+    assert_eq!(check["all"]["in_answer"], true);
 
     for name in NAMED {
         let line = answer.task(&format!("named/{name}"));
         assert_sorted(line, "wrong-logic", "outside-answer");
-        assert_eq!(line["raised_in"], "test");
+        assert_eq!(line["all"]["raised_in"], "test");
     }
 
     let runner = answer.task("runner-frame-last");
     assert_sorted(runner, "wrong-logic", "value-type");
-    assert_eq!(runner["raised_in"], "runner");
+    assert_eq!(runner["all"]["raised_in"], "runner");
 
     let call = answer.task("call-frame-last");
     assert_sorted(call, "wrong-logic", "value-type");
-    assert_eq!(call["raised_in"], "runner");
+    assert_eq!(call["all"]["raised_in"], "runner");
 
     let at_least = answer.task("at-the-least-test-line");
     assert_sorted(at_least, "wrong-logic", "value-in-answer");
-    assert_eq!(at_least["raised_in"], "answer");
+    assert_eq!(at_least["all"]["raised_in"], "answer");
 
     let module = answer.task("module-level-under-a-test");
     assert_sorted(module, "wrong-library-call", "import-name");
-    assert_eq!(module["raised_in"], "answer");
-    assert_eq!(module["in_answer"], true);
+    assert_eq!(module["all"]["raised_in"], "answer");
+    assert_eq!(module["all"]["in_answer"], true);
 
     let alone = answer.task("check-alone");
     assert_sorted(alone, "wrong-logic", "assertion");
-    assert_eq!(alone["raised_in"], "test");
-    assert_eq!(alone["in_answer"], false);
+    assert_eq!(alone["all"]["raised_in"], "test");
+    assert_eq!(alone["all"]["in_answer"], false);
 }
 
 /// **The runner's own word sorts nothing**: a traceback with no frame of
@@ -2024,19 +2035,19 @@ fn the_grammar_is_pythons_and_a_text_outside_it_is_not_guessed_at() {
     );
     let spans = answer.task("spans-lines");
     assert_sorted(spans, "wrong-logic", "assertion");
-    assert_eq!(spans["type"], "AssertionError");
+    assert_eq!(spans["all"]["type"], "AssertionError");
 
     assert_sorted(answer.task("marks"), "wrong-logic", "answer-raised");
 
     let repeated = answer.task("repeated");
     assert_sorted(repeated, "wrong-logic", "value-in-answer");
-    assert_eq!(repeated["type"], "RecursionError");
+    assert_eq!(repeated["all"]["type"], "RecursionError");
 
     let no_function = answer.task("no-function");
     assert_sorted(no_function, "unsorted", "unread-type");
-    assert_eq!(no_function["type"], "SyntaxError");
-    assert_eq!(no_function["raised_in"], "library");
-    assert_eq!(no_function["in_answer"], true);
+    assert_eq!(no_function["all"]["type"], "SyntaxError");
+    assert_eq!(no_function["all"]["raised_in"], "library");
+    assert_eq!(no_function["all"]["in_answer"], true);
 
     assert_sorted(
         answer.task("chain-line-with-no-empty-line-after"),
@@ -2055,22 +2066,24 @@ fn the_grammar_is_pythons_and_a_text_outside_it_is_not_guessed_at() {
         assert_sorted(line, "unsorted", "traceback-unread");
         assert_eq!(line["combined"], "one");
         assert_eq!(line["tracebacks"], 1);
-        assert!(line.get("type").is_none(), "{line}");
+        assert!(line["all"].get("type").is_none(), "{line}");
     }
     let cut = answer.task("cut");
     assert_sorted(cut, "unsorted", "traceback-cut");
-    assert!(cut.get("type").is_none(), "{cut}");
+    assert!(cut["all"].get("type").is_none(), "{cut}");
 }
 
-/// **A task with several tracebacks takes one class, by the combining
-/// order**: a wrong library call only where every traceback read is one,
-/// and otherwise the first of limit, wrong logic, environment and unsorted
-/// that any holds. The row is that of the first traceback of the class in
-/// the record's order, `combined` says which combining row gave it, and
-/// `classes` counts every traceback read, so the other order can be
-/// counted from the answer.
+/// **A task with several tracebacks takes one class under each of the two
+/// combining orders, and the answer gives both**: under `all` a wrong
+/// library call only where every traceback read is one, under `any` where
+/// any is, and otherwise the first of limit, wrong logic, environment and
+/// unsorted that any holds, in both. The row is that of the first traceback
+/// of the class in the record's order, `combined` says which combining row
+/// gave it, and `classes` counts every traceback read. A `class` line and a
+/// `rule` line count the tasks under each.
 ///
-/// Perturbations: put a wrong library call first in the order; put
+/// Perturbations: put a wrong library call first under `all`; put it last
+/// under `any`; count one order's tasks for the other; put
 /// environment before wrong logic; put unsorted before environment; put
 /// wrong logic before a limit; take the row of the last traceback of the
 /// class; say `agreed` of every task with several; count a class once
@@ -2127,9 +2140,11 @@ fn several_tracebacks_take_one_class_by_the_combining_order() {
     assert_eq!(agreed["classes"], json!({"wrong-library-call": 3}));
 
     let mixed = answer.task("call-and-logic");
-    assert_sorted(mixed, "wrong-logic", "value-in-answer");
+    assert_under("all", mixed, "wrong-logic", "value-in-answer");
+    assert_under("any", mixed, "wrong-library-call", "signature");
     assert_eq!(mixed["combined"], "precedence");
-    assert_eq!(mixed["type"], "KeyError");
+    assert_eq!(mixed["all"]["type"], "KeyError");
+    assert_eq!(mixed["any"]["type"], "TypeError");
     assert_eq!(mixed["tracebacks"], 4);
     assert_eq!(
         mixed["classes"],
@@ -2139,29 +2154,32 @@ fn several_tracebacks_take_one_class_by_the_combining_order() {
     for (task, class, rule) in [
         ("call-and-environment", "environment", "os-error"),
         ("call-and-unsorted", "unsorted", "unread-type"),
+        ("all-five", "limit", "memory"),
+    ] {
+        let line = answer.task(task);
+        assert_under("all", line, class, rule);
+        assert_under("any", line, "wrong-library-call", "signature");
+        assert_eq!(line["combined"], "precedence", "{line}");
+    }
+    for (task, class, rule) in [
         ("unsorted-and-environment", "environment", "os-error"),
         ("environment-and-logic", "wrong-logic", "assertion"),
         ("logic-and-limit", "limit", "memory"),
-        ("all-five", "limit", "memory"),
     ] {
         let line = answer.task(task);
         assert_sorted(line, class, rule);
         assert_eq!(line["combined"], "precedence", "{line}");
     }
-    let classes: Vec<(&str, u64)> = answer
-        .of("class")
-        .iter()
-        .map(|l| (l["class"].as_str().unwrap(), l["tasks"].as_u64().unwrap()))
-        .collect();
+    let classes: Vec<(&str, u64, u64)> = answer.of("class").into_iter().map(both).collect();
     assert_eq!(
         classes,
         [
-            ("wrong-library-call", 1),
-            ("wrong-logic", 2),
-            ("malformed", 0),
-            ("environment", 2),
-            ("limit", 2),
-            ("unsorted", 1),
+            ("wrong-library-call", 1, 5),
+            ("wrong-logic", 2, 1),
+            ("malformed", 0, 0),
+            ("environment", 2, 1),
+            ("limit", 2, 1),
+            ("unsorted", 1, 0),
         ]
     );
     let signature = answer
@@ -2171,10 +2189,11 @@ fn several_tracebacks_take_one_class_by_the_combining_order() {
         .unwrap();
     assert_eq!(
         (
-            signature["tasks"].as_u64(),
+            signature["tasks"]["all"].as_u64(),
+            signature["tasks"]["any"].as_u64(),
             signature["tracebacks"].as_u64()
         ),
-        (Some(0), Some(7)),
+        (Some(0), Some(4), Some(7)),
         "a row counts the tracebacks it sorted beside the tasks that name it"
     );
 }
@@ -2243,22 +2262,29 @@ fn no_line_carries_text_of_the_run_and_base_is_not_sorted() {
         .keys()
         .map(String::as_str)
         .collect();
-    let mut expected = vec![
-        "class",
+    let expected = [
+        "all",
+        "any",
         "classes",
         "combined",
-        "in_answer",
         "line",
-        "raised_in",
         "reply_reason",
-        "rule",
         "status",
         "task_id",
         "tracebacks",
-        "type",
     ];
-    expected.sort_unstable();
     assert_eq!(members, expected, "the members a task line may carry");
+    let sorted: Vec<&str> = line["all"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        sorted,
+        ["class", "in_answer", "raised_in", "rule", "type"],
+        "the members of a class under one order"
+    );
 
     let alone = sort("carried-without-base", &[without]);
     assert_eq!(alone.task("T/1"), line, "`base` moves no member");
@@ -2357,11 +2383,12 @@ fn a_message_that_holds_a_traceback_is_not_read_as_blocks() {
     for task in ["no-chain", "no-chain-first", "no-empty-line"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-logic", "answer-raised");
-        assert_eq!(line["type"], "RuntimeError");
+        assert_eq!(line["all"]["type"], "RuntimeError");
     }
     for task in ["beside-a-call", "child-beside-a-call"] {
         let line = answer.task(task);
-        assert_sorted(line, "unsorted", "traceback-unread");
+        assert_under("all", line, "unsorted", "traceback-unread");
+        assert_under("any", line, "wrong-library-call", "attribute-of-module");
         assert_eq!(line["combined"], "precedence");
         assert_eq!(line["tracebacks"], 2, "{line}");
         assert_eq!(
@@ -2482,29 +2509,32 @@ fn python_prints_these_forms_too() {
     for task in ["built-cause", "bare-cause"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-logic", "answer-raised");
-        assert_eq!(line["type"], "ValueError");
+        assert_eq!(line["all"]["type"], "ValueError");
     }
     let worker = answer.task("worker");
     assert_sorted(worker, "wrong-library-call", "attribute-of-module");
-    assert_eq!(worker["raised_in"], "library");
-    assert_eq!(worker["in_answer"], true);
+    assert_eq!(worker["all"]["raised_in"], "library");
+    assert_eq!(worker["all"]["in_answer"], true);
     assert_eq!(worker["tracebacks"], 1);
 
     let local = answer.task("local-type");
     assert_sorted(local, "wrong-logic", "answer-raised");
-    assert_eq!(local["type"], "task_func.<locals>.BadRows");
+    assert_eq!(local["all"]["type"], "task_func.<locals>.BadRows");
 
     let local = answer.task("local-type-in-library");
     assert_sorted(local, "unsorted", "unread-type");
-    assert_eq!(local["type"], "tablekit.frame.build.<locals>.Sealed");
+    assert_eq!(local["all"]["type"], "tablekit.frame.build.<locals>.Sealed");
 
     let other = answer.task("other-script");
     assert_sorted(other, "unsorted", "unread-type");
-    assert_eq!(other["type"], "tablekit.\u{0424}\u{0430}\u{0439}\u{043b}_1");
+    assert_eq!(
+        other["all"]["type"],
+        "tablekit.\u{0424}\u{0430}\u{0439}\u{043b}_1"
+    );
 
     let quoted = answer.task("quoted-path");
     assert_sorted(quoted, "wrong-logic", "value-in-library");
-    assert_eq!(quoted["raised_in"], "library");
+    assert_eq!(quoted["all"]["raised_in"], "library");
 
     for task in ["quoted-sentence", "quoted-sentence-last"] {
         assert_sorted(answer.task(task), "wrong-logic", "answer-raised");
@@ -2698,12 +2728,12 @@ fn a_name_of_the_answers_own_is_no_librarys() {
     ] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-logic", "own-name");
-        assert_eq!(line["raised_in"], "answer");
+        assert_eq!(line["all"]["raised_in"], "answer");
     }
     for task in ["of-self", "of-self-twice-on-the-line"] {
         let line = answer.task(task);
         assert_sorted(line, "unsorted", "attribute-of-self");
-        assert_eq!(line["raised_in"], "answer");
+        assert_eq!(line["all"]["raised_in"], "answer");
     }
     assert_eq!(
         answer.task("a-librarys-of-the-same-name")["classes"],
@@ -3044,18 +3074,18 @@ fn an_answers_helper_named_as_a_test_is_the_answers() {
     for task in ["check", "test-port", "set-up", "calls-on"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-library-call", "attribute-of-module");
-        assert_eq!(line["raised_in"], "answer");
-        assert_eq!(line["in_answer"], true);
+        assert_eq!(line["all"]["raised_in"], "answer");
+        assert_eq!(line["all"]["in_answer"], true);
     }
     for task in ["tests-own", "through-a-lambda"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-logic", "outside-answer");
-        assert_eq!(line["raised_in"], "test");
-        assert_eq!(line["in_answer"], false);
+        assert_eq!(line["all"]["raised_in"], "test");
+        assert_eq!(line["all"]["in_answer"], false);
     }
     let module = answer.task("from-the-module");
     assert_sorted(module, "wrong-logic", "double-raised");
-    assert_eq!(module["raised_in"], "test");
+    assert_eq!(module["all"]["raised_in"], "test");
 }
 
 /// A chain: each block after the first under the line that joins it.
@@ -3282,8 +3312,8 @@ fn a_second_failure_does_not_hide_a_wrong_call() {
     ] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-library-call", "attribute-of-module");
-        assert_eq!(line["type"], "AttributeError", "{line}");
-        assert_eq!(line["raised_in"], "answer", "{line}");
+        assert_eq!(line["all"]["type"], "AttributeError", "{line}");
+        assert_eq!(line["all"]["raised_in"], "answer", "{line}");
     }
     for (task, kind, raised_in) in [
         ("unbound-in-finally", "UnboundLocalError", "answer"),
@@ -3298,24 +3328,24 @@ fn a_second_failure_does_not_hide_a_wrong_call() {
     ] {
         let line = answer.task(task);
         assert_sorted(line, "unsorted", "two-failures");
-        assert_eq!(line["type"], kind, "{line}");
-        assert_eq!(line["raised_in"], raised_in, "{line}");
-        assert_eq!(line["in_answer"], true, "{line}");
+        assert_eq!(line["all"]["type"], kind, "{line}");
+        assert_eq!(line["all"]["raised_in"], raised_in, "{line}");
+        assert_eq!(line["all"]["in_answer"], true, "{line}");
         assert_eq!(line["classes"], json!({"unsorted": 1}), "{line}");
     }
     let second = answer.task("second-wrong-call");
     assert_sorted(second, "wrong-library-call", "signature");
-    assert_eq!(second["type"], "TypeError");
+    assert_eq!(second["all"]["type"], "TypeError");
 
     for task in ["plain-then-plain", "unsorted-then-plain"] {
         let plain = answer.task(task);
         assert_sorted(plain, "wrong-logic", "name-undefined");
-        assert_eq!(plain["type"], "UnboundLocalError");
+        assert_eq!(plain["all"]["type"], "UnboundLocalError");
     }
 
     let caught = answer.task("the-test-caught-it");
     assert_sorted(caught, "wrong-logic", "assertion");
-    assert_eq!(caught["in_answer"], false);
+    assert_eq!(caught["all"]["in_answer"], false);
 }
 
 /// **A helper named as a test that catches its own exception is read as
@@ -3472,8 +3502,8 @@ fn a_helper_named_as_a_test_that_catches_its_own_exception_is_the_answers() {
     );
     let module_level = answer.task("module-level");
     assert_sorted(module_level, "wrong-logic", "double-raised");
-    assert_eq!(module_level["type"], "AttributeError");
-    assert_eq!(module_level["raised_in"], "test");
+    assert_eq!(module_level["all"]["type"], "AttributeError");
+    assert_eq!(module_level["all"]["raised_in"], "test");
 
     // A block that another file's frame opens is read by itself, whatever
     // function of the answer's shares that frame's name: the test
@@ -3526,15 +3556,15 @@ fn a_helper_named_as_a_test_that_catches_its_own_exception_is_the_answers() {
     for task in ["said-again", "fell-back", "both"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-library-call", "attribute-of-module");
-        assert_eq!(line["type"], "AttributeError", "{line}");
-        assert_eq!(line["raised_in"], "answer", "{line}");
-        assert_eq!(line["in_answer"], true, "{line}");
+        assert_eq!(line["all"]["type"], "AttributeError", "{line}");
+        assert_eq!(line["all"]["raised_in"], "answer", "{line}");
+        assert_eq!(line["all"]["in_answer"], true, "{line}");
     }
     for task in ["tests-own", "kept"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-logic", "assertion");
-        assert_eq!(line["raised_in"], "test", "{line}");
-        assert_eq!(line["in_answer"], false, "{line}");
+        assert_eq!(line["all"]["raised_in"], "test", "{line}");
+        assert_eq!(line["all"]["in_answer"], false, "{line}");
     }
 }
 
@@ -3646,22 +3676,22 @@ fn a_testing_package_the_answer_calls_is_a_librarys() {
     for task in ["under-the-answer", "under-the-answer-in-the-other-part"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-library-call", "signature");
-        assert_eq!(line["raised_in"], "library", "{line}");
-        assert_eq!(line["in_answer"], true, "{line}");
+        assert_eq!(line["all"]["raised_in"], "library", "{line}");
+        assert_eq!(line["all"]["in_answer"], true, "{line}");
     }
     let deeper = answer.task("deeper-under-the-answer");
     assert_sorted(deeper, "wrong-library-call", "attribute-of-object");
-    assert_eq!(deeper["raised_in"], "library");
+    assert_eq!(deeper["all"]["raised_in"], "library");
 
     let under_a_test = answer.task("under-a-test");
     assert_sorted(under_a_test, "wrong-logic", "outside-answer");
-    assert_eq!(under_a_test["raised_in"], "test");
+    assert_eq!(under_a_test["all"]["raised_in"], "test");
 
     for task in ["under-a-library", "the-test-package-under-the-answer"] {
         let line = answer.task(task);
         assert_sorted(line, "wrong-logic", "double-raised");
-        assert_eq!(line["raised_in"], "test", "{line}");
-        assert_eq!(line["in_answer"], true, "{line}");
+        assert_eq!(line["all"]["raised_in"], "test", "{line}");
+        assert_eq!(line["all"]["in_answer"], true, "{line}");
     }
 }
 
@@ -3695,6 +3725,73 @@ fn a_text_that_ends_inside_a_quoted_part_is_unread() {
     for task in ["open", "open-after-one-closed"] {
         let line = answer.task(task);
         assert_sorted(line, "unsorted", "traceback-unread");
-        assert!(line.get("type").is_none(), "{line}");
+        assert!(line["all"].get("type").is_none(), "{line}");
     }
+}
+
+/// **An operating system's error the answer raises itself is its logic,
+/// and one a call raised is the world's**, on the Planner's ruling of
+/// 2026-12-24. The answer's own `raise` with nothing before it is
+/// `answer-raised`, and so is one with `from None`, whose text shows no
+/// call before it. Where the answer caught what a call raised and raised
+/// its own over it, the call's block is the one read: the system's refusal
+/// stays `os-error`, and a key of the answer's own that was missing is
+/// `value-in-answer`. An error a library raised is `os-error` too.
+///
+/// Perturbations: try `os-error` before `answer-raised` and the first three
+/// fail; read the last block of a chain always and the two chains fail;
+/// read a `raise` in a library's frame as the answer's and the last fails.
+/// Each watched.
+#[test]
+fn an_os_error_the_answer_raises_is_its_logic() {
+    let own = "raise FileNotFoundError(path)";
+    let refused = "FileNotFoundError: rows.csv";
+    let over = |source: &str, first: &str| {
+        chain(
+            &block(&[answer_frame(source)], first),
+            &[(DURING, &in_answer(own, refused))],
+        )
+    };
+    let answer = sort(
+        "os-raised",
+        &[
+            failed("alone", &[in_answer(own, refused)]),
+            failed(
+                "after-a-colon",
+                &[in_answer(
+                    "if not found: raise IOError(path)",
+                    "OSError: rows.csv",
+                )],
+            ),
+            failed(
+                "from-none",
+                &[in_answer(
+                    "raise PermissionError(path) from None",
+                    "PermissionError: rows.csv",
+                )],
+            ),
+            failed(
+                "over-the-system",
+                &[over(
+                    "with open(path) as handle:",
+                    "FileNotFoundError: [Errno 2] No such file or directory: 'rows.csv'",
+                )],
+            ),
+            failed(
+                "over-a-key",
+                &[over("path = places['rows']", "KeyError: 'rows'")],
+            ),
+            failed(
+                "by-a-library",
+                &[in_library("raise FileNotFoundError(path)", refused)],
+            ),
+        ],
+    );
+    for task in ["alone", "after-a-colon", "from-none"] {
+        assert_sorted(answer.task(task), "wrong-logic", "answer-raised");
+    }
+    for task in ["over-the-system", "by-a-library"] {
+        assert_sorted(answer.task(task), "environment", "os-error");
+    }
+    assert_sorted(answer.task("over-a-key"), "wrong-logic", "value-in-answer");
 }

@@ -1,4 +1,4 @@
-//! The failure sort, per `weaver-analysis-Spec` section 10 as of 2026-12-24:
+//! The failure sort, per `weaver-analysis-Spec` section 10 as of 2026-12-26:
 //! a scored run's failed tasks, each sorted to one class by a closed table,
 //! on the operator's purpose of that date, to part a wrong library call from
 //! wrong logic.
@@ -29,7 +29,7 @@ use crate::header::RecordRead;
 
 /// The date of the table, written on the `total` line so an answer names
 /// the rules that gave it.
-pub const TABLE: &str = "2026-12-24";
+pub const TABLE: &str = "2026-12-26";
 
 /// The six classes, in the order the answer counts them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,20 +64,32 @@ impl Class {
     }
 }
 
-/// **The combining order**: a task whose tracebacks sort to more than one
-/// class takes the first of these that any of them holds. A wrong library
-/// call is last, so a task is one only where every traceback read is one:
-/// that is the task a lookup of the library's documents could turn by
-/// itself, and any other failure leaves it failing when every call is
-/// mended. A limit comes first, since it ended the run; a settled fault of
+/// **The two combining orders**: a task whose tracebacks sort to more than
+/// one class takes the first of an order that any of them holds, and the
+/// answer gives both, on the Planner's ruling of 2026-12-24 that neither is
+/// the headline alone.
+///
+/// Under `all` a wrong library call is last, so a task is one only where
+/// every traceback read is one: that is the task a lookup of the library's
+/// documents could turn by itself, and any other failure leaves it failing
+/// when every call is mended. Under `any` it is first, so a task is one
+/// where any traceback is: the task whose answer called a library wrongly,
+/// whatever else it did. The others stand in one order in both. A limit comes first, since it ended the run; a settled fault of
 /// the answer's logic comes before a refusal of the test's world; and a
 /// failure that was read comes before one that was not.
-pub const PRECEDENCE: [Class; 5] = [
+pub const ALL_ORDER: [Class; 5] = [
     Class::Limit,
     Class::WrongLogic,
     Class::Environment,
     Class::Unsorted,
     Class::WrongLibraryCall,
+];
+pub const ANY_ORDER: [Class; 5] = [
+    Class::WrongLibraryCall,
+    Class::Limit,
+    Class::WrongLogic,
+    Class::Environment,
+    Class::Unsorted,
 ];
 
 /// One row of the table: its name, which the answer carries, and its class.
@@ -101,8 +113,8 @@ const EXIT: Row = row("exit", Class::Unsorted);
 const LIBRARY_ASSERTION: Row = row("library-assertion", Class::Unsorted);
 const ASSERTION: Row = row("assertion", Class::WrongLogic);
 const MEMORY: Row = row("memory", Class::Limit);
-const OS_ERROR: Row = row("os-error", Class::Environment);
 const ANSWER_RAISED: Row = row("answer-raised", Class::WrongLogic);
+const OS_ERROR: Row = row("os-error", Class::Environment);
 const OUTSIDE_ANSWER: Row = row("outside-answer", Class::WrongLogic);
 const TEST_DOUBLE: Row = row("test-double", Class::Environment);
 const DOUBLE_RAISED: Row = row("double-raised", Class::WrongLogic);
@@ -142,8 +154,8 @@ pub const ROWS: [Row; 33] = [
     LIBRARY_ASSERTION,
     ASSERTION,
     MEMORY,
-    OS_ERROR,
     ANSWER_RAISED,
+    OS_ERROR,
     OUTSIDE_ANSWER,
     TEST_DOUBLE,
     DOUBLE_RAISED,
@@ -911,11 +923,15 @@ fn traceback_row(block: &Block, raising: Kind, in_answer: bool, own: &BTreeSet<S
     if kind == "MemoryError" {
         return MEMORY;
     }
-    if OS_TYPES.contains(&kind) {
-        return OS_ERROR;
-    }
+    // Before the operating system's types, on the Planner's ruling of
+    // 2026-12-24: one the answer raises itself is its logic. Where a call
+    // raised first and the answer raised over it, the chain is read at the
+    // call's block ([`read_chain`]) and never here.
     if raising == Kind::Answer && source.is_some_and(|source| raises(source, kind)) {
         return ANSWER_RAISED;
+    }
+    if OS_TYPES.contains(&kind) {
+        return OS_ERROR;
     }
     if !in_answer {
         return OUTSIDE_ANSWER;
@@ -984,17 +1000,11 @@ fn traceback_row(block: &Block, raising: Kind, in_answer: bool, own: &BTreeSet<S
     UNREAD_TYPE
 }
 
-/// One task's line of the answer.
+/// A task's class under one combining order, and the row that gave it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Task {
-    /// Always `task`, telling this line from a count.
-    pub line: &'static str,
-    pub task_id: String,
-    pub status: String,
+pub struct Sorted {
     pub class: &'static str,
     pub rule: &'static str,
-    /// The combining row: `status`, `none`, `one`, `agreed` or `precedence`.
-    pub combined: &'static str,
     /// The exception's type, where a traceback gave the row and was parsed.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
@@ -1002,12 +1012,71 @@ pub struct Task {
     pub raised_in: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub in_answer: Option<bool>,
+}
+
+impl Sorted {
+    /// By a row no parsed traceback gave.
+    fn by(row: Row) -> Self {
+        Sorted {
+            class: row.class.name(),
+            rule: row.rule,
+            kind: None,
+            raised_in: None,
+            in_answer: None,
+        }
+    }
+
+    /// The first class of an order that a traceback read holds, by the row
+    /// of the first of them in that class.
+    fn first_of(order: [Class; 5], read: &[Read]) -> Self {
+        let first = order
+            .into_iter()
+            .find_map(|class| read.iter().find(|one| one.row.class == class))
+            .expect("a traceback row's class is one each order names");
+        let mut sorted = Sorted::by(first.row);
+        if let Some((kind, raised_in, in_answer)) = &first.seen {
+            sorted.kind = Some(kind.clone());
+            sorted.raised_in = Some(raised_in);
+            sorted.in_answer = Some(*in_answer);
+        }
+        sorted
+    }
+}
+
+/// A count of tasks under each combining order, side by side.
+#[derive(Serialize)]
+struct Both {
+    all: usize,
+    any: usize,
+}
+
+impl Both {
+    fn of(tasks: &[Task], holds: impl Fn(&Sorted) -> bool) -> Self {
+        Both {
+            all: tasks.iter().filter(|task| holds(&task.all)).count(),
+            any: tasks.iter().filter(|task| holds(&task.any)).count(),
+        }
+    }
+}
+
+/// One task's line of the answer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Task {
+    /// Always `task`, telling this line from a count.
+    pub line: &'static str,
+    pub task_id: String,
+    pub status: String,
+    /// The combining row: `status`, `none`, `one`, `agreed` or `precedence`.
+    pub combined: &'static str,
+    /// The class under [`ALL_ORDER`].
+    pub all: Sorted,
+    /// The class under [`ANY_ORDER`], which can differ from the other only
+    /// where `combined` is `precedence`.
+    pub any: Sorted,
     /// The tracebacks read, where any was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tracebacks: Option<usize>,
-    /// How many of them sorted to each class, so the tasks holding any
-    /// wrong library call are counted from the answer without a second
-    /// sort.
+    /// How many of them sorted to each class.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub classes: Option<BTreeMap<&'static str, usize>>,
     /// The record's own, carried and never read by a row.
@@ -1019,7 +1088,7 @@ pub struct Task {
 struct ClassLine {
     line: &'static str,
     class: &'static str,
-    tasks: usize,
+    tasks: Both,
 }
 
 #[derive(Serialize)]
@@ -1027,7 +1096,7 @@ struct RuleLine {
     line: &'static str,
     rule: &'static str,
     class: &'static str,
-    tasks: usize,
+    tasks: Both,
     tracebacks: usize,
 }
 
@@ -1057,11 +1126,7 @@ impl Sorting {
             lines.push(text(&ClassLine {
                 line: "class",
                 class: class.name(),
-                tasks: self
-                    .tasks
-                    .iter()
-                    .filter(|task| task.class == class.name())
-                    .count(),
+                tasks: Both::of(&self.tasks, |sorted| sorted.class == class.name()),
             }));
         }
         for row in ROWS {
@@ -1069,11 +1134,7 @@ impl Sorting {
                 line: "rule",
                 rule: row.rule,
                 class: row.class.name(),
-                tasks: self
-                    .tasks
-                    .iter()
-                    .filter(|task| task.rule == row.rule)
-                    .count(),
+                tasks: Both::of(&self.tasks, |sorted| sorted.rule == row.rule),
                 tracebacks: self.tracebacks.get(row.rule).copied().unwrap_or(0),
             }));
         }
@@ -1174,19 +1235,14 @@ fn sort_record(
         line: "task",
         task_id,
         status,
-        class: "",
-        rule: "",
         combined: "status",
-        kind: None,
-        raised_in: None,
-        in_answer: None,
+        all: Sorted::by(by_status.unwrap_or(NO_TRACEBACK)),
+        any: Sorted::by(by_status.unwrap_or(NO_TRACEBACK)),
         tracebacks: None,
         classes: None,
         reply_reason,
     };
-    if let Some(row) = by_status {
-        task.class = row.class.name();
-        task.rule = row.rule;
+    if by_status.is_some() {
         return Ok(task);
     }
     // The least line of any frame that is the test's by name, over every
@@ -1219,32 +1275,17 @@ fn sort_record(
         *counted.entry(one.row.rule).or_default() += 1;
     }
     if read.is_empty() {
-        task.class = NO_TRACEBACK.class.name();
-        task.rule = NO_TRACEBACK.rule;
         task.combined = "none";
         return Ok(task);
     }
     let held: BTreeSet<Class> = read.iter().map(|one| one.row.class).collect();
-    let class = PRECEDENCE
-        .into_iter()
-        .find(|class| held.contains(class))
-        .expect("a traceback row's class is one the precedence names");
-    let first = read
-        .iter()
-        .find(|one| one.row.class == class)
-        .expect("the class is one a traceback holds");
-    task.class = class.name();
-    task.rule = first.row.rule;
+    task.all = Sorted::first_of(ALL_ORDER, &read);
+    task.any = Sorted::first_of(ANY_ORDER, &read);
     task.combined = match (read.len(), held.len()) {
         (1, _) => "one",
         (_, 1) => "agreed",
         _ => "precedence",
     };
-    if let Some((kind, raised_in, in_answer)) = &first.seen {
-        task.kind = Some(kind.clone());
-        task.raised_in = Some(raised_in);
-        task.in_answer = Some(*in_answer);
-    }
     task.tracebacks = Some(read.len());
     let mut classes = BTreeMap::new();
     for one in &read {
