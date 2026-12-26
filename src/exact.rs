@@ -21,7 +21,8 @@ use serde_json::value::RawValue;
 /// **Two are equal by value**: an object by its members whatever their
 /// order, a string by its characters whatever its escapes, and a number by
 /// [`Number`]'s rule. A key given twice is read as its last, as
-/// `serde_json` reads one.
+/// `serde_json` reads one: a verb that compares refuses one before it asks
+/// (`capture::read`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Json {
     Null,

@@ -379,3 +379,139 @@ fn each_input_is_said_by_its_name() {
         );
     }
 }
+
+const SUM: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+const OTHER_SUM: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+
+/// **A key given twice in what is compared refuses, naming the key and the
+/// member**, under `compare` and `compare-runs`, at any depth, on either side
+/// and where both sides give it alike. Until 2026-12-26 the last was read and
+/// each pair here compared. **A key given twice that neither verb compares is
+/// no ground**, and neither is one name in two objects.
+///
+/// Perturbations: search a member's own names and nothing beneath them, pass
+/// a list over, ask nothing of the payload's own names, or compare the keys
+/// as spelled, and this fails. Each watched.
+#[test]
+fn a_key_given_twice_in_what_is_compared_refuses() {
+    let scratch = Scratch::new("twice");
+    let laid = |more: &str| {
+        format!(
+            r#","loops":[{{"name":"l","file":"/srv/l",{more}"sha256":"{SUM}","max_decodes":8}}]"#
+        )
+    };
+    let load = |composer: &str, more: &str| {
+        line(
+            "r",
+            1,
+            "",
+            "load",
+            "",
+            &format!(r#"{{"composer":{composer},"state_member":true{more}}}"#),
+        )
+    };
+    let plain = r#"{"binary":"w","x":{"a":2}}"#;
+    let twice = r#"{"binary":"w","x":{"a":1,"a":2}}"#;
+    // Each load, the load it was read as, and what the refusal names.
+    let cases = [
+        (
+            load(r#"{"binary":"v","binary":"w","x":{"a":2}}"#, ""),
+            load(plain, ""),
+            "composer",
+            "binary",
+        ),
+        (load(twice, ""), load(plain, ""), "composer", "a"),
+        (
+            load(r#"{"binary":"w","x":{"\u0061":1,"a":2}}"#, ""),
+            load(plain, ""),
+            "composer",
+            "a",
+        ),
+        (load(twice, ""), load(twice, ""), "composer", "a"),
+        (
+            load(plain, &laid(r#""max_decodes":3,"#)),
+            load(plain, &laid("")),
+            "loops",
+            "max_decodes",
+        ),
+        (
+            load(plain, &laid(&format!(r#""sha256":"{OTHER_SUM}","#))),
+            load(plain, &laid("")),
+            "loops",
+            "sha256",
+        ),
+        (
+            load(plain, r#","composer":{"binary":"w","x":{"a":2}}"#),
+            load(plain, ""),
+            "composer",
+            "composer",
+        ),
+    ];
+    let serving = |load: &str| load.to_owned() + &turn("r", r#""t-1""#, 2, "") + &unload("r");
+    let replay = |load: &str| {
+        load.to_owned()
+            + &line(
+                "r",
+                2,
+                r#""t-1""#,
+                "residual.column",
+                "",
+                r#"{"position":4,"values":[[0.5]]}"#,
+            )
+            + &line(
+                "r",
+                3,
+                r#""t-1""#,
+                "model.measurement",
+                "",
+                r#"{"output_tokens":[7]}"#,
+            )
+    };
+    type Record<'a> = &'a dyn Fn(&str) -> String;
+    let verbs: [(&str, Record); 2] = [("compare-runs", &serving), ("compare", &replay)];
+    for (name, record) in verbs {
+        let run = |left: &str, right: &str| {
+            let left = scratch.write("left.ndjson", record(left));
+            let right = scratch.write("right.ndjson", record(right));
+            verb(&[name, &left, &right])
+        };
+        // What neither verb reads may stand twice, and one name may stand in
+        // two objects.
+        let unread = load(
+            r#"{"binary":"w","x":{"a":2},"y":[{"a":1},{"a":1}]}"#,
+            r#","new":1,"new":2"#,
+        );
+        let same = String::from_utf8(run(&unread, &unread).stdout).unwrap();
+        assert!(same.contains(r#""verdict":"identical""#), "{name}: {same}");
+        for (left, right, member, key) in &cases {
+            for (left, right) in [(left, right), (right, left)] {
+                let out = run(left, right);
+                let said = said(&out);
+                assert!(
+                    !out.status.success() && out.stdout.is_empty(),
+                    "{name}: {out:?}"
+                );
+                assert!(said.starts_with(r#"{"incomparable":"#), "{name}: {said}");
+                assert!(
+                    said.contains(&format!("load names the {member} ")),
+                    "{name}: {said}"
+                );
+                assert!(
+                    said.contains(&format!(r#"gives the key \"{key}\" twice"#)),
+                    "{name}: {said}"
+                );
+            }
+        }
+    }
+    // A sampling names its turn, and a verb that compares nothing reads on.
+    let odd = serving(&load(plain, "")).replace(r#""seed":"7""#, r#""seed":"8","seed":"7""#);
+    let odd = scratch.write("odd.ndjson", odd);
+    let clean = scratch.write("clean.ndjson", serving(&load(plain, "")));
+    let said = said(&verb(&["compare-runs", &clean, &odd]));
+    assert!(
+        said.contains(r#"model.request in turn t-1 names the sampling {"#)
+            && said.contains(r#"gives the key \"seed\" twice"#),
+        "{said}"
+    );
+    assert!(verb(&["runs", &odd]).status.success());
+}

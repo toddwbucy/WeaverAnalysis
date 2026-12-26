@@ -525,6 +525,8 @@ each object so:
   the order in which names are first read is the order of the members read;
 - a member of the envelope that is not known and is given twice is one member too.
 
+A verb that compares refuses a key given twice in what it compares (section 5).
+
 Until that date the walk counted each, `payload.novel` with a count of 2 on one line,
 and under a carried path took both as crossed where one did (issue #53). The line does
 not say that a key stood twice.
@@ -1211,10 +1213,10 @@ cannot refuses the same way**: a `null`, which TOML has no spelling for, and a n
 past the declaration's integer, a seed past `i64::MAX` among them per
 `determinism-matrix-Spec` section 4. **So does a number that is no integer**, as of
 2026-12-26: the seed, the ceiling and the capacity are the numbers derived, each an
-integer, and a float would be declared as the nearest value its type holds. Completeness is claim-relative here exactly as it
-is at input identity, and the claim is the whole declaration. The rule reaches the
-derived members alone - the fixed and analyst-supplied members below come from no record
-and refuse on no absence.
+integer, and a float would be declared as the nearest value its type holds. Completeness
+is claim-relative here exactly as it is at input identity, and the claim is the whole
+declaration. The rule reaches the derived members alone - the fixed and analyst-supplied
+members below come from no record and refuse on no absence.
 
 ```graph
 node: analysis-declaration-derives-from-the-record
@@ -2248,6 +2250,31 @@ from: weaver-analysis
 to: analysis-member-not-read-refuses
 ```
 
+**A key given twice in what is compared refuses, as of 2026-12-26**, on the planning
+seat's ruling of that date, under `compare` and `compare-runs`. JSON does not say which
+of the two is meant, and until that date the last was read with nothing said, so a laid
+loop with `"max_decodes":3,"max_decodes":8` agreed with one of `8`, and one with two
+`sha256` keys with a loop of the second sum.
+- **It holds of each member listed above**, at any depth beneath it, and of the member
+  itself where its payload gives it twice. Two spellings of one key are one key.
+- **It is said as a member that does not read is**, by the one reading and in the same
+  order, before anything is compared: "{kind} in turn {turn} names the {member} {text}
+  and gives the key {key} twice, so which of the two is meant is not known and the pair
+  cannot be compared". The text and the key are bounded the same way. A member that also
+  does not read is said as that.
+- **A key the payload holds twice and neither verb compares is no ground.** Nor does a
+  verb that compares nothing refuse: there the last is the member, by section 2's rule.
+
+```graph
+node: analysis-a-key-given-twice-refuses
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-key-given-twice-refuses
+```
+
 **Numbers compare by their exact value, as of 2026-12-26**, on the planning seat's
 ruling of 2026-12-24. `serde_json`'s value holds a number as a `u64`, an `i64` or the
 float nearest it, so `18446744073709551616` and `18446744073709551617` were one value,
@@ -2615,14 +2642,14 @@ laid loops, or that its sum be the sum of the laid loop of its name: that is the
 to hold, and both are compared here, each by its own rule. It does not hold a cap to its
 range. **It does not compare an entry's other members as spelled.** They compare by
 value, a number by its exact one, as a composer's other members do, so two spellings of
-one value agree. A key given twice in an entry is read as its last, as in a composer. It
-sets no bound on `laid_loop_files`, which holds one entry for each laid loop at most,
-and the agent lays 8 at most. **The two lists are paired in one pass**, each being in
-name order, so a record of many thousands of loops costs their sum and not their
-product. `runs` does not splice `loops`. And it has no record of the agent's to stand on
-in `compare`: at the commit above a diagnostic run lays no loop and writes no `loops`,
-so the rule is held there by records built in the test, so that the two verbs do not
-part on it.
+one value agree. A key given twice in an entry refuses, as in a composer ("A key given
+twice" above). It sets no bound on `laid_loop_files`, which holds one entry for each
+laid loop at most, and the agent lays 8 at most. **The two lists are paired in one
+pass**, each being in name order, so a record of many thousands of loops costs their sum
+and not their product. `runs` does not splice `loops`. And it has no record of the
+agent's to stand on in `compare`: at the commit above a diagnostic run lays no loop and
+writes no `loops`, so the rule is held there by records built in the test, so that the
+two verbs do not part on it.
 
 ```graph
 node: analysis-laid-loops-match-by-their-sha256
@@ -3111,6 +3138,12 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - each input is said by its own name, on both roads.
   `derive`, `read`, `field` and `lens` say it by the same call, and no test watches
   those four.
+- A key given twice in what is compared refuses under both verbs, as of 2026-12-26
+  (`tests/unread.rs`): in a composer, beneath one, in a laid loop, in a sampling, in two
+  spellings, and as a member its payload gives twice, on either side and on both alike,
+  with a repeated key no comparison reads as the guard. Watched to fail when a member's
+  own depth alone is searched, when a list is not, when the payload's own names are not,
+  and when the key is compared as spelled.
 - What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
   - every verb but `lens`, `bar`, `failures` and `compare-cells` names it once and last
     with a count, `stages` among them, watched to fail when either road leaves a line
@@ -4115,6 +4148,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/lineage.rs`, `src/selection.rs`, `src/field.rs`, `tests/driver.rs`, `tests/objects.rs` |
 | `analysis-a-line-not-read-is-said` | perturbation: `src/input.rs`, `src/record.rs`, `src/stream.rs`, `src/main.rs`, `tests/unread.rs`, `tests/dropped.rs`, `tests/objects.rs` |
+| `analysis-a-key-given-twice-refuses` | perturbation: `src/capture.rs`, `tests/unread.rs` |
 | `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/stream.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
