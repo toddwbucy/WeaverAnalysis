@@ -2218,8 +2218,9 @@ choice with its reason:
   float's range, `1e999`, is a member that does not read, though its value could be
   held. To take it would be another act.
 - **One pair is said to differ that does not**: two spellings of one value whose
-  exponent is past 128 bits, which only a value below any float's least can be. It is a
-  refusal and never a false match, and no writer known makes one.
+  exponent, as written or with the digits' offset added, is past 128 bits, which only a
+  value below any float's least can be. It is a refusal and never a false match, and no
+  writer known makes one.
 
 **Where a number is compared otherwise, on its own ground**, each looked at on
 2026-12-26 and left:

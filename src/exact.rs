@@ -160,10 +160,11 @@ struct Decimal<'a> {
 #[derive(Debug, PartialEq, Eq)]
 enum Point<'a> {
     At(i128),
-    /// The exponent is past an `i128`, which only a value far below any
-    /// float's least can be and still read. It is held as spelled, with the
-    /// digits' own offset, so two such are equal only where both agree: of
-    /// one value spelled two ways there, the answer is that they differ.
+    /// The exponent is past an `i128`, as written or once the digits' offset
+    /// is added to it, which only a value far below any float's least can be
+    /// and still read. It is held as spelled, with the digits' own offset, so
+    /// two such are equal only where both agree: of one value spelled two
+    /// ways there, the answer is that they differ.
     Past(&'a str, i128),
 }
 
@@ -263,6 +264,12 @@ mod tests {
         assert_eq!(json(past), json(past));
         assert_ne!(json(past), json(&past.replacen('1', "2", 1)));
         assert_ne!(json(past), json(&past.replacen('1', "10", 1)));
+        // So is one whose exponent as written fits, and passes an i128 only
+        // once the digits' offset is added: these two are one value.
+        assert_ne!(
+            json("0.01e-170141183460469231731687303715884105728"),
+            json("0.001e-170141183460469231731687303715884105727")
+        );
     }
 
     /// **The rest of a value compares as it did**, and what `serde_json`
