@@ -38,7 +38,8 @@ use serde_json::value::RawValue;
 /// written here: the trait asks the input for a map, which a JSON array is
 /// not, and hands the map to that function. With `serialize` the type's
 /// `Serialize`, which the attribute moves the same way, is handed back
-/// unchanged.
+/// unchanged. A value of another shape is refused in the derive's own words,
+/// `expected struct Election`, so no refusal of one is reworded.
 ///
 /// [`Event`] needs none: it flattens its envelope, and a flattened struct is
 /// read as a map already.
@@ -50,7 +51,7 @@ macro_rules! object_only {
                 impl<'de> serde::de::Visitor<'de> for Object {
                     type Value = $name;
                     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                        f.write_str("an object")
+                        f.write_str(concat!("struct ", stringify!($name)))
                     }
                     fn visit_map<A: serde::de::MapAccess<'de>>(
                         self,

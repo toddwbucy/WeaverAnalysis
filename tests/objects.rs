@@ -225,6 +225,39 @@ fn an_election_that_is_an_array_is_malformed() {
     assert!(serde_json::from_str::<Election>(entry).is_err());
 }
 
+/// **A member that is no object refuses in the words it had**: the ground
+/// names the struct that was expected, as a derived reading of it says. The
+/// words are read by a caller of the refusal, and none is reworded.
+///
+/// Perturbation: say "an object" for what was expected and each fails.
+/// Watched.
+#[test]
+fn a_member_that_is_no_object_refuses_in_the_words_it_had() {
+    use weaver_analysis::selection::Election;
+    let said = |text: &str| {
+        serde_json::from_str::<Election>(text)
+            .expect_err("no object")
+            .to_string()
+    };
+    assert_eq!(
+        said(r#""x""#),
+        r#"invalid type: string "x", expected struct Election at line 1 column 3"#
+    );
+    let entry = said(r#"{"all_kinds":false,"keys":[7]}"#);
+    assert!(
+        entry.starts_with("invalid type: integer `7`, expected struct ElectedKind at "),
+        "{entry}"
+    );
+    let events = parse_record(&line("r-b", 0, "load", r#"{"lineage":"x"}"#));
+    let refusal = weaver_analysis::lineage::chain(&events).expect_err("a string names nothing");
+    assert!(
+        refusal.ends_with(
+            r#"load.lineage is malformed: invalid type: string "x", expected struct Named at line 1 column 3"#
+        ),
+        "{refusal}"
+    );
+}
+
 /// **A `score` that is an array is no verdict, and neither is one whose
 /// `ratio` is an array**, at the top of a record's `score` event and as a
 /// member of another value alike.

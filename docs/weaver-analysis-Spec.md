@@ -436,9 +436,11 @@ event of a kind not known (issue #54). Each choice, with its reason:
   holds by its form and which is no step there. A kind spelled `*` is `\*`, and is not
   the kinds past a bound.
 
-**A key given twice in one object is one member, the last, as of 2026-12-24.** Every
-other reading of the record keeps the last: a map read by `serde_json` holds the last
-value given under a key, and `value_at` reads a key path through such a map. So of
+**A key given twice in one object is one member, the last, as of 2026-12-24.** A reading
+through a map keeps the last: a map read by `serde_json` holds the last value given under
+a key, and `value_at` reads a key path through such a map. A reading into a struct
+refuses a member of its own given twice, as a `load.tee` with two `all_kinds` is
+malformed and a line with two `payload`s is no event. The walk keeps the last. So of
 `{"novel":1,"novel":2}` the `2` is the member and the `1` is none, and the walk reads
 each object so:
 - the member is counted once, and what is named beneath it is the last value's;

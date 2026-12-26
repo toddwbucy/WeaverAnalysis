@@ -36,7 +36,7 @@
 //! **A key is spelled so that it is never read as the path's own marks**, as
 //! of 2026-12-24 ([`spelled`]): a `\` stands before each `\`, `.`, `*`, `[`
 //! and `(` a key holds. **A key given twice in one object is one member, the
-//! last**, as every other reading of the record has it ([`each_member`]).
+//! last**, as every reading through a map has it ([`each_member`]).
 //!
 //! **A preload counts beside its projection.** What crossed is not dropped,
 //! and only the projection knows what crossed, event by event, so
@@ -777,10 +777,11 @@ fn members<'a>(object: &'a RawValue, each: impl FnMut(Cow<'a, str>, &'a RawValue
 
 /// **A key given twice in one object is one member, the last**, per
 /// `weaver-analysis-Spec` section 2 as of 2026-12-24, which is what every
-/// other reading of the record keeps: a map read by `serde_json` holds the
-/// last value given under a key, and `record::value_at` reads a path through
-/// such a map, so of `{"novel":1,"novel":2}` the `2` is the member and the
-/// `1` is none. Until that date the walk counted each, `payload.novel` twice
+/// reading through a map keeps: a map read by `serde_json` holds the last
+/// value given under a key, and `record::value_at` reads a path through such
+/// a map, so of `{"novel":1,"novel":2}` the `2` is the member and the `1` is
+/// none. A reading into a struct is no such reading: it refuses a member of
+/// its own given twice. Until that date the walk counted each, `payload.novel` twice
 /// on one line, and under a path a preload carried took both as crossed
 /// where one did (this repository's issue #53).
 ///
@@ -1300,8 +1301,10 @@ mod tests {
     /// **An event passed over for want of a `session` is said where the
     /// reader asks one, and only there**: an event of a kind the crate knows
     /// that holds no `session`, one that is no string, a `null`, or two, is
-    /// counted under `(no session)`, which is each line `record.rs` does not
-    /// read for it. Its members are named beside the mark as before. An
+    /// counted under `(no session)`. That is the one fault of an envelope
+    /// said here: an event `record.rs` does not read for another, a `turn`
+    /// that is a number or a `payload` given twice, is passed over and not
+    /// said. The members of the event are named beside the mark as before. An
     /// event of a kind not known is `(line)` with a `session` or without. A
     /// key spelled as the mark stands apart from it. **A reader that asks no
     /// `session` says none**, the other rows being the same. **The mark is no
