@@ -920,7 +920,11 @@ impl Capture {
                 // as of 2026-12-26 on the planning seat's ruling of that date
                 // (this repository's issue #56), and the other way round, so
                 // [`compare`] says what is wrong in either. A `load` that
-                // holds neither is passed over for an earlier one, as before.
+                // holds neither, a `null` composer being none, is passed
+                // over for an earlier one, as before. **A composer that is no
+                // `null` is read whatever it names**, `{}` too: the record was
+                // loaded again by a loop nobody named, and the earlier
+                // composer could be a false match.
                 "load" => {
                     let composer = read::<Json>(event, "composer", &mut capture.not_read);
                     let state_member =

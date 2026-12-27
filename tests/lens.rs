@@ -2330,7 +2330,8 @@ fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
 /// of the member, or a `load` with no composer so, and the last loop does;
 /// ask whether the member stood before the composer and the first loop
 /// does; compare two records that both do not say and the third case of the
-/// second loop is identical. Each watched.
+/// second loop is identical; pass a later `load` over whose composer names
+/// nothing and the last cases are identical. Each watched.
 #[test]
 fn a_load_that_does_not_say_the_member_stood_is_read_for_its_composer() {
     let whole = r#""composer":{"binary":"worker"},"state_member":true"#;
@@ -2366,6 +2367,8 @@ fn a_load_that_does_not_say_the_member_stood_is_read_for_its_composer() {
         assert_eq!(after(&left, "the left record's "), runs);
         let right = detail(&format!("mute-right-{at}"), good, &wrong);
         assert_eq!(after(&right, "the right record's "), runs);
+        let beside = detail(&format!("mute-beside-{at}"), r#""composer":{}"#, &wrong);
+        assert_eq!(after(&beside, "the right record's "), runs);
     }
     let differ = detail("mute-two-loops", good, r#""composer":{"binary":"another"}"#);
     assert!(differ.starts_with("the loops differ: "), "{differ}");
@@ -2413,6 +2416,32 @@ fn a_load_that_does_not_say_the_member_stood_is_read_for_its_composer() {
         assert_eq!(left, format!("the left record's {said}"), "{load}");
         let right = detail(&format!("mute-nothing-right-{at}"), whole, load);
         assert_eq!(right, format!("the right record's {said}"), "{load}");
+    }
+
+    // A record loaded again by a composer that names nothing: the earlier
+    // load names both, and does not stand in for it.
+    let end = r#""output_tokens":[5,6]}}"#;
+    for (at, composer) in ["{}", r#"{"binary":""}"#].into_iter().enumerate() {
+        let later = format!(
+            "{end}\n{}",
+            format_args!(
+                r#"{{"session":"s","run":"r","sequence":"4","kind":"load","payload":{{"composer":{composer}}}}}"#
+            )
+        );
+        let left = detail_of(&compare_changed(
+            &format!("mute-later-left-{at}"),
+            end,
+            Some(&later),
+            None,
+        ));
+        assert_eq!(left, format!("the left record's {older}"), "{composer}");
+        let right = detail_of(&compare_changed(
+            &format!("mute-later-right-{at}"),
+            end,
+            None,
+            Some(&later),
+        ));
+        assert_eq!(right, format!("the right record's {older}"), "{composer}");
     }
 }
 

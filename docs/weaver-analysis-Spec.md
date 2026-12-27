@@ -1719,8 +1719,11 @@ that does not say whether the member stood, beside one that does. Where neither 
 discard. **The composer is read first, whether or not the member is said**, so a member
 that is wrong in it is named and two composers that differ refuse as two loops'. Until
 that date a `load` that did not say was called older than the fact before its composer
-was read. Where one record holds several `load` events, the last that says either is the
-one read, for both and for its loops. A composer that names its
+was read. **Where one record holds several `load` events, the one read is the last that
+holds a composer that is not `null`, whatever it names, or that says whether the member
+stood**, for both and for its loops. Only a `load` that holds neither is passed over. A
+later one whose composer names nothing is read, and refuses: the record was loaded again
+by a loop nobody named, and comparing the earlier composer could be a false match. A composer that names its
 loop file and not the file's bytes is a current record, and refuses in the loop-file
 rule's own words (below). **A composer's `file` and `sha256` are read whether or not a
 `binary` stands, as of 2026-12-24** (this repository's issue #54). A composer that names
@@ -3424,7 +3427,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - `compare` reads the composer of a `load` that does not say whether the state member
     stood, as of 2026-12-26, and calls only one that says neither older than the fact
     (`tests/lens.rs`, and `Capture::of` in `src/capture.rs`), watched to fail when the
-    composer is read only where the member is said, when a `load` that says one of the
+    composer is read only where the member is said, when a later `load` whose composer
+    names nothing is passed over for an earlier one, when a `load` that says one of the
     two is called older, when the member is asked before the composer, and when two that
     do not say compare.
 - Every loop a load laid is compared, as of 2026-12-24, under `compare-runs`
