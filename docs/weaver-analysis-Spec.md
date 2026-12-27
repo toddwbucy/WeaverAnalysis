@@ -1708,11 +1708,22 @@ as of 2026-12-24, not compared, and from that date every other member of the com
 is, one this crate does not know among them (the loop-file rule below). The loops the
 `load` laid are compared after the composer (the laid-loop rule below). Two records
 naming different composers, or one standing the member and one not, refuse as
-incomparable with the differing fact named, and a record whose `load` names neither
-refuses as
-one whose loop cannot be known: a `load` with no composer, or one whose composer names
-nothing at all, or one that does not say whether the member stood. **That refusal calls
-the record older than the fact, and is said of no other.** A composer that names its
+incomparable with the differing fact named. **Only a record whose `load` names no
+composer and does not say whether the member stood is older than the fact, and the
+refusal that calls it so is said of no other**, on the Planner's ruling of 2026-12-26
+(this repository's issue #56). A composer that names nothing at all names none here. A
+`load` that says one of the two is a current record, and refuses for what it does not
+say. One that names no composer refuses in the words of `compare-runs`, and so does one
+that does not say whether the member stood, beside one that does. Where neither says it,
+`compare` refuses the pair, which `compare-runs` compares, since a match here licenses a
+discard. **The composer is read first, whether or not the member is said**, so a member
+that is wrong in it is named and two composers that differ refuse as two loops'. Until
+that date a `load` that did not say was called older than the fact before its composer
+was read. **Where one record holds several `load` events, the one read is the last that
+holds a composer that is not `null`, whatever it names, or that says whether the member
+stood**, for both and for its loops. Only a `load` that holds neither is passed over. A
+later one whose composer names nothing is read, and refuses: the record was loaded again
+by a loop nobody named, and comparing the earlier composer could be a false match. A composer that names its
 loop file and not the file's bytes is a current record, and refuses in the loop-file
 rule's own words (below). **A composer's `file` and `sha256` are read whether or not a
 `binary` stands, as of 2026-12-24** (this repository's issue #54). A composer that names
@@ -1724,7 +1735,7 @@ the reading stopped at the missing `binary`, and such a composer was called a re
 older than the fact.
 
 **A composer that names a sum and no `binary` is compared by the sum, and only a
-composer that names nothing at all is older than the fact**, on the Planner's ruling of
+composer that names nothing at all is refused for that**, on the Planner's ruling of
 2026-12-24: `compare-runs` is right, and `compare` reads as it does. A composer names
 nothing where it holds no `binary` that is a string and not empty, no `file` and no sum.
 `{}`, `{"binary":""}` and `{"binary":7}` name nothing, and so does a composer that
@@ -1750,9 +1761,7 @@ this crate reads", the composer spelled by no more than 64 characters as a membe
 is wrong is (the loop-file rule below). It is said ahead of any member, the left side's
 first. Until that date `compare` called such a record older than the fact, and
 `compare-runs` matched two of them whole, so two alike compared. **A `null` composer is
-no composer**, as an absent one is, in each verb's own sentence, as before. **A `load`
-that does not say whether the member stood** is refused by `compare` as older than the
-fact before its composer is read, as before.
+no composer**, as an absent one is, in both verbs.
 
 Each of these refusals stands ahead of the token-path check, because a prompt assembled
 by another loop diverges at the first token and the token-path refusal would report
@@ -2142,8 +2151,8 @@ comparison's discipline: **what was put in is read before what came out.**
   session's past reached a prompt the other's did not. Until that date `compare-runs`
   did not read the member, and such a pair could answer `identical`. A `load` that does
   not say, beside one that does, refuses as well: what the first did is not known. **Two
-  that do not say compare as before**, where `compare` calls each a record older than
-  the fact, on the Planner's ruling of 2026-12-26: neither record claims anything there,
+  that do not say compare as before**, where `compare` refuses them, on the Planner's
+  ruling of 2026-12-26: neither record claims anything there,
   and refusing would end every comparison of two older records.
 - Each run's measurements name one weights hash.
 - Each generation's `model.request` carries the declared sampling (the block less
@@ -3412,9 +3421,16 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - `compare` compares a composer that names a sum and no `binary` by the sum, with the
     verdict and the `loop_file` `compare-runs` gives the same pair, and refuses where
     the `binary` member differs in that verb's sentence (`tests/lens.rs`), watched to
-    fail when every composer with no `binary` is older than the fact, when the `binary`
+    fail when every composer with no `binary` is refused as naming nothing, when the `binary`
     is left out of the members held to agree, when a member that is a string is spelled
-    bare, and when a composer with no `binary` is said by its empty name.
+    bare, and when a composer with no `binary` is said by its empty name;
+  - `compare` reads the composer of a `load` that does not say whether the state member
+    stood, as of 2026-12-26, and calls only one that says neither older than the fact
+    (`tests/lens.rs`, and `Capture::of` in `src/capture.rs`), watched to fail when the
+    composer is read only where the member is said, when a later `load` whose composer
+    names nothing is passed over for an earlier one, when a `load` that says one of the
+    two is called older, when the member is asked before the composer, and when two that
+    do not say compare.
 - Every loop a load laid is compared, as of 2026-12-24, under `compare-runs`
   (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in the test with
   invented names, sums and paths, each refusal held as its whole sentence:
@@ -3571,7 +3587,10 @@ crate depending on this one, read from cargo's declared dependencies of every me
     named ones.
 - A closed reader ends the verb quietly: status 141 and an empty standard error,
   watched to fail when the summary is written with `println!` again, which panics
-  with status 101 (`tests/stream.rs`).
+  with status 101 (`tests/stream.rs`). As of 2026-12-26 each verb the usage line names
+  is held to it (`tests/closed_pipe.rs`), watched to fail when one verb's lines are
+  written with `println!`, when `preload` ends its failed send as a refusal, and when a
+  verb has no case.
 - The summary carries the seated prefix's length only from a whole-from-the-start drain:
 a run whose first generation the drain saw crosses with the length derived from that
 generation, watched to fail when it is derived from a later generation or sent from a
