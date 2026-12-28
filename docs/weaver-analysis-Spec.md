@@ -6315,7 +6315,9 @@ there was none.
   a `note` in words. A replay feeds again what the model was shown and reads no state, so
   the loss does it no harm. **A flush owes no recall in the turn that the fault follows,
   nor after it**, since a state that was lost answers none, as WeaverAgent's replay reads
-  it. One in an earlier turn still owes one. **What a replay is fed holds the fault with
+  it. One in an earlier turn still owes one, and the turn the fault follows is the one
+  the record named last, one that asked the model nothing among them (as of 2026-12-28).
+  **What a replay is fed holds the fault with
   the turn it follows**, though it stands past the turn's close: a cut without it would be
   refused. A fault that lands after a later turn's start is not fed with the earlier one,
   whose flush is then refused.

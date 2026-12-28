@@ -194,6 +194,8 @@ fn is_tokens(value: &Value) -> bool {
 fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
     let mut paired: BTreeMap<String, usize> = BTreeMap::new();
     let mut last: Option<&str> = None;
+    // The turn the record named last, one that asked the model nothing too.
+    let mut named: Option<&str> = None;
     // Every turn that asked, and those whose request has met no measurement
     // yet.
     let mut begun: BTreeSet<&str> = BTreeSet::new();
@@ -207,6 +209,7 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
     for event in fed {
         let kind = event.envelope.kind.as_str();
         let turn = event.envelope.turn.as_deref();
+        named = turn.or(named);
         let needs = |paths: &[&str], fits: Reads| {
             let lacks = |path: &&&str| !member(event, path).is_some_and(|value| fits(&value));
             match paths.iter().find(lacks) {
@@ -280,11 +283,14 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
             }
             // **A state that was lost answers no recall**, so a flush owes none
             // in the turn the fault follows, nor after it. One in an earlier
-            // turn still does.
+            // turn still does, where the turn that met the loss asked nothing
+            // too. **The whole record says which turn that was**: what
+            // crosses to the replay may hold no line of a turn that asked
+            // nothing.
             "fault" if is_loss(kind, event.payload.as_deref()) => {
                 state_lost = true;
                 flushed = None;
-                if unrecalled.is_some_and(|(_, turn)| Some(turn) == last) {
+                if unrecalled.is_some_and(|(_, turn)| Some(turn) == named) {
                     unrecalled = None;
                 }
             }

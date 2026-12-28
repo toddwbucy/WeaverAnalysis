@@ -407,6 +407,42 @@ fn a_flush_owes_no_recall_once_the_state_was_lost() {
     }
 }
 
+/// **The turn that met the loss may have asked the model nothing**, and a
+/// flush in the turn before it still owes its recall. One in the silent turn
+/// itself owes none.
+///
+/// Perturbation: read the last turn that asked for the one that met the loss,
+/// and this fails.
+#[test]
+fn a_silent_turn_that_met_the_loss_excuses_no_earlier_flush() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    for (emptied, refuses) in [("t-1", true), ("t-2", false)] {
+        let mut events = chat();
+        events.retain(|(kind, turn, _)| {
+            *turn != Some("t-2") || matches!(*kind, "turn.started" | "turn.closed")
+        });
+        let closed = place(&events, "turn.closed", Some("t-2"));
+        events.insert(closed + 1, ("fault", None, json!({"case": "state_lost"})));
+        let before = match refuses {
+            true => place(&events, "model.request", Some("t-1")),
+            false => closed,
+        };
+        let (kind, _, payload) = flush();
+        events.insert(before, (kind, Some(emptied), payload));
+        let record = scratch.write("chat", &lines(CHAT, &events));
+        let marks = scratch.write("marks", &marks(&[&record], &[("t-3", "replay", "Robin")]));
+        let line = plan(&marks, &[&seed, &record]).0[0].clone();
+        let why = line["why"].as_str().unwrap_or_default();
+        assert_eq!(
+            why.contains("with no recall between them"),
+            refuses,
+            "{line}"
+        );
+        assert_eq!(line["state"] == "ready", !refuses, "{line}");
+    }
+}
+
 /// **The fault crosses with the turn it follows and with no earlier one**, in
 /// the call the plan prints, and the plan counts its bytes.
 ///
