@@ -158,7 +158,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
         "turn.started",
         &["request", "source", "loop", "conversation"],
     ),
-    ("turn.closed", &["close", "reply", "reason"]),
+    ("turn.closed", &["close", "reply", "reply_text", "reason"]),
     ("message.system", &["role", "content"]),
     ("message.user", &["role", "content"]),
     ("message.assistant", &["role", "content"]),

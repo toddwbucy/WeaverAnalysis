@@ -407,6 +407,12 @@ fn exchange(page: &mut String, line: &Value) {
         (Some("loop"), text) => {
             if let Some(text) = text {
                 under(page, "The agent's program answered:", PLAIN, text);
+            } else if answer["text_unmatched"] == true {
+                say(
+                    page,
+                    "The agent's program answered with a sentence of its own. The words the \
+                     record holds for it do not pass its own check, so they are not shown.",
+                );
             } else {
                 say(
                     page,

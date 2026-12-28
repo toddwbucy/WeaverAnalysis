@@ -164,6 +164,10 @@ pub struct Answer {
     /// Absent where the record does not hold it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Present and true where the close holds words for the loop's reply that
+    /// are not those of its digest. They are not given.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub text_unmatched: bool,
 }
 
 /// One turn, read.
@@ -206,6 +210,8 @@ pub struct Exchange {
     pub answer: Option<Answer>,
     #[serde(skip)]
     reply: Option<Box<RawValue>>,
+    #[serde(skip)]
+    reply_text: Option<Box<RawValue>>,
 }
 
 /// One text of the prompt a run was opened with.
@@ -358,6 +364,7 @@ impl Run {
                         reason: None,
                         answer: None,
                         reply: None,
+                        reply_text: None,
                     })));
                     self.lines.len() - 1
                 }
@@ -397,6 +404,7 @@ impl Run {
                 held.close = spliced("close");
                 held.reason = spliced("reason");
                 held.reply = spliced("reply");
+                held.reply_text = spliced("reply_text");
                 held.turn_sha256 = open
                     .filter(|open| open.at == at)
                     .map(|open| format!("{:x}", open.hash.finalize()));
@@ -488,6 +496,7 @@ impl Exchange {
             decode: None,
             text_sha256: None,
             text: None,
+            text_unmatched: false,
         };
         if reply.get() == "null" {
             return Some(answer);
@@ -517,12 +526,20 @@ impl Exchange {
         }
         let sha: String = serde_json::from_str(value_at(reply, "text_sha256")?.get()).ok()?;
         answer.by = "loop";
-        answer.text = self
-            .steps
-            .iter()
-            .filter(|step| step.kind.starts_with("message.") && !step.late)
-            .filter_map(Step::text)
-            .find(|text| digest(text) == sha);
+        // **The words are the digest's or they are not given**, whether the
+        // close holds them or a message of the turn does.
+        let own = |text: &String| digest(text) == sha;
+        let closed = self.reply_text.as_deref();
+        let held = closed.and_then(|text| serde_json::from_str(text.get()).ok());
+        let held = held.filter(own);
+        answer.text_unmatched = closed.is_some() && held.is_none();
+        answer.text = held.or_else(|| {
+            self.steps
+                .iter()
+                .filter(|step| step.kind.starts_with("message.") && !step.late)
+                .filter_map(Step::text)
+                .find(own)
+        });
         answer.text_sha256 = Some(sha);
         Some(answer)
     }
