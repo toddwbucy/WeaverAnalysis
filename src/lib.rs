@@ -57,6 +57,7 @@ pub mod input;
 pub mod inventory;
 pub mod lens;
 pub mod lineage;
+pub mod marks;
 pub mod page;
 pub mod preload;
 pub mod project;

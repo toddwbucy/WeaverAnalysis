@@ -75,9 +75,10 @@ diagnostic load, below.
     src/chat.rs       a conversation, exchange by exchange over its runs, section 13
     src/page.rs       that conversation as a page for a person, section 13
     src/shown.rs      whether a found row stood before the model, section 13.1
+    src/marks.rs      what a person says of a turn, tied to its record, section 14
 
-Thirty-three rows for the thirty-three files the tree holds: `src/lib.rs` and the
-thirty-one modules it declares beside itself, thirty-two library files in all, and
+Thirty-four rows for the thirty-four files the tree holds: `src/lib.rs` and the
+thirty-two modules it declares beside itself, thirty-three library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -2942,7 +2943,7 @@ to: analysis-admin-acts-are-read
 
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
-`runs`, `transcript`, `chat`, `acts`, `compare-runs`, `read`, `compare` and `lens`.
+`runs`, `transcript`, `chat`, `marks`, `acts`, `compare-runs`, `read`, `compare` and `lens`.
 `derive` writes a declaration and
 `preload` a preload's report, neither a reading, and neither carries it.
 
@@ -4213,6 +4214,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-chat-reads-exchange-by-exchange` | perturbation: `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
 | `analysis-shown-says-only-what-the-record-proves` | perturbation: `src/shown.rs`, `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
+| `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -6110,3 +6112,64 @@ the same, is found all the same: the claim is that it stood there and not why.
 or a `refusal`, and absent otherwise.
 
 **No member says that a row was used**, since no record can.
+
+## 14. A mark on a turn
+
+**What a person says of a turn is kept in a file of marks beside the record and never in
+it**, as of 2026-12-28, in `src/marks.rs`. The file is JSON lines, added to and never
+rewritten. One line is one mark:
+
+| Member | What it is |
+| --- | --- |
+| `session` | the run's session, absent where the record names none |
+| `run`, `turn` | the turn |
+| `turn_sha256` | the digest of the turn's own lines (section 13), which ties the mark to them |
+| `mark` | `correct`, `incorrect`, `should_have_looked` or `replay` |
+| `withdrawn` | `true` where the line takes the mark back, absent otherwise |
+| `note` | the person's words, absent where there are none |
+| `by` | who made it, as the caller named them, less the white space at the ends |
+| `at_wall_ms` | when, by the clock of the machine that made it |
+
+**A line with a member not in this table is no mark**, unlike a record's: a `withdrawn`
+spelled wrong would else leave in force what a person took back.
+
+**`mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--note <text>]
+[--withdraw]` writes one such line** to the standard output, and the caller adds it to
+the file. The verb writes no file. The name is the caller's: none is taken from the
+machine or its account, and one left out is refused. No value begins with `--`, so a
+value left out does not take the option after it. A turn that has not ended, or that
+the records do not hold whole, has no digest and takes no mark.
+
+**`marks <marks> <record>...` holds a file of marks to the records.** The digest of each
+turn is taken again from the records given. Each mark is one line, `line` being `mark`,
+with `at` its line in the file, the `mark` as the file spelled it, and its `state`:
+
+- **`standing`**: the records hold the turn with that digest. The line carries the turn
+  under `exchange`, as `chat` writes it but for what named the turn after its close,
+  which its digest does not hold: no such step is there, and `rows_shown` and
+  `model_asked` are told without it. This is the join of marks and turns that a later
+  export for training stands on, and no such export is made here.
+- **`refused`**: the records hold no such run or turn, or do not hold it whole, or hold
+  it with another digest or in another session, or the line takes back a mark that is
+  not in force. A run given in two inputs is not whole. `why` says which, with both
+  digests where they differ. A mark is never moved to a turn it was not made on.
+- **`replaced`**: a later line of the same person, one that is not refused, answers the
+  same question of the turn or takes this mark back.
+  `correct` and `incorrect` answer one question, `should_have_looked` one of its own and
+  `replay` one of its own, so `should_have_looked` stands beside either of the first two.
+  Later is by the file's order and not by a clock. Two persons' marks stand side by
+  side, and two spellings of a name are two persons.
+- **`withdrawn`**: it took back the same person's earlier mark of the same name on that
+  turn, one refused because its record changed among them.
+
+A last line, `total`, counts them and names the file of marks by its `sha256` and
+`bytes`. **A line that is refused changes nothing before it**: it takes no mark back and
+takes no mark's place.
+
+**A line of the file that is no mark refuses the whole file**, named by its number: a
+judgement passed over in silence is one nobody misses.
+
+**The status of `marks` is 0 where every mark that counts stands, and 1 where one is
+refused**, with every line written. Where the verb itself refuses, its usage, a file or
+an input it cannot read, no run or a replay, the status is 1 and nothing is on the
+standard output.
