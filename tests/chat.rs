@@ -767,10 +767,10 @@ fn an_output_stands_once_with_its_own_message() {
 fn the_model_is_called_unasked_only_where_it_was() {
     let reply = json!({"close": "clean", "reply": {"text_sha256": sha("x")}});
     let says = |record: &str| page(record).contains("The model was not asked.");
-    let bare = turn("q", &[("fault", json!({}))], reply.clone());
+    let bare = turn("q", &[("flush", json!({}))], reply.clone());
     assert!(says(&bare));
     assert!(!says(&turn("q", &[("model.output", json!({}))], reply)));
-    let holed: Vec<&str> = bare.lines().filter(|l| !l.contains("fault")).collect();
+    let holed: Vec<&str> = bare.lines().filter(|l| !l.contains("flush")).collect();
     assert!(!says(&holed.join("\n")));
 }
 
@@ -792,4 +792,295 @@ fn a_hole_ends_an_open_turn_s_reach() {
     let lines = read(&held.join("\n"));
     assert!(exchanges(&lines)[0]["steps"].as_array().unwrap().is_empty());
     assert_eq!(lines[2]["line"], "between");
+}
+
+const ROW: &str = "user: The gate is shut at eight.\nassistant: Noted, the gate is shut at eight.";
+
+const RUN: &str = "2026-12-20T09:15:00.000Z-a1-0000000000000001";
+
+/// A turn that searched, was brought `rows`, and rendered each of `requests`,
+/// between it and the close whatever `more` names.
+fn searching(
+    value: Value,
+    requests: &[&str],
+    more: &[(&'static str, Value)],
+    close: Value,
+) -> String {
+    let ask = json!({"ask": "query", "arguments": {"name": "find"}, "value": value});
+    let mut middle = vec![("loop.ask", ask)];
+    let rendered = requests
+        .iter()
+        .map(|r| ("model.request", json!({"rendered": r})));
+    middle.extend(rendered);
+    middle.extend_from_slice(more);
+    turn("q", &middle, close)
+}
+
+fn searched(rows: Value, requests: &[&str]) -> String {
+    searching(
+        json!({"rows": rows}),
+        requests,
+        &[],
+        json!({"close": "clean"}),
+    )
+}
+
+fn stood(record: &str) -> Value {
+    exchanges(&read(record))[0]["steps"][0]["rows_shown"].clone()
+}
+
+/// What each row was found to be, without which cell was looked for.
+fn found(rows: Value, requests: &[&str]) -> Vec<String> {
+    let rows = stood(&searched(rows, requests));
+    let rows = rows.as_array().expect("rows").iter();
+    rows.map(|row| row["found"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// **What the record proves of a row is said and no more**: whole, its
+/// beginning alone, not found, no request made, and no words to look for.
+///
+/// Perturbation: take a beginning of any length, look at one request alone,
+/// or take a text for found inside a longer word, and this fails.
+#[test]
+fn a_row_is_said_to_have_stood_where_it_did() {
+    let sees = |requests: &[&str]| stood(&searched(json!([["2026-12-20", 7, ROW]]), requests));
+    let whole = |at: &str| json!([{"cell": 2, "found": "whole", "request": at}]);
+    let around = format!("<|user|>x\n{ROW}\n<|assistant|>");
+    assert_eq!(sees(&[&around]), whole("3"));
+    assert_eq!(sees(&["other", &around, &around]), whole("4"));
+    let no = json!([{"cell": 2, "found": "no"}]);
+    assert_eq!(sees(&["2026-12-20 user: The gate"]), no);
+    assert_eq!(sees(&[&ROW[..39]]), no);
+    for (characters, at) in [(40, "3"), (50, "4")] {
+        let cut = format!("x {}\n\nmore", &ROW[..characters]);
+        assert_eq!(
+            sees(&[&ROW[..40], &cut]),
+            json!([{"cell": 2, "found": "beginning", "request": at, "characters": characters}])
+        );
+    }
+    // A long text stands though a letter follows it.
+    let long = ROW.trim_end_matches('.');
+    assert_eq!(found(json!([[long]]), &[&format!("{long}s")]), ["whole"]);
+    assert_eq!(found(json!([[&ROW[..45]]]), &[ROW]), ["whole"]);
+    assert_eq!(sees(&[]), json!([{"cell": 2, "found": "no_request"}]));
+    assert_eq!(
+        found(
+            json!([[1, null], [" "], "odd", {"text": "b"}, ["b"]]),
+            &["a b c"]
+        ),
+        ["no_text", "no_text", "unknown", "unknown", "whole"]
+    );
+    for (short, request, said) in [
+        ("8", "18 or 80", "unknown"),
+        ("8", "version 3.8", "unknown"),
+        ("08", "2026-08-01", "unknown"),
+        ("8", "closed at 8.", "whole"),
+        ("no", "I know", "unknown"),
+        ("no", "say no more", "whole"),
+        ("no", "nothing", "unknown"),
+        ("1 1", "11 1 1", "whole"),
+        ("9", "8", "no"),
+    ] {
+        assert_eq!(
+            found(json!([[short]]), &[request]),
+            [said],
+            "{short} in {request}"
+        );
+    }
+    let wide = "\u{e9}".repeat(60);
+    assert_eq!(
+        found(json!([[wide]]), &[&"\u{e9}".repeat(45)]),
+        ["beginning"]
+    );
+    // A search that brought none says nothing of rows.
+    assert_eq!(stood(&searched(json!([]), &["a"])), Value::Null);
+}
+
+/// **A row's words are looked for and not its name**: the column named for
+/// them where one is, however short they are, and otherwise the longest text
+/// that is no run's name and no time.
+///
+/// Perturbation: take the longest cell, or the last, and this fails.
+#[test]
+fn a_row_s_words_are_told_from_its_name() {
+    let said = "user: My dog is Rex.";
+    let shown = format!("[From the record]\n\n2026-12-20\n{said}\n\n");
+    let named = json!({"columns": ["run", "hits", "text"], "rows": [[RUN, 1, said]]});
+    let clean = || json!({"close": "clean"});
+    let whole = |cell: usize| json!([{"cell": cell, "found": "whole", "request": "3"}]);
+    assert_eq!(stood(&searching(named, &[&shown], &[], clean())), whole(2));
+    assert_eq!(
+        stood(&searched(json!([[said, 1, RUN]]), &[&shown])),
+        whole(0)
+    );
+    // The run's name in the request is not the row.
+    assert_eq!(found(json!([[RUN, 1, said]]), &[RUN]), ["no"]);
+    let note = json!({"columns": ["id", "at", "origin", "note"],
+        "rows": [[1, "2026-12-20T09:15:00Z", "operator", "Rex"]]});
+    assert_eq!(
+        stood(&searching(note, &["Rex barks"], &[], clean())),
+        whole(3)
+    );
+    // A cell that does not read may be the words, a number is not.
+    let half = searched(json!([[said, "HALF"]]), &[&shown]).replace("\"HALF\"", r#""\ud800""#);
+    let out = chat(&["-"], &half);
+    let out = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.contains(r#""rows_shown":[{"found":"unknown"}]"#),
+        "{out}"
+    );
+    let vast = searched(json!([[said, "VAST"]]), &[&shown]).replace("\"VAST\"", "1e999");
+    let out = chat(&["-"], &vast);
+    let out = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.contains(r#""rows_shown":[{"cell":0,"found":"whole","request":"3"}]"#),
+        "{out}"
+    );
+}
+
+/// **A beginning two rows share is neither's** where the other accounts for
+/// it, and is a row's own where it goes on past what they share.
+///
+/// Perturbation: look at each row alone and this fails.
+#[test]
+fn a_beginning_another_row_accounts_for_is_not_said() {
+    let same = "user: What did I say about watering the tomatoes?\nassistant: ";
+    let (one, two) = (
+        format!("{same}On Tuesday, early."),
+        format!("{same}Nothing so far."),
+    );
+    let rows = json!([[one], [two]]);
+    assert_eq!(found(rows.clone(), &[&one]), ["whole", "unknown"]);
+    assert_eq!(found(rows.clone(), &[same]), ["unknown", "unknown"]);
+    let cut = &one[..same.len() + 6];
+    assert_eq!(found(rows, &[cut]), ["beginning", "unknown"]);
+    assert_eq!(
+        found(json!([[one], [one]]), &[cut]),
+        ["beginning", "beginning"]
+    );
+}
+
+/// **Only a request after the search counts**, for each search of a turn, and
+/// **what rests on an absence is said only where the record settles it**: not
+/// in a copy that lacks a line or a request's words, nor where a decode failed
+/// or answered with no request recorded.
+///
+/// Perturbation: look at every request of the turn, judge the first search
+/// alone, or take a failed decode for a model not asked, and this fails.
+#[test]
+fn nothing_is_denied_that_the_record_does_not_settle() {
+    let ask = json!({"ask": "query", "arguments": {}, "value": {"rows": [[ROW]]}});
+    let twice = turn(
+        "q",
+        &[
+            ("loop.ask", ask.clone()),
+            ("model.request", json!({"rendered": ROW})),
+            ("model.output", json!({"emission": "x"})),
+            ("loop.ask", ask),
+            ("model.request", json!({"rendered": "x"})),
+        ],
+        json!({"close": "clean"}),
+    );
+    let lines = read(&twice);
+    let steps = &exchanges(&lines)[0]["steps"];
+    assert_eq!(steps[0]["rows_shown"][0]["found"], "whole");
+    assert_eq!(steps[3]["rows_shown"][0]["found"], "no");
+
+    let is = |record: &str| stood(record)[0]["found"].as_str().unwrap().to_owned();
+    let asked = |record: &str| exchanges(&read(record))[0]["model_asked"].clone();
+    let unread = searched(json!([[ROW]]), &["x"]).replace(r#"{"rendered":"x"}"#, "{}");
+    assert_eq!(is(&unread), "unknown");
+    let open = |requests: &[&str]| -> String {
+        let record = searched(json!([[ROW]]), requests);
+        let held: Vec<&str> = record.lines().filter(|l| !l.contains("closed")).collect();
+        held.join("\n")
+    };
+    for (requests, said) in [
+        (&["x"][..], "unknown"),
+        (&[], "unknown"),
+        (&[&ROW[..45]], "unknown"),
+        (&[ROW], "whole"),
+    ] {
+        assert_eq!(is(&open(requests)), said);
+    }
+    assert_eq!(asked(&open(&[])), Value::Null);
+    assert_eq!(asked(&open(&["x"])), true);
+    assert_eq!(asked(&searched(json!([]), &[])), false);
+    let rows = || json!({"rows": [[ROW]]});
+    let clean = json!({"close": "clean"});
+    for (more, close, model) in [
+        (
+            vec![("fault", json!({"case": "x"}))],
+            clean.clone(),
+            Value::Null,
+        ),
+        (
+            vec![("refusal", json!({"seam": "decode"}))],
+            clean.clone(),
+            Value::Null,
+        ),
+        (
+            vec![],
+            json!({"close": "stopped", "reason": "fault"}),
+            Value::Null,
+        ),
+        (
+            vec![("model.output", json!({"emission": "x"}))],
+            clean,
+            json!(true),
+        ),
+    ] {
+        let record = searching(rows(), &[], &more, close);
+        assert_eq!(is(&record), "unknown", "{more:?}");
+        assert_eq!(asked(&record), model, "{more:?}");
+        assert!(!page(&record).contains("not asked"), "{more:?}");
+    }
+}
+
+/// **The page says it in words, with how many**, and never that a row was
+/// used.
+///
+/// Perturbation: say one finding's words for another's and this fails.
+#[test]
+fn the_page_says_what_stood_before_the_agent() {
+    let says = |rows: Value, requests: &[&str], said: &str| {
+        let page = page(&searched(rows, requests));
+        assert!(page.contains(&format!("{said}\n")), "{said}\n{page}");
+    };
+    let two = || json!([[ROW], [ROW]]);
+    says(
+        json!([[ROW]]),
+        &[ROW],
+        "It found 1 entry. The agent was shown it whole.",
+    );
+    says(
+        two(),
+        &[ROW],
+        "It found 2 entries. The agent was shown all of them whole.",
+    );
+    says(
+        json!([[ROW]]),
+        &[&ROW[..45]],
+        "Only its beginning was found in what the agent was shown after that.",
+    );
+    says(
+        two(),
+        &["x"],
+        "Their words were not found in what the agent was shown after that.",
+    );
+    says(two(), &[], "The model was not asked anything after that.");
+    says(json!([[1]]), &["x"], "It holds no words to look for.");
+    says(
+        json!(["odd"]),
+        &["x"],
+        "Whether the agent was shown it cannot be told.",
+    );
+    says(
+        json!([[ROW], ["other words"], ["x"], [1], "odd"]),
+        &[&format!("x {}", &ROW[..45])],
+        "It found 5 entries. Of these: 1 shown to the agent whole, 1 found only in its beginning, \
+         1 not found in what the agent was shown after that, 1 without words to look for, \
+         1 for which it cannot be told.",
+    );
 }

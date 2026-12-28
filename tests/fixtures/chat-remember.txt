@@ -40,7 +40,7 @@ t-1   28 December 2026, 16:40:49 UTC
 The person typed:
     /remember when do I water the tomatoes
 
-The agent searched its record for: tomatoes, water. It found 1 entry.
+The agent searched its record for: tomatoes, water. It found 1 entry. The agent was shown it whole.
 
 Also shown to the agent, not typed by the person:
   | [From the record]
