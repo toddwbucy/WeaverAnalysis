@@ -72,9 +72,11 @@ diagnostic load, below.
     src/failures.rs   the failure sort, a scored run's failed tasks by class, section 10
     src/cells.rs      the cells of an experiment, compared task by task, section 11
     src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 12
+    src/chat.rs       a conversation, exchange by exchange over its runs, section 13
+    src/page.rs       that conversation as a page for a person, section 13
 
-Thirty rows for the thirty files the tree holds: `src/lib.rs` and the
-twenty-eight modules it declares beside itself, twenty-nine library files in all, and
+Thirty-two rows for the thirty-two files the tree holds: `src/lib.rs` and the
+thirty modules it declares beside itself, thirty-one library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -105,7 +107,7 @@ copies' authority is unruled).
 crate runs as its own program on the Weaver Web host, started by Weaver Web, records in
 and readings out, and reaches the agent only through Weaver Web over admin-con. Every
 reading verb but one accepts its record on standard input as `-`: `signals`, `runs`,
-`transcript`, `compare-runs`, `read`, `compare` and `field`. `lens` does not, its
+`transcript`, `chat`, `compare-runs`, `read`, `compare` and `field`. `lens` does not, its
 reading running on the appliance by the same design (section 7). `preload` writes its
 stream to standard output for Weaver Web to carry, and **this crate dials nothing and
 listens nowhere**. The admin crossing that would carry the stream on to the state
@@ -138,7 +140,7 @@ opens no database.
 - **One capture, by path alone:** `lens`, which takes no `-`, wherever its reading runs
   (section 7).
 - **One or more, in feed order, read as one record:** `runs`, `acts`, `transcript`,
-  `stages` and `preload`.
+  `chat`, `stages` and `preload`.
   - A session's runs lie in several files, and `preload --through` cuts across them.
   - `preload`'s operands are its inputs and then `-`, the output: `preload <trace>...
     -`. Its last operand is the output, and every one before it an input. `-` as an
@@ -378,7 +380,7 @@ answered `identical` under `compare-runs`.
   `lines` is how many and `first` the number of the first, both absent where the only
   one is a last line cut short, and `cut` is that line's number, absent where there is
   none. Those verbs are `derive`, `preload`, `read`, `runs`, `acts`, `transcript`,
-  `stages`, `signals`, `field` and `lens`. Standard output and the status are as they
+  `chat`, `stages`, `signals`, `field` and `lens`. Standard output and the status are as they
   were, and a refusal says no such line, as it says no `dropped` one. A verb that stops
   before its input's end says the lines up to there.
 - **A last line cut short is told apart**: the input has no newline at its end, and what
@@ -426,7 +428,7 @@ dropped. Standard output and the exit status are as they were.
 **Known and not read is not dropped.** The list is the crate's and one for every verb,
 `KNOWN` in `src/dropped.rs`, so a member `acts` does not read and `signals` does is
 dropped by neither. It holds what some verb reads and what this Spec names and leaves
-unread on purpose: the envelope's `subsystem`, `wall_ms`, `monotonic_ns` and
+unread on purpose: the envelope's `subsystem`, `wall_ms` (but by `chat`, section 13), `monotonic_ns` and
 `causal_parent`; `boot`, `command`, `inputs` and `uid` of an `admin.act`; a load's
 `schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
@@ -2940,7 +2942,8 @@ to: analysis-admin-acts-are-read
 
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
-`runs`, `transcript`, `acts`, `compare-runs`, `read`, `compare` and `lens`. `derive` writes a declaration and
+`runs`, `transcript`, `chat`, `acts`, `compare-runs`, `read`, `compare` and `lens`.
+`derive` writes a declaration and
 `preload` a preload's report, neither a reading, and neither carries it.
 
 The header is the member `header`, put first on the verb's own first line. It is spliced
@@ -4207,6 +4210,8 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-feed-event-crosses-byte-for-byte` | perturbation: `src/input.rs`, `src/main.rs`, `tests/store.rs` |
 | `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 | `analysis-wind-down-turn-is-counted-apart` | perturbation: `src/turns.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/stages.rs`, `tests/turns.rs`, `tests/stages.rs` |
+| `analysis-chat-reads-exchange-by-exchange` | perturbation: `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
+| `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -5975,3 +5980,76 @@ benchmark's are known to.
 **The status is 0 where the reading is written and 1 where the verb refuses.** It
 refuses its usage, an input it cannot read, a record that holds no run, and a record that
 holds a replay.
+
+## 13. A conversation, read exchange by exchange
+
+**`chat <record>... [--text]` reads what was said and what the agent was shown**, as of
+2026-12-28, in `src/chat.rs`. It is what a person reads before they judge a turn, on the
+operator's goal of that day. `transcript` is one run's lines in landing order and does
+not change. `chat` takes every run of every input, a run after the run that landed before
+it, and gives a turn as one line. A line's `line` says which it is:
+
+- **`run`** opens each run: `run`, `session`, `wall_ms` of its first event, and `prompt`.
+- **`exchange`** is one turn, below.
+- **`between`** is a step that landed in no turn, under `step`.
+- **`break`** is a break in a run's file at its place, as `transcript` writes one.
+
+**An exchange carries** `run`, `turn`, `turn_kind` where it is not a loop's (section 5),
+the sequences of its `turn.started` and `turn.closed` as `started` and `closed`, their
+envelopes' `wall_ms` as `started_wall_ms` and `closed_wall_ms`, the start's `source`,
+`loop`, `conversation` and `request`, the close's `close` and `reason`, and `whole`,
+`turn_sha256`, `steps` and `answer`. `request` is what the person typed. What the record
+does not hold is absent, and a `null` is spliced as one.
+
+**`steps` are what happened in the turn, in landing order**, each with its `kind`, its
+`sequence` and its payload's members spliced: the four message kinds, `model.request`
+with `rendered`, which is what was put in front of the model, `model.output`, the two
+tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, and each `loop.ask` but a
+`decode`, whose output and message stand already. A query's name, its words and the rows
+it brought are its `arguments` and `value`. A turn's path, its matches and what they
+saved are `transcript`'s. An event that names no turn while a turn is open is that
+turn's.
+
+**What was added is told from what was typed by place.** On a `message.user` step of a
+turn that says its `request`, `added` lists the places in `content` of the blocks that
+hold none of the typed line, and `around` of those that hold all of it with more around
+it. A block that is the line or a part of it is in neither. Letters are compared in one
+case and white space as one space, since a loop may spell a command anew. A block that
+is by chance a part of the typed line is taken as typed.
+
+**`answer` is what the close says the reply was**, and is absent where the close does not
+say. `by` is `model` with the number of the `decode` and its text, `loop` with the
+`text_sha256` of the loop's own words, or `none`. The record keeps a loop's own words by
+digest alone (WeaverAgent's `weaver-trace-Spec` section 3), so their `text` stands only
+where a message of the turn holds it. A decode is counted among the turn's outputs, so
+its text stands only where the turn is whole.
+
+**`prompt` lists the system prompt the run opened with**, each text with its `sha256`: the
+digests the run's `recall` names under `seated`, or else its own `message.system` that
+stands in no turn. A load authors no prompt text, so the text stands where any input
+holds a system message of that digest, and is absent otherwise. A run that says of no
+prompt carries no `prompt`.
+
+**`turn_sha256` ties a reading to the record.** It is the sha256 over the run's lines from
+the turn's `turn.started` to its `turn.closed` as they landed, each as the record spelled
+it and ended with one newline, a line in the bracket that names no turn among them. So a
+run's file and a bare record give one digest, and a turn has it before its run has
+ended. It stands only where the copy holds the turn whole: the start is the first line
+that names the turn, no sequence is missing, and no break of a run's file falls inside.
+`whole` says the same. What names the turn after its close is a step and is not in the
+digest.
+
+**`--text` writes the page instead**, in `src/page.rs`: the typed line, what else the
+agent was shown apart from it, the searches and what each came back with, the answer, the
+time in UTC and how the turn ended, in plain words. It says nothing the lines do not say.
+A search whose answer the record keeps by digest is not told as finding nothing. The
+rendered prompt with its template's marks is on the lines and not on the page. **Control
+characters and the marks that turn a text's direction are taken out**, since a record's
+text would act on the terminal otherwise. The page carries no header.
+
+**It gives no verdict**: not whether an answer is right, and not whether the model used
+what it was shown.
+
+**The status is 0 where the reading is written and 1 where the verb refuses.** It refuses
+its usage, an input it cannot read, a record that holds no run, and one that holds a
+replay, whose turns are another run's.

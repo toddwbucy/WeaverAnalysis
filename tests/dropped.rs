@@ -155,6 +155,7 @@ fn verbs(path: &str) -> Vec<Vec<&str>> {
         vec!["runs", path],
         vec!["acts", path],
         vec!["transcript", path],
+        vec!["chat", path],
         vec!["stages", path, "--docs", "any"],
         vec!["signals", path],
         vec!["derive", path, "--as", "d", "--devices", "0"],
@@ -1412,12 +1413,12 @@ const ACT: &str = r#"{"act":"0123456789abcdef","verb":"load","answer":"loaded","
 /// a `flush` and an `admin.act` without one reach none of them. `acts`
 /// counted no act and said nothing of the one it passed over until
 /// 2026-12-24. **A verb whose reader asks none says no such row**: `runs`,
-/// `signals`, `transcript` and `stages` read both lines, and their line is as
-/// it was.
+/// `signals`, `transcript`, `chat` and `stages` read both lines, and their line
+/// is as it was.
 /// Standard output is the same either way.
 ///
 /// Perturbations: ask no `session` of any reader's count and the first three
-/// say nothing; answer that every reader asks one and the last four name
+/// say nothing; answer that every reader asks one and the other five name
 /// the two events. Each watched.
 #[test]
 fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
@@ -1446,7 +1447,10 @@ fn a_verb_says_the_events_it_passed_over_for_want_of_a_session() {
         assert!(out.status.success(), "{arguments:?}: {lines:?}");
         assert!(!out.stdout.is_empty(), "{arguments:?} wrote its reading");
         let more = usize::from(matches!(arguments[0], "signals" | "preload"));
-        if matches!(arguments[0], "runs" | "signals" | "transcript" | "stages") {
+        if matches!(
+            arguments[0],
+            "runs" | "signals" | "transcript" | "chat" | "stages"
+        ) {
             assert_eq!(lines.len(), more, "{arguments:?}: {lines:?}");
             continue;
         }

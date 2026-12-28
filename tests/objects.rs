@@ -142,10 +142,11 @@ fn an_array_line_is_an_event_to_no_reader() {
     }
     let plain = scratch.write("plain.ndjson", &plain);
     let arrays = scratch.write("arrays.ndjson", &arrays);
-    let verbs: [&[&str]; 7] = [
+    let verbs: [&[&str]; 8] = [
         &["runs"],
         &["stages", "--docs", "d"],
         &["transcript"],
+        &["chat"],
         &["signals"],
         &["acts"],
         &["derive", "--as", "d", "--devices", "0"],

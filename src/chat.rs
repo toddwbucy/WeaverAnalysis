@@ -1,0 +1,583 @@
+//! conforms: analysis-chat-reads-exchange-by-exchange
+//! conforms: analysis-turn-digest-is-its-own-lines
+//!
+//! A conversation, one exchange after another over every run given, per
+//! `weaver-analysis-Spec` section 13: what the person typed, what the loop
+//! asked and was answered, what was put in front of the model, what came
+//! back, the times and how the turn ended. `page.rs` writes the same lines
+//! as a page for a person.
+//!
+//! **What the record spelled is spliced, and what it does not say is
+//! absent.** A reply the loop wrote itself stands in the record as a digest,
+//! so its text is given only where a message of the turn holds it.
+//!
+//! **A turn's digest is over its own lines**, from its `turn.started` to its
+//! `turn.closed` as they landed, so it is the same from a run's file and from
+//! a bare record, and stands before the run has ended.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
+
+use crate::feed::Break;
+use crate::input::BreakEntry;
+use crate::record::{Event, value_at};
+use crate::stream::{Reader, Step as Drain};
+use crate::turns::{TurnKind, Turns};
+
+/// The kinds a line or a step is made of, each with the payload members
+/// spliced. A kind that is not here is not shown: `transcript` shows a turn's
+/// path, its matches and what they saved.
+const SHOWN: &[(&str, &[&str])] = &[
+    ("message.system", &["role", "content"]),
+    ("message.user", &["role", "content"]),
+    ("message.assistant", &["role", "content"]),
+    ("message.tool_result", &["role", "content"]),
+    ("model.request", &["rendered"]),
+    ("model.output", &["emission", "finish"]),
+    ("tool.call.started", &["name", "arguments"]),
+    (
+        "tool.call.completed",
+        &["outcome", "content", "reason", "detail", "partial", "by"],
+    ),
+    ("recall", &["ask", "returned", "count", "seated"]),
+    ("flush", &["resident_before", "resident_after"]),
+    (
+        "elision",
+        &["from", "to", "resident_before", "resident_after"],
+    ),
+    ("fault", &["case"]),
+    ("refusal", &["seam", "asked", "refusal"]),
+];
+
+/// The members of a `loop.ask`, each of which may stand as its digest.
+const ASK: &[&str] = &[
+    "ask",
+    "arguments",
+    "arguments_sha256",
+    "arguments_bytes",
+    "value",
+    "value_sha256",
+    "value_bytes",
+];
+
+/// One thing that happened, in the order it landed: its kind, its sequence,
+/// and the members the record held, each as the record spelled it.
+#[derive(Debug, Clone)]
+pub struct Step {
+    pub kind: String,
+    pub sequence: String,
+    pub members: Vec<(&'static str, Box<RawValue>)>,
+    /// On a `message.user` in a turn that says what was typed: the places in
+    /// `content` of the blocks that hold none of it.
+    pub added: Vec<usize>,
+    /// Of the blocks that hold all of it with more around it.
+    pub around: Vec<usize>,
+}
+
+impl Serialize for Step {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let mut map = to.serialize_map(None)?;
+        map.serialize_entry("kind", &self.kind)?;
+        map.serialize_entry("sequence", &self.sequence)?;
+        for (name, value) in &self.members {
+            map.serialize_entry(name, value)?;
+        }
+        for (name, places) in [("added", &self.added), ("around", &self.around)] {
+            if !places.is_empty() {
+                map.serialize_entry(name, places)?;
+            }
+        }
+        map.end()
+    }
+}
+
+impl Step {
+    fn member(&self, name: &str) -> Option<&RawValue> {
+        self.members
+            .iter()
+            .find(|(held, _)| *held == name)
+            .map(|(_, value)| &**value)
+    }
+
+    /// The text of a message, its text blocks joined.
+    fn text(&self) -> Option<String> {
+        self.member("content")
+            .and_then(blocks)
+            .map(|blocks| blocks.concat())
+    }
+}
+
+/// Each block's text, `""` for a block that holds none, so a place among
+/// these is a place in the content. A content that is one string is one block.
+fn blocks(content: &RawValue) -> Option<Vec<String>> {
+    let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+    match serde_json::from_str(content.get()).ok()? {
+        serde_json::Value::Array(blocks) => Some(
+            blocks
+                .iter()
+                .map(|block| block.get("text").and_then(text).unwrap_or_default())
+                .collect(),
+        ),
+        other => text(&other).map(|one| vec![one]),
+    }
+}
+
+/// What the turn's reply was, where its close says.
+#[derive(Debug, Clone, Serialize)]
+pub struct Answer {
+    /// `model` for a decode's text, `loop` for the loop's own, `none` where
+    /// the close says there was no reply.
+    pub by: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_sha256: Option<String>,
+    /// Absent where the record does not hold it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// One turn, read.
+#[derive(Debug, Serialize)]
+pub struct Exchange {
+    pub run: String,
+    pub turn: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_kind: Option<TurnKind>,
+    /// The sequences of the turn's `turn.started` and `turn.closed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
+    /// The envelope's `wall_ms` of the two, as the record spelled them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_wall_ms: Option<Box<RawValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_wall_ms: Option<Box<RawValue>>,
+    /// Whether the copy holds every line of the turn, start to close.
+    pub whole: bool,
+    /// The sha256 of those lines, each with its newline, where it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Box<RawValue>>,
+    #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
+    pub loop_name: Option<Box<RawValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<Box<RawValue>>,
+    /// What the person typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request: Option<Box<RawValue>>,
+    pub steps: Vec<Step>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub close: Option<Box<RawValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Box<RawValue>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Answer>,
+    #[serde(skip)]
+    reply: Option<Box<RawValue>>,
+}
+
+/// One text of the prompt a run was opened with.
+#[derive(Debug, Clone, Serialize)]
+pub struct Prompt {
+    pub sha256: String,
+    /// Absent where no input holds a message of this digest: a load names the
+    /// prompt it seats, and its text stands in the run that seeded the agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// One line of the reading.
+#[derive(Debug, Serialize)]
+#[serde(tag = "line", rename_all = "snake_case")]
+pub enum Line {
+    /// A run, before its exchanges.
+    Run {
+        run: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
+        /// The run's first event's.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        wall_ms: Option<Box<RawValue>>,
+        /// Absent where the run says of no prompt.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prompt: Option<Vec<Prompt>>,
+    },
+    Exchange(Box<Exchange>),
+    /// What landed in no turn.
+    Between {
+        run: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        wall_ms: Option<Box<RawValue>>,
+        step: Step,
+    },
+    Break {
+        run: String,
+        #[serde(rename = "break")]
+        said: BreakEntry,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(remote = "Self")]
+struct Envelope {
+    sequence: String,
+    session: Option<String>,
+    run: String,
+    turn: Option<String>,
+    kind: String,
+    wall_ms: Option<Box<RawValue>>,
+    payload: Option<Box<RawValue>>,
+}
+crate::record::object_only!(Envelope);
+
+/// The turn whose bracket is open: its line, and its lines so far.
+struct Open {
+    at: usize,
+    hash: Sha256,
+}
+
+#[derive(Default)]
+struct Run {
+    lines: Vec<Line>,
+    turns: Turns,
+    /// Each turn's exchange, by its place in `lines`.
+    at: HashMap<String, usize>,
+    open: Option<Open>,
+    /// The digests a `recall` says the open seated.
+    seated: Option<Vec<String>>,
+}
+
+/// The conversation, gathered on the drain.
+#[derive(Default)]
+pub struct Chat {
+    order: Vec<String>,
+    runs: BTreeMap<String, Run>,
+    /// A run that is a replay, whose turns are another run's.
+    pub replay: Option<String>,
+}
+
+fn digest(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+/// Letters of one case and one space between words, so a line a loop spelled
+/// anew is still the line that was typed.
+fn plain(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
+impl Run {
+    fn exchange(&mut self, at: usize) -> &mut Exchange {
+        match &mut self.lines[at] {
+            Line::Exchange(exchange) => exchange,
+            _ => unreachable!("a turn's place holds its exchange"),
+        }
+    }
+
+    fn observe(&mut self, line: Envelope, raw: &str) {
+        let payload = line.payload.as_deref();
+        let turn = line.turn.as_deref();
+        let follows = self
+            .turns
+            .observe(&line.kind, turn, &line.sequence, payload);
+        let spliced = |key: &str| {
+            payload
+                .and_then(|p| value_at(p, key))
+                .map(RawValue::to_owned)
+        };
+        if !follows || line.kind == "turn.started" {
+            self.open = None;
+        }
+        let at = match turn {
+            Some(turn) => Some(match self.at.get(turn) {
+                Some(at) => *at,
+                None => {
+                    self.at.insert(turn.to_owned(), self.lines.len());
+                    self.lines.push(Line::Exchange(Box::new(Exchange {
+                        run: line.run.clone(),
+                        turn: turn.to_owned(),
+                        turn_kind: None,
+                        started: None,
+                        closed: None,
+                        started_wall_ms: None,
+                        closed_wall_ms: None,
+                        whole: false,
+                        turn_sha256: None,
+                        source: None,
+                        loop_name: None,
+                        conversation: None,
+                        request: None,
+                        steps: Vec::new(),
+                        close: None,
+                        reason: None,
+                        answer: None,
+                        reply: None,
+                    })));
+                    self.lines.len() - 1
+                }
+            }),
+            None => self.open.as_ref().map(|open| open.at),
+        };
+        if line.kind == "turn.started"
+            && let Some(at) = at
+        {
+            self.open = Some(Open {
+                at,
+                hash: Sha256::new(),
+            });
+        }
+        if let Some(open) = &mut self.open {
+            open.hash.update(raw.trim_end_matches(['\r', '\n']));
+            open.hash.update(b"\n");
+        }
+        match (line.kind.as_str(), at) {
+            ("turn.started", Some(at)) => {
+                let held = self.exchange(at);
+                held.started = Some(line.sequence);
+                held.started_wall_ms = line.wall_ms;
+                held.source = spliced("source");
+                held.loop_name = spliced("loop");
+                held.conversation = spliced("conversation");
+                held.request = spliced("request");
+                return;
+            }
+            ("turn.closed", _) => {
+                let open = self.open.take();
+                let Some(at) = at else { return };
+                let held = self.exchange(at);
+                held.closed = Some(line.sequence);
+                held.closed_wall_ms = line.wall_ms;
+                held.close = spliced("close");
+                held.reason = spliced("reason");
+                held.reply = spliced("reply");
+                held.turn_sha256 = open
+                    .filter(|open| open.at == at)
+                    .map(|open| format!("{:x}", open.hash.finalize()));
+                return;
+            }
+            ("recall", None) if self.seated.is_none() => {
+                self.seated = spliced("seated").and_then(|v| serde_json::from_str(v.get()).ok());
+            }
+            _ => {}
+        }
+        let members = match line.kind.as_str() {
+            // A decode's ask says again what its output and its message say.
+            "loop.ask" => match spliced("ask") {
+                Some(ask) if ask.get() == "\"decode\"" => return,
+                _ => ASK,
+            },
+            kind => match SHOWN.iter().find(|(shown, _)| *shown == kind) {
+                Some((_, members)) => members,
+                None => return,
+            },
+        };
+        let mut step = Step {
+            kind: line.kind,
+            sequence: line.sequence,
+            members: members
+                .iter()
+                .filter_map(|name| Some((*name, spliced(name)?)))
+                .collect(),
+            added: Vec::new(),
+            around: Vec::new(),
+        };
+        let Some(at) = at else {
+            self.lines.push(Line::Between {
+                run: line.run,
+                wall_ms: line.wall_ms,
+                step,
+            });
+            return;
+        };
+        let held = self.exchange(at);
+        if step.kind == "message.user" {
+            let typed = held.request.as_ref();
+            let typed = typed.and_then(|v| serde_json::from_str::<String>(v.get()).ok());
+            let blocks = step.member("content").and_then(blocks);
+            if let Some((typed, blocks)) = typed.zip(blocks) {
+                let typed = plain(&typed);
+                for (place, block) in blocks.iter().enumerate() {
+                    let block = plain(block);
+                    if block.is_empty() || typed.contains(&block) {
+                        continue;
+                    } else if !typed.is_empty() && block.contains(&typed) {
+                        step.around.push(place);
+                    } else {
+                        step.added.push(place);
+                    }
+                }
+            }
+        }
+        held.steps.push(step);
+    }
+}
+
+impl Exchange {
+    /// What the close says the reply was, with its text where the turn holds
+    /// it. **A decode is counted among the turn's outputs**, so its text is
+    /// given only where the turn is whole.
+    fn answered(&self) -> Option<Answer> {
+        let reply = self.reply.as_deref()?;
+        let mut answer = Answer {
+            by: "none",
+            decode: None,
+            text_sha256: None,
+            text: None,
+        };
+        if reply.get() == "null" {
+            return Some(answer);
+        }
+        if let Some(n) = value_at(reply, "decode").and_then(|v| v.get().parse::<usize>().ok()) {
+            answer.by = "model";
+            answer.decode = Some(n);
+            let outputs = self
+                .steps
+                .iter()
+                .enumerate()
+                .filter(|(_, step)| step.kind == "model.output");
+            let output = outputs.map(|(at, _)| at).nth(n.checked_sub(1)?);
+            answer.text = output.filter(|_| self.whole).and_then(|at| {
+                let after = self.steps[at + 1..]
+                    .iter()
+                    .take_while(|step| step.kind != "model.output")
+                    .find(|step| step.kind == "message.assistant")
+                    .and_then(Step::text);
+                after
+                    .or_else(|| serde_json::from_str(self.steps[at].member("emission")?.get()).ok())
+            });
+            return Some(answer);
+        }
+        let sha: String = serde_json::from_str(value_at(reply, "text_sha256")?.get()).ok()?;
+        answer.by = "loop";
+        answer.text = self
+            .steps
+            .iter()
+            .filter(|step| step.kind.starts_with("message."))
+            .filter_map(Step::text)
+            .find(|text| digest(text) == sha);
+        answer.text_sha256 = Some(sha);
+        Some(answer)
+    }
+}
+
+impl Chat {
+    /// The runs, in the order each first landed.
+    pub fn runs(&self) -> &[String] {
+        &self.order
+    }
+
+    /// The lines, run after run: each closed with what only its end tells.
+    pub fn finish(mut self) -> Vec<Line> {
+        // Every prompt text the inputs hold, by its digest, so a run that
+        // names one by digest alone is read with its words.
+        let mut texts: HashMap<String, String> = HashMap::new();
+        for line in self.runs.values().flat_map(|run| &run.lines) {
+            let steps = match line {
+                Line::Exchange(exchange) => exchange.steps.as_slice(),
+                Line::Between { step, .. } => std::slice::from_ref(step),
+                _ => continue,
+            };
+            for step in steps.iter().filter(|step| step.kind == "message.system") {
+                if let Some(text) = step.text() {
+                    texts.insert(digest(&text), text);
+                }
+            }
+        }
+        let mut lines = Vec::new();
+        for name in &self.order {
+            let mut run = self.runs.remove(name).expect("an ordered run is held");
+            let own: Vec<String> = run
+                .lines
+                .iter()
+                .filter_map(|line| match line {
+                    Line::Between { step, .. } if step.kind == "message.system" => {
+                        step.text().map(|text| digest(&text))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let seated = run.seated.take().or((!own.is_empty()).then_some(own));
+            for line in &mut run.lines {
+                match line {
+                    Line::Run { prompt, .. } => {
+                        *prompt = seated.as_ref().map(|seated| {
+                            let of = |sha: &String| Prompt {
+                                sha256: sha.clone(),
+                                text: texts.get(sha).cloned(),
+                            };
+                            seated.iter().map(of).collect()
+                        });
+                    }
+                    Line::Exchange(held) => {
+                        held.turn_kind = run.turns.apart(Some(&held.turn));
+                        held.whole = held.turn_sha256.is_some() && run.turns.whole(&held.turn);
+                        if !held.whole {
+                            held.turn_sha256 = None;
+                        }
+                        held.answer = held.answered();
+                    }
+                    _ => {}
+                }
+            }
+            lines.append(&mut run.lines);
+        }
+        lines
+    }
+}
+
+impl Reader for Chat {
+    fn event(&mut self, _event: &Event) -> Drain {
+        Drain::Continue
+    }
+
+    fn line(&mut self, raw: &str) -> Drain {
+        let Ok(line) = serde_json::from_str::<Envelope>(raw) else {
+            return Drain::NotRead;
+        };
+        if line.kind == "replay.opened" {
+            self.replay.get_or_insert_with(|| line.run.clone());
+        }
+        let run = self.runs.entry(line.run.clone()).or_insert_with(|| {
+            self.order.push(line.run.clone());
+            let opened = Line::Run {
+                run: line.run.clone(),
+                session: line.session.clone(),
+                wall_ms: line.wall_ms.clone(),
+                prompt: None,
+            };
+            Run {
+                lines: vec![opened],
+                ..Run::default()
+            }
+        });
+        run.observe(line, raw);
+        Drain::Continue
+    }
+
+    fn asks_session(&self) -> bool {
+        false
+    }
+
+    /// A break ends the reach of an open turn's digest: its lines may not be
+    /// the ones that were sent.
+    fn said(&mut self, name: Option<&str>, said: &Break) -> Drain {
+        if let Some(name) = name
+            && let Some(run) = self.runs.get_mut(name)
+        {
+            run.open = None;
+            run.lines.push(Line::Break {
+                run: name.to_owned(),
+                said: BreakEntry::of(said),
+            });
+        }
+        Drain::Continue
+    }
+}

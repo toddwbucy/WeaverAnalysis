@@ -542,3 +542,52 @@ fn compare_runs_checks_the_left_side_too() {
         )
     );
 }
+
+/// **`chat` says a break at its place, and a turn it falls in has no
+/// digest**: its lines may not be the ones sent. A turn beside it keeps the
+/// digest the bare record gives it.
+///
+/// Perturbation: keep the open turn's digest across a break, or say no line
+/// for it, and this fails.
+#[test]
+fn chat_says_a_break_and_gives_its_turn_no_digest() {
+    let scratch = Scratch::new();
+    let events = events(SERVING);
+    let run = run_of(events[0]);
+    let bare = scratch.write("bare.ndjson", SERVING);
+    let whole = scratch.write("whole.feed", &wrapped(&events, None, &[], true));
+    let file = scratch.write(
+        "gapped.feed",
+        &wrapped(&events, Some(5), &[Put::Body("gap", GAP)], true),
+    );
+    let before = lines(&verb(&["chat", &bare]));
+    assert_eq!(before, lines(&verb(&["chat", &whole])));
+    let after = lines(&verb(&["chat", &file]));
+    let turns = |lines: &[Value]| -> Vec<(Value, Value)> {
+        let turns = lines.iter().filter(|line| line["line"] == "exchange");
+        turns
+            .map(|line| (line["whole"].clone(), line["turn_sha256"].clone()))
+            .collect()
+    };
+    let (before, held) = (turns(&before), turns(&after));
+    assert!(
+        before.len() > 1
+            && before
+                .iter()
+                .all(|(whole, sha)| *whole == true && sha.is_string())
+    );
+    assert_eq!(held[0], (Value::Bool(false), Value::Null));
+    assert_eq!(held[1..], before[1..]);
+    let said: Vec<&Value> = after
+        .iter()
+        .filter(|line| line["line"] == "break")
+        .collect();
+    assert_eq!(said.len(), 1);
+    assert_eq!(
+        *said[0],
+        serde_json::json!({
+            "line": "break", "run": run,
+            "break": {"position": 8, "line": 9, "kind": "gap", "sentence": SENTENCE},
+        })
+    );
+}

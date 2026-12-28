@@ -99,6 +99,7 @@ fn main() -> std::process::ExitCode {
         Some(("runs", records)) if !records.is_empty() => run_runs(records),
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
+        Some(("chat", rest)) => run_chat(rest),
         Some(("bar", rest)) => run_bar(rest),
         Some(("failures", [text])) => run_failures(text),
         Some(("compare-cells", rest)) => run_compare_cells(rest),
@@ -114,7 +115,8 @@ fn main() -> std::process::ExitCode {
              [--min-top5 0.9] [--rms-epsilon 1e-6] \
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
-             | runs <record>... | transcript <record>... [--run <run>] | acts <record>... \
+             | runs <record>... | transcript <record>... [--run <run>] \
+             | chat <record>... [--text] | acts <record>... \
              | bar <manifest> [--json <path>] | failures <failure-text> \
              | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
              | stages <record>... [--docs <query>] \
@@ -1006,6 +1008,66 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
             outln!("{}", header.first(&line));
         } else {
             outln!("{line}");
+        }
+    }
+    say_held(&inputs, &inputs.dropped().names());
+    std::process::ExitCode::SUCCESS
+}
+
+/// **A conversation read**, per `weaver-analysis-Spec` section 13: one JSON
+/// line per run, exchange and thing between them, or with `--text` the page a
+/// person reads.
+fn run_chat(rest: &[String]) -> std::process::ExitCode {
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let mut paths: Vec<&str> = Vec::new();
+    let mut text = false;
+    for argument in rest {
+        match argument.as_str() {
+            "--text" if !text => text = true,
+            other if other == "-" || !other.starts_with("--") => paths.push(other),
+            _ => return refuse("chat takes <record>... [--text]".into()),
+        }
+    }
+    if paths.is_empty() {
+        return refuse("chat takes <record>... [--text]".into());
+    }
+    let mut chat = weaver_analysis::chat::Chat::default();
+    let mut facts = weaver_analysis::header::Facts::default();
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut chat,
+    };
+    let (drained, inputs) = weaver_analysis::input::drain(&paths, &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
+        return refuse(why);
+    }
+    if let Some(run) = &chat.replay {
+        return refuse(format!(
+            "run {run} is a replay, whose turns are another run's: chat reads the run it replayed"
+        ));
+    }
+    let runs = chat.runs().to_vec();
+    if runs.is_empty() {
+        return refuse("the record holds no run".into());
+    }
+    let lines = chat.finish();
+    if text {
+        outln!("{}", weaver_analysis::page::page(&lines).trim_end());
+    } else {
+        let header = weaver_analysis::header::Header::new("chat")
+            .inputs(&inputs)
+            .runs(runs)
+            .facts(&facts);
+        for (index, line) in lines.iter().enumerate() {
+            let line = serde_json::to_string(line).expect("a line serializes");
+            if index == 0 {
+                outln!("{}", header.first(&line));
+            } else {
+                outln!("{line}");
+            }
         }
     }
     say_held(&inputs, &inputs.dropped().names());
