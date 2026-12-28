@@ -1,0 +1,73 @@
+# The gates of CLAUDE.md, on every pull request and on main. The names of the
+# jobs, `lint` and `test`, are what main requires: a new name is a new rule.
+#
+# Nothing is left out. Every test of the repository runs here, and none needs a
+# card, a model, a secret or another checkout. A test that comes to need one is
+# named here with its reason, and is never skipped in silence.
+name: ci
+
+on:
+  # Any base, so that a stack of pull requests is checked too.
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request ends its older run. A run of main is let end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The one that rust-toolchain.toml names.
+      - name: toolchain
+        run: |
+          rustup set profile minimal
+          rustup toolchain install
+          rustc --version
+      - name: format
+        run: cargo fmt --check
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: lint-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}
+      - name: clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The one that rust-toolchain.toml names.
+      - name: toolchain
+        run: |
+          rustup set profile minimal
+          rustup toolchain install
+          rustc --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}
+      - name: build
+        run: cargo build --locked
+      - name: test
+        run: cargo test --locked --no-fail-fast
