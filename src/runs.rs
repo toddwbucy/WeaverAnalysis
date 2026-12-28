@@ -58,6 +58,7 @@ use serde_json::value::RawValue;
 
 use crate::capture::{Composer, File, Laid, Parted, Provenance, Sum, member, parted, same_laid};
 use crate::exact::{Json, Members};
+use crate::lost::{Losses, Short};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
@@ -77,6 +78,8 @@ pub struct Held {
     /// The first member of the run that is there and did not read
     /// (`capture::read`), as the close of the refusal that names it.
     pub not_read: Option<String>,
+    /// Where the run's state stopped receiving its events.
+    pub losses: Losses,
 }
 
 /// One generation: the request it was asked under and what it measured.
@@ -147,6 +150,8 @@ impl Reader for Collector {
         let member = |key: &str| payload.and_then(|p| value_at(p, key));
         let turn = envelope.turn.clone();
         let held = self.held(&envelope.run);
+        held.losses
+            .observe(&envelope.kind, turn.as_deref(), &envelope.sequence, payload);
         match envelope.kind.as_str() {
             "load" => {
                 if held.loaded {
@@ -228,6 +233,29 @@ pub struct Divergence {
     /// Each side's value as the record spelled it.
     pub left: String,
     pub right: String,
+}
+
+/// What to say where two runs part at these turns and a side's state was short
+/// there, per `weaver-analysis-Spec` section 16. **It moves no verdict**: the
+/// runs then differed in what they could find, and maybe in nothing else.
+pub fn short_there(left: (&Held, Option<&str>), right: (&Held, Option<&str>)) -> Option<String> {
+    let side = |name: &str, (held, turn): (&Held, Option<&str>)| {
+        let was = match held.losses.short(turn?)? {
+            Short::Yes => "was",
+            Short::Unknown => "may have been",
+        };
+        Some(format!("the {name} run's state {was} short"))
+    };
+    let sides: Vec<String> = [side("left", left), side("right", right)]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!sides.is_empty()).then(|| {
+        format!(
+            "{} there, so the two may differ in what they could find",
+            sides.join(" and ")
+        )
+    })
 }
 
 fn refuse(detail: String) -> RunComparison {
@@ -565,9 +593,11 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
                     .zip(rr.chars())
                     .take_while(|(x, y)| x == y)
                     .count();
+                let short = short_there((left, l.turn.as_deref()), (right, r.turn.as_deref()));
                 return refuse(format!(
-                    "{}: the rendered prompts differ from character {offset}",
-                    at(index, l)
+                    "{}: the rendered prompts differ from character {offset}{}",
+                    at(index, l),
+                    short.map_or(String::new(), |short| format!("; {short}"))
                 ));
             }
             (Some(_), Some(_)) | (None, None) => {}

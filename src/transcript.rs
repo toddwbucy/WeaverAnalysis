@@ -48,6 +48,7 @@ use serde_json::value::RawValue;
 
 use crate::feed::Break;
 use crate::input::BreakEntry;
+use crate::lost::{Losses, Short, is_loss};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 use crate::turns::{TurnKind, Turns};
@@ -63,6 +64,10 @@ pub struct Line {
     /// no turn carries none, though it counted for an open bracket.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_kind: Option<TurnKind>,
+    /// On every line that names a turn whose state lacked events of the
+    /// record, or may have, per `lost.rs`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_short: Option<Short>,
     /// The envelope's sequence: every line's but a break's, which stands
     /// where no event did.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,6 +148,7 @@ impl Line {
             kind: kind.to_string(),
             turn,
             turn_kind: None,
+            state_short: None,
             sequence: Some(sequence),
             role: None,
             content: None,
@@ -331,6 +337,7 @@ pub struct Transcript {
     named: HashMap<usize, usize>,
     /// The run's turns, by whose each is.
     turns: Turns,
+    losses: Losses,
 }
 
 impl Transcript {
@@ -352,6 +359,7 @@ impl Transcript {
             landings: HashMap::new(),
             named: HashMap::new(),
             turns: Turns::default(),
+            losses: Losses::default(),
         }
     }
 
@@ -362,6 +370,8 @@ impl Transcript {
     pub fn finish(&mut self) {
         for line in &mut self.lines {
             line.turn_kind = self.turns.apart(line.turn.as_deref());
+            let turn = line.turn.as_deref();
+            line.state_short = turn.and_then(|turn| self.losses.short(turn));
         }
         let landing: HashMap<usize, bool> = self.landings.values().copied().collect();
         let mut under: HashMap<usize, usize> = HashMap::new();
@@ -441,6 +451,12 @@ impl Transcript {
             &envelope.sequence,
             payload,
         );
+        self.losses.observe(
+            &envelope.kind,
+            envelope.turn.as_deref(),
+            &envelope.sequence,
+            payload,
+        );
         let spliced = |key: &str| {
             payload
                 .and_then(|p| value_at(p, key))
@@ -449,6 +465,18 @@ impl Transcript {
         };
         let kind = envelope.kind.as_str();
         match kind {
+            // **A loss of state is a line of its own**, per Spec section 16,
+            // where the harness found it. No other fault is shown here.
+            _ if is_loss(kind, payload) => {
+                let account = ["lost", "first_missing"].iter().filter_map(|member| {
+                    let value = value_at(payload?, &format!("account.{member}"))?;
+                    Some(((*member).to_string(), value.to_owned()))
+                });
+                let mut line = Line::new("state_lost", None, envelope.sequence);
+                line.record = Some(account.collect());
+                line.turn = envelope.turn;
+                self.lines.push(line);
+            }
             // **A turn's start carries its `source` and `loop`** from the loop
             // contract's version 6 (WeaverAgent #814), and its `conversation`,
             // a `null` included, from #819, under `record`. A turn that names

@@ -77,9 +77,10 @@ diagnostic load, below.
     src/shown.rs      whether a found row stood before the model, section 13.1
     src/marks.rs      what a person says of a turn, tied to its record, section 14
     src/replay.rs     what a replay of one turn is fed and whether it can work, section 15
+    src/lost.rs       where a run's state stopped receiving its events, section 16
 
-Thirty-five rows for the thirty-five files the tree holds: `src/lib.rs` and the
-thirty-three modules it declares beside itself, thirty-four library files in all, and
+Thirty-six rows for the thirty-six files the tree holds: `src/lib.rs` and the
+thirty-four modules it declares beside itself, thirty-five library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -4225,6 +4226,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs` |
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
+| `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -6263,4 +6265,57 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-a-replay-is-planned-before-it-is-run
+```
+
+## 16. A run whose state lost events
+
+**An agent's state may stop receiving its run's events while the record goes on**, as of
+2026-12-28, in `src/lost.rs`. The harness says it once in a run at most, by a `fault` of
+the case `state_lost` that names no turn, with an `account` of what was `lost`, `tee` or
+`seam`, and of `first_missing`: the sequence of the first event that did not cross, or
+`null` where nobody can tell. No save point follows it. From there on the state holds
+less than the record does, so the agent may not find what stands in it.
+
+**The fault stands where the loss was found and not where it began**, so turns before it
+may have been short already. A turn was short, `yes`, where a line of it up to its close
+stands past `first_missing`. Where that is not known, a turn that went on past the fault
+was short, and every one before it is `unknown`. Of any other turn nothing is said. Where
+the state member died, some events just before `first_missing` may be missing too, and
+the record does not say so.
+
+**`state_lost` names the loss**: the fault's `sequence`, `lost`, `first_missing` where it
+is known, and `from_turn`, the first turn that was surely short. **`state_short` is `yes`
+or `unknown`.** Each is absent where the record says of no loss, which is no proof that
+there was none.
+
+- **`chat`**: `state_lost` on the `run` line, and `state_short` on each exchange, so one
+  read alone still says it, a marked one in `marks` too. The page says once where the
+  memory began to be short and once where that was found, and of a search in such a turn
+  that found nothing, that this does not say nothing was there.
+- **`transcript`**: a line of the kind `state_lost` where the fault stands, and
+  `state_short` on every line that names such a turn.
+- **`runs`**: `state_lost` on the run's entry.
+- **`replay-plan`**: a turn that was short is `ready` all the same, with `state_lost` and
+  a `note` in words. A replay feeds again what the model was shown and reads no state, so
+  the loss does it no harm.
+- **`preload`**: its report lists under `state_lost` each run it carries from the first
+  missing event on, or whose loss has no known beginning, with `run` and a `note`.
+  Without `--diagnostic` the state that is rebuilt is fuller than the one that stood, and
+  the note says so. It crosses all the same: refusing would mean that such a run is never
+  carried on. The loss is read from the whole record, since a cut may leave out the fault
+  that says it.
+- **`compare-runs`**: `state_lost` on the verdict by side, `left` and `right`, and where
+  the runs part in a turn that was short on either side, `state_short` with a sentence. A
+  refusal over two rendered prompts says the same. No verdict moves with it.
+
+`signals` and `stages` say nothing of it: they measure the model on what it was shown.
+
+```graph
+node: analysis-a-lost-state-is-said
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-lost-state-is-said
 ```

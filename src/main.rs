@@ -689,9 +689,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         // carries are exactly the opener, the distillates and the seal, and
         // the report of what crossed still reaches whoever started the run.
         Ok(()) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({
+            let mut report = serde_json::json!({
                     "preloaded": distillates.len(),
                     "session": plan.destination,
                     "source_session": plan.source,
@@ -703,8 +701,12 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "election": plan.election,
                     "sealed": true,
                     "feeds": feeds,
-                })
-            );
+            });
+            let lost = lost_in(&events, &plan);
+            if !lost.is_empty() {
+                report["state_lost"] = lost.into();
+            }
+            eprintln!("{report}");
             // **Each line is counted beside what its own event carried**, per
             // `weaver-analysis-Spec` section 2 as of 2026-12-24: a line that
             // is no event of the record's parse, and an event the plan or the
@@ -1331,8 +1333,14 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
         };
         let mut line = serde_json::json!({"line": "replay", "run": run, "turn": turn, "marks": at});
         let more = match planned {
-            Ok(more) => {
+            Ok(mut more) => {
                 ready += 1;
+                // **A turn whose state was short is replayed and says so**,
+                // per section 16: the pass reads no state.
+                if let Some(loss) = lost_at(&read.lines, run, turn) {
+                    more["state_lost"] = serde_json::json!(loss);
+                    more["note"] = loss.of_a_replay().into();
+                }
                 more
             }
             Err(why) => serde_json::json!({"state": "refused", "why": why}),
@@ -1368,6 +1376,55 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     } else {
         std::process::ExitCode::FAILURE
     }
+}
+
+/// The loss of a run, where it reached the turn or may have.
+fn lost_at(
+    lines: &[weaver_analysis::chat::Line],
+    run: &str,
+    turn: &str,
+) -> Option<weaver_analysis::lost::Loss> {
+    use weaver_analysis::chat::Line;
+    let short = lines.iter().any(|line| {
+        matches!(line, Line::Exchange(held)
+            if held.run == run && held.turn == turn && held.state_short.is_some())
+    });
+    lines.iter().filter(|_| short).find_map(|line| match line {
+        Line::Run {
+            run: name,
+            state_lost,
+            ..
+        } if name == run => state_lost.clone(),
+        _ => None,
+    })
+}
+
+/// What a preload's report says of each run it carries past a loss of state,
+/// per `weaver-analysis-Spec` section 16. **The loss is looked for in the whole
+/// record**, since a cut may leave out the fault that says it.
+fn lost_in(
+    events: &[weaver_analysis::Event],
+    plan: &weaver_analysis::selection::Prepared,
+) -> Vec<serde_json::Value> {
+    let mut carried: std::collections::BTreeMap<&str, Option<u64>> = Default::default();
+    for event in &plan.events {
+        let last = carried.entry(&event.envelope.run).or_default();
+        *last = (*last).max(event.envelope.sequence.parse().ok());
+    }
+    let said = |(run, last): (&str, Option<u64>)| {
+        let own = events.iter().filter(|event| event.envelope.run == run);
+        let loss = weaver_analysis::lost::Losses::of(own).loss()?;
+        loss.reached(last).then(|| {
+            let mut line = serde_json::json!(loss);
+            line["run"] = run.into();
+            line["note"] = match plan.mode {
+                weaver_analysis::selection::Mode::Diagnostic => loss.of_a_replay().into(),
+                weaver_analysis::selection::Mode::Recorded => loss.of_a_rebuild().into(),
+            };
+            line
+        })
+    };
+    carried.into_iter().filter_map(said).collect()
 }
 
 /// The records a plan is made over: the events as one record, and for each
@@ -1726,6 +1783,16 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
             object.insert("laid_loop_files".into(), member);
         }
+        // **A run that lost state says so in any verdict**, per section 16.
+        let mut lost = serde_json::Map::new();
+        for (side, held) in [("left", &left), ("right", &right)] {
+            if let Some(loss) = held.losses.loss() {
+                lost.insert(side.into(), serde_json::json!(loss));
+            }
+        }
+        if let (Some(object), false) = (verdict.as_object_mut(), lost.is_empty()) {
+            object.insert("state_lost".into(), lost.into());
+        }
         verdict
     };
     match weaver_analysis::compare_runs(&left, &right) {
@@ -1748,6 +1815,13 @@ fn run_compare_runs(rest: &[String]) -> std::process::ExitCode {
                 "left": d.left, "right": d.right,
             }));
             let object = verdict.as_object_mut().expect("an object");
+            let short = weaver_analysis::runs::short_there(
+                (&left, d.turn.as_deref()),
+                (&right, d.right_turn.as_deref().or(d.turn.as_deref())),
+            );
+            if let Some(short) = short {
+                object.insert("state_short".into(), short.into());
+            }
             if let Some(turn) = d.turn {
                 object.insert("turn".into(), turn.into());
             }

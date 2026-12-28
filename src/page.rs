@@ -295,7 +295,7 @@ fn stood(step: &Value, all: usize) -> String {
     }
 }
 
-fn search(page: &mut String, step: &Value) {
+fn search(page: &mut String, step: &Value, short: Option<&str>) {
     let value = step.get("value");
     let found = match value {
         None => "The record does not keep what came back.".to_owned(),
@@ -305,7 +305,21 @@ fn search(page: &mut String, step: &Value) {
         }
         Some(value) => match value["rows"].as_array().map(Vec::len) {
             None => format!("What came back is no list of entries: {value}."),
-            Some(0) => "It found nothing.".to_owned(),
+            Some(0) => {
+                let was = match short {
+                    Some("yes") => "was",
+                    Some(_) => "may have been",
+                    None => "",
+                };
+                if was.is_empty() {
+                    "It found nothing.".to_owned()
+                } else {
+                    format!(
+                        "It found nothing. The agent's memory {was} short by then, so this does \
+                         not say that nothing was there."
+                    )
+                }
+            }
             Some(n) => {
                 let more = if value["more"] == Value::Bool(true) {
                     ", and there were more"
@@ -339,6 +353,10 @@ struct Told {
     owed: Option<String>,
     /// What the last tool call gave back.
     tool: Option<String>,
+    /// Whether the agent's state was short in this turn, as its line says.
+    short: Option<String>,
+    /// The run lost state, and the record says from where on.
+    since: bool,
 }
 
 impl Told {
@@ -423,7 +441,7 @@ impl Told {
                 self.outputs += 1;
                 self.owed = Some(step["emission"].as_str().unwrap_or_default().to_owned());
             }
-            "loop.ask" if step["ask"] == "query" => search(page, step),
+            "loop.ask" if step["ask"] == "query" => search(page, step, self.short.as_deref()),
             "flush" => say(page, "The agent's working memory was cleared here."),
             "elision" => say(
                 page,
@@ -462,6 +480,16 @@ impl Told {
                     under(page, &format!("{heading}:"), SHOWN, &said.join("\n"));
                 }
             }
+            "fault" if step["case"] == "state_lost" => say(
+                page,
+                if self.since {
+                    "The agent's program found here that the agent's memory had stopped taking \
+                     in what this record holds."
+                } else {
+                    "The agent's memory lost some of what this record holds, and from where on \
+                     is not known. It may have been short in any exchange above."
+                },
+            ),
             "fault" => say(
                 page,
                 &format!("Something went wrong here{}.", aside(&step["case"])),
@@ -478,7 +506,7 @@ impl Told {
     }
 }
 
-fn exchange(page: &mut String, line: &Value) {
+fn exchange(page: &mut String, line: &Value, since: bool) {
     let steps = line["steps"].as_array().map_or(&[][..], Vec::as_slice);
     page.push_str(RULE);
     page.push('\n');
@@ -502,6 +530,8 @@ fn exchange(page: &mut String, line: &Value) {
     let mut told = Told {
         typed: request.is_some(),
         answer: answer["decode"].as_u64().filter(|_| whole),
+        short: line["state_short"].as_str().map(str::to_owned),
+        since,
         ..Told::default()
     };
     for held in steps {
@@ -575,6 +605,8 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
     let mut runs = 0;
     // The prompt texts the conversation's heading has given.
     let mut given: Vec<String> = Vec::new();
+    // The run's loss of state, and whether the page has said that it began.
+    let (mut since, mut said) = (false, false);
     for line in lines {
         let line = serde_json::to_string(line).expect("a line serializes");
         let line = lenient(&line, DEPTH).unwrap_or_default();
@@ -591,6 +623,8 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     &format!("Its name in the record: {}", words(&line["run"])),
                 );
                 given.clear();
+                since = line["state_lost"]["first_missing"].is_string();
+                said = false;
                 for prompt in line["prompt"].as_array().into_iter().flatten() {
                     given.extend(prompt["text"].as_str().map(str::to_owned));
                     match prompt["text"].as_str() {
@@ -605,7 +639,19 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     }
                 }
             }
-            "exchange" => exchange(&mut page, &line),
+            "exchange" => {
+                if line["state_short"] == "yes" && !said {
+                    said = true;
+                    page.push_str(RULE);
+                    page.push('\n');
+                    say(
+                        &mut page,
+                        "From here on the agent's memory lacked some of what this record holds. \
+                         It may not have found things that are written above.",
+                    );
+                }
+                exchange(&mut page, &line, since);
+            }
             "between" => {
                 let held = &line["step"];
                 // A prompt the conversation's heading gave is not given twice.
@@ -614,7 +660,10 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     given.contains(&text)
                 };
                 if !prompt {
-                    let mut told = Told::default();
+                    let mut told = Told {
+                        since,
+                        ..Told::default()
+                    };
                     told.step(&mut page, held);
                     told.settle(&mut page);
                 }

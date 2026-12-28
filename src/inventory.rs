@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
+use crate::lost::{Loss, Losses};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 use crate::turns::Turns;
@@ -63,6 +64,10 @@ pub struct Entry {
     /// The measured generations: each `model.measurement` whose drawn tokens
     /// read, which is each entry `signals` writes for this run.
     pub generations: usize,
+    /// Where the run's state stopped receiving its events, per `lost.rs`,
+    /// absent where the record says of no loss.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_lost: Option<Loss>,
     #[serde(skip)]
     held: Held,
 }
@@ -74,6 +79,7 @@ struct Held {
     after_unload: bool,
     hash: Sha256,
     turns: Turns,
+    losses: Losses,
 }
 
 // The index admits a line with no session, as the signals reader does: a
@@ -122,6 +128,8 @@ impl Inventory {
         let payload = line.payload.as_deref();
         held.turns
             .observe(&line.kind, line.turn.as_deref(), &line.sequence, payload);
+        held.losses
+            .observe(&line.kind, line.turn.as_deref(), &line.sequence, payload);
         let spliced = |key: &str| {
             payload
                 .and_then(|p| value_at(p, key))
@@ -154,6 +162,7 @@ impl Inventory {
         for entry in &mut self.runs {
             let held = std::mem::take(&mut entry.held);
             entry.turns = held.turns.count();
+            entry.state_lost = held.losses.loss();
             let counts = held.turns.counts();
             entry.loop_turns = counts.map(|c| c.looped);
             entry.wind_down_turns = counts.map(|c| c.wind_down);
