@@ -6072,7 +6072,12 @@ A search whose answer the record keeps by digest is not told as finding nothing.
 rendered prompt with its template's marks is on the lines and not on the page. **Control
 characters and the marks that turn a text's direction are taken out**, since a record's
 text would act on the terminal otherwise, and no text of a record begins a line of the
-page, so none can write a heading of it. A value no reader here holds, as a number past
+page, so none can write a heading of it. **A search for words is told with the time it
+was bound to**, by its `since` and `until` as the record spells them, and as one day where
+they are the two ends of one. The day is a day in UTC, and it is the day the conversation
+was loaded and not the day a thing was said: the queries that take the two compare them
+with the run's name, which begins with the time of its load in UTC. Where a search brought
+as many entries as its `most`, the page says that it asked for no more. A value no reader here holds, as a number past
 every f64, loses its own member on the page and nothing beside it. The page carries no
 header.
 
@@ -6088,9 +6093,9 @@ and not say so: its header's `facts` then name no `opening`.
 
 **A `query` step in a turn that brought rows carries `rows_shown`**, one entry per row in
 their order, in `src/shown.rs`. A row's words are its text in the column named `text`,
-`said` or `note`, the first such, and where no column is named so, its longest text that
-is no run's name and no time, which begin with a date and hold no space. `cell` is the
-place in the row of what was looked for, so a reader sees which it was. The words are
+`said` or `note`, the first such, and where no column is named so, its one text that is
+no run's name and no time, which begin with a date and hold no space. `cell` is the place
+in the row of what was looked for, so a reader sees which it was. The words are
 looked for, less the white space at their ends, in the `rendered` of every
 `model.request` that follows the search in its turn. An entry's `found` is one of:
 
@@ -6109,6 +6114,13 @@ settles it.** A copy that lacks a line of the turn or a request's words answers
 `refusal`: the harness records a request when its decode has answered, so a decode that
 failed leaves none, and the model may have been asked all the same. So does an output
 with no request of its own, and a row whose cells do not all read.
+
+**Of a row with several such texts and no column named for its words, only what stands is
+said**, as of 2026-12-28, since which of them the loop would show is not known. Each that
+is long and that no other row holds is looked for: `whole` or `beginning` names by `cell`
+the one that stands, the most of it where several do. Where none does the row is
+`unknown` with no `cell`, and never `no`. A short one is not enough, since a word such as
+who wrote the row may stand there by chance.
 
 **`no` is not "not shown".** A loop may put a row in other words. `rendered` is what the
 turn put before the model and not the whole of its context, so a row that an earlier turn

@@ -55,9 +55,9 @@ pub struct After {
     pub settled: bool,
 }
 
-/// What a row holds to look for.
+/// What a row holds to look for: its words, or each of its texts, by place.
 enum Held {
-    Words(usize, String),
+    Words(Vec<(usize, String)>),
     Nothing,
     Unread,
 }
@@ -73,8 +73,8 @@ fn names(cell: &str) -> bool {
         })
 }
 
-/// The words of a row: the cell of a column named for them, or else its
-/// longest that is text and no name.
+/// The words of a row: the cell of a column named for them, or else each that
+/// is text and no name.
 fn held(row: &RawValue, columns: &[String]) -> Held {
     let Ok(cells) = serde_json::from_str::<Vec<&RawValue>>(row.get()) else {
         return Held::Unread;
@@ -96,16 +96,14 @@ fn held(row: &RawValue, columns: &[String]) -> Held {
         column.is_some_and(|column| WORDS.contains(&column.as_str()))
     };
     if let Some(at) = texts.iter().position(named) {
-        let (at, text) = texts.swap_remove(at);
-        return Held::Words(at, text);
+        return Held::Words(vec![texts.swap_remove(at)]);
     }
     texts.retain(|(_, text)| !names(text));
-    // The first of two as long: `max_by_key` answers the last.
-    let longest = texts
-        .into_iter()
-        .rev()
-        .max_by_key(|(_, text)| text.chars().count());
-    longest.map_or(Held::Nothing, |(at, text)| Held::Words(at, text))
+    if texts.is_empty() {
+        Held::Nothing
+    } else {
+        Held::Words(texts)
+    }
 }
 
 /// Every place the text stands at, one inside another among them.
@@ -211,31 +209,79 @@ fn look(text: &str, others: &[&str], after: &After) -> Found {
     }
 }
 
+/// A row of several texts, none of them named as its words. **Which of them a
+/// loop would show is not known**, so one that stands is said, by its place,
+/// and none that does not. Only a long text that no other row holds counts:
+/// who wrote a row, or where it came from, may stand there by chance.
+fn any(texts: &[(usize, String)], others: &[&str], after: &After) -> Row {
+    let mut most: Option<(usize, Row)> = None;
+    for (cell, text) in texts {
+        if text.chars().count() < BEGINNING || others.contains(&text.as_str()) {
+            continue;
+        }
+        let found = look(text, others, after);
+        let characters = match &found {
+            Found::Whole { .. } => usize::MAX,
+            Found::Beginning { characters, .. } => *characters,
+            _ => continue,
+        };
+        if most.as_ref().is_none_or(|(held, _)| characters > *held) {
+            let cell = Some(*cell);
+            most = Some((characters, Row { cell, found }));
+        }
+    }
+    let unsaid = if after.settled && after.requests.is_empty() {
+        Found::NoRequest
+    } else {
+        Found::Unknown
+    };
+    most.map_or(
+        Row {
+            cell: None,
+            found: unsaid,
+        },
+        |(_, row)| row,
+    )
+}
+
 /// Each row of a search, looked for in the turn after it.
 pub fn rows(rows: &[&RawValue], columns: &[String], after: &After) -> Vec<Row> {
     let held: Vec<Held> = rows.iter().map(|row| held(row, columns)).collect();
-    let row = |row: &Held| match row {
-        Held::Unread => Row {
-            cell: None,
-            found: Found::Unknown,
-        },
-        Held::Nothing => Row {
-            cell: None,
-            found: Found::NoText,
-        },
-        Held::Words(cell, text) => {
-            let others: Vec<&str> = held
-                .iter()
-                .filter_map(|other| match other {
-                    Held::Words(_, other) if other != text => Some(other.as_str()),
-                    _ => None,
-                })
-                .collect();
-            Row {
-                cell: Some(*cell),
-                found: look(text, &others, after),
+    let row = |(at, row): (usize, &Held)| {
+        let texts = match row {
+            Held::Unread => {
+                return Row {
+                    cell: None,
+                    found: Found::Unknown,
+                };
             }
+            Held::Nothing => {
+                return Row {
+                    cell: None,
+                    found: Found::NoText,
+                };
+            }
+            Held::Words(texts) => texts,
+        };
+        let others: Vec<&str> = held
+            .iter()
+            .enumerate()
+            .filter_map(|(other, held)| match held {
+                Held::Words(texts) if other != at => Some(texts),
+                _ => None,
+            })
+            .flatten()
+            .map(|(_, text)| text.as_str())
+            .collect();
+        let [(cell, text)] = texts.as_slice() else {
+            return any(texts, &others, after);
+        };
+        // A row that says the same accounts for nothing of this one.
+        let others: Vec<&str> = others.into_iter().filter(|other| other != text).collect();
+        Row {
+            cell: Some(*cell),
+            found: look(text, &others, after),
         }
     };
-    held.iter().map(row).collect()
+    held.iter().enumerate().map(row).collect()
 }
