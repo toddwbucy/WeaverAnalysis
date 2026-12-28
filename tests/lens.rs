@@ -2896,3 +2896,126 @@ fn numbers_compare_by_their_exact_value_in_both_verbs() {
         assert_eq!(out.status.code(), Some(0), "{x} and {y}: {out:?}");
     }
 }
+
+/// `small_capture` as a replay's record, its bracket closed certified, with
+/// generations that drew nothing before, inside and after the turn that drew,
+/// or with those alone.
+fn capture_with_empties(drew: bool) -> String {
+    let empty = |turn: &str| {
+        format!(
+            r#"{{"session":"s","run":"r","turn":"{turn}","sequence":"9","kind":"model.measurement","payload":{{"output_tokens":[]}}}}"#
+        )
+    };
+    let bracket = |kind: &str, payload: &str| {
+        format!(r#"{{"session":"s","run":"r","sequence":"9","kind":"{kind}","payload":{payload}}}"#)
+    };
+    let small = small_capture().replace("[5,6]", "[1,2]");
+    let (load, turn) = small.split_once('\n').expect("a load and a turn");
+    let mut lines = vec![
+        load.to_string(),
+        bracket("replay.opened", "{}"),
+        empty("t-0"),
+    ];
+    lines.push(empty("t-1"));
+    if drew {
+        lines.extend(turn.lines().map(str::to_string));
+    }
+    lines.extend([
+        empty("t-1"),
+        empty("t-2"),
+        bracket("replay.closed", r#"{"outcome":{"kind":"certified"}}"#),
+    ]);
+    lines.join("\n") + "\n"
+}
+
+/// **A generation that drew nothing lost no column**, per `weaver-analysis-Spec`
+/// section 5: `compare` finds the same positions and `lens` the same ranks with
+/// such generations and without them. A record that drew nothing at all is
+/// refused for that and not for a missing column, and one beside a record that
+/// drew is another path. A column missing beside a drawn token refuses `lens`
+/// as before.
+///
+/// Perturbation: call either record's empty column set a missing column, count
+/// no token, or skip a column's turn over an empty list, and this fails.
+#[test]
+fn a_generation_that_drew_nothing_lost_no_column() {
+    let scratch = Scratch::new("drew-nothing");
+    let (model, lens) = sharded_model(&scratch.0);
+    safetensors_file(&lens, &[("0", vec![2, 2], vec![1.0, 0.0, 0.0, 1.0])]);
+    let write = |name: &str, text: String| {
+        let path = scratch.0.join(name);
+        std::fs::write(&path, text).expect("a capture written");
+        path
+    };
+    let verb = |args: &[&std::path::Path], more: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+            .args(args)
+            .args(more)
+            .output()
+            .expect("the binary runs")
+    };
+    let said = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let compare = |left: &std::path::Path, right: &std::path::Path| {
+        verb(&["compare".as_ref(), left, right], &[])
+    };
+    let read = |capture: &std::path::Path| {
+        let more = ["--layers", "0", "--min-top5", "0"];
+        let args = ["lens".as_ref(), capture, "--lens".as_ref(), &lens];
+        verb(
+            &[&args[..], &["--weights".as_ref(), &model]].concat(),
+            &more,
+        )
+    };
+
+    let some = capture_with_empties(true);
+    let empties = |line: &&str| !line.contains(r#""output_tokens":[]"#);
+    let plain = some.lines().filter(empties).collect::<Vec<_>>().join("\n") + "\n";
+    let some = write("some", some);
+    let plain = write("plain", plain);
+    let none = write("none", capture_with_empties(false));
+
+    for right in [&some, &plain] {
+        let out = compare(&some, right);
+        assert!(out.status.success(), "{out:?}");
+        let line: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one line");
+        assert_eq!(
+            (&line["positions"], &line["values"]),
+            (&2.into(), &8.into()),
+            "{line}"
+        );
+    }
+    assert!(said(&compare(&none, &none)).contains("neither record drew a token"));
+    for (left, right) in [(&none, &some), (&some, &none)] {
+        let why = said(&compare(left, right));
+        assert!(why.contains("the token paths differ"), "{why}");
+    }
+
+    let body = |out: std::process::Output| {
+        assert!(out.status.success(), "{out:?}");
+        let text = String::from_utf8(out.stdout).expect("text");
+        let lines = text
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("a line"));
+        let kept = lines.filter(|line: &serde_json::Value| line.get("control").is_some());
+        kept.map(|line| {
+            (
+                line["positions"].clone(),
+                line["top5"].clone(),
+                line["top1"].clone(),
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    let with = body(read(&some));
+    assert!(!with.is_empty());
+    assert_eq!(with, body(read(&plain)));
+    let why = said(&read(&none));
+    assert!(why.contains("the record drew no token"), "{why}");
+    let text = std::fs::read_to_string(&some).expect("read");
+    let short = text
+        .lines()
+        .filter(|line| !line.contains(r#""position":4"#));
+    let short = write("short", short.collect::<Vec<_>>().join("\n") + "\n");
+    let why = said(&read(&short));
+    assert!(why.contains("holds 1 columns against 2"), "{why}");
+}

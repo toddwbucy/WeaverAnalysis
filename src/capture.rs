@@ -869,6 +869,9 @@ impl Provenance {
 pub struct Capture {
     pub columns: BTreeMap<Key, Vec<Vec<f32>>>,
     pub drawn: BTreeMap<Key, u32>,
+    /// How many tokens its measurements that read drew, with a column or
+    /// without: none where no measurement reads.
+    pub tokens: Option<usize>,
     /// The first member that is there and did not read ([`read`]), as the
     /// close of the refusal that names it.
     pub not_read: Option<String>,
@@ -889,6 +892,7 @@ impl Capture {
         Capture {
             columns: self.columns.clone(),
             drawn: self.drawn.clone(),
+            tokens: self.tokens,
             not_read: self.not_read.clone(),
             provenance: self.provenance.clone(),
             state_member: self.state_member,
@@ -966,6 +970,7 @@ impl Capture {
                     else {
                         continue;
                     };
+                    *capture.tokens.get_or_insert(0) += out.len();
                     let mut positions = pending.remove(&turn).unwrap_or_default();
                     positions.sort_unstable();
                     for (position, token) in positions.into_iter().zip(out) {
@@ -1221,8 +1226,17 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
         return Comparison::Incomparable { detail };
     }
     if left.columns.is_empty() || right.columns.is_empty() {
+        // **A column stands beside a drawn token**, so a record that drew
+        // none lost no column, and there is nothing here to compare.
+        let detail = match (left.tokens, right.tokens) {
+            (Some(0), Some(0)) => "neither record drew a token, so there is no column to compare",
+            (Some(0), Some(_)) | (Some(_), Some(0)) => {
+                "the token paths differ: these are not two replays of one run"
+            }
+            _ => "a record holds no residual column",
+        };
         return Comparison::Incomparable {
-            detail: "a record holds no residual column".to_string(),
+            detail: detail.to_string(),
         };
     }
     if left.drawn != right.drawn {
@@ -1348,6 +1362,9 @@ pub struct Streaming<'a> {
     /// The record's own outcome, which gates whether a reading is
     /// produced at all. `None` until a `replay.closed` lands.
     pub outcome: Option<String>,
+    /// How many tokens the measurements read so far drew: none where no
+    /// measurement read.
+    pub tokens: Option<usize>,
     pub opened: bool,
     /// The run the opened bracket belongs to. **A close carries its own
     /// run**, and a record may hold several brackets, so the close that
@@ -1365,6 +1382,7 @@ impl<'a> Streaming<'a> {
             kept: BTreeMap::new(),
             paired,
             outcome: None,
+            tokens: None,
             opened: false,
             run: None,
         }
@@ -1417,6 +1435,7 @@ impl crate::stream::Reader for Streaming<'_> {
                 else {
                     return Step::Continue;
                 };
+                *self.tokens.get_or_insert(0) += out.len();
                 // The turn's columns pair with its own measurement, in the
                 // draws' own order, and are dropped as they pair.
                 let mut pending = std::mem::take(&mut self.pending);

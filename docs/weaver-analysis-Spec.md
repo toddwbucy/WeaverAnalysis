@@ -1690,6 +1690,11 @@ so a column is keyed by its turn beside its position, and a turn's
 measurement consumes exactly the positions gathered for that turn - the
 output order being the draws' own order, the same pairing the field's
 realized rank encodes. A column that pairs with no drawn token is not read.
+**A generation that drew nothing has no column and lost none**: its
+`output_tokens` is empty, and `compare` and `lens` read the rest of the record
+as if it were not there. Where a record drew no token at all there is nothing
+to compare or to read, and both verbs refuse and say that, not that a column
+is missing.
 
 **Two captures compare exactly, and this is certification step 3's own
 check performed where both records are held.** Per
@@ -6237,10 +6242,10 @@ the records given do not hold is refused, naming its run. A diagnostic preload w
 cut carries what it did, and `seated` with the recall (section 3).
 
 **A replay that cannot work is refused before it is set up.** A marked turn that asked the
-model for nothing has nothing to generate again. The rest is what WeaverAgent's replay
+model for nothing has nothing to generate again. **A generation that drew no token is fed
+again as it ran**, its input and the end mark, so an empty `output_tokens` is no refusal. The rest is what WeaverAgent's replay
 refuses of a record: a request and a measurement that do not pair, a member the replay
-feeds again that is missing or is not of the type it is read as, a generation that drew
-no token, an edit of the context
+feeds again that is missing or is not of the type it is read as, an edit of the context
 inside a generation or without its counts, a flush met by a request with no recall
 between them where the run records recalls and is not `independent` (but for the loss of
 state, section 16), an open whose prompt

@@ -2038,6 +2038,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
     let mut drawn: std::collections::BTreeMap<weaver_analysis::capture::Key, u32> =
         std::collections::BTreeMap::new();
     let outcome;
+    let tokens;
     let kept;
     let inputs;
     {
@@ -2073,6 +2074,7 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
         }
         inputs = read;
         outcome = reader.outcome.clone();
+        tokens = reader.tokens;
         kept = std::mem::take(&mut reader.kept);
     }
     if let Some(fault) = faults.first() {
@@ -2080,9 +2082,14 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
     }
     if ranks.is_empty() {
         return refused(
-            "no column pairs with a drawn token: the record holds columns or \
-             measurements, not both"
-                .to_string(),
+            match tokens {
+                Some(0) => "the record drew no token, so there is no column to read",
+                _ => {
+                    "no column pairs with a drawn token: the record holds columns or \
+                     measurements, not both"
+                }
+            }
+            .to_string(),
         );
     }
     // **A reading is produced only over a certified close**, per the
