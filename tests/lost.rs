@@ -354,6 +354,12 @@ fn a_preload_past_the_loss_says_so() {
     assert_eq!(note(&cut), note(&whole));
     let before = report(json!("10"), &["--through", "r:1", "--as", "again"]);
     assert_eq!(before.get("state_lost"), None);
+    // The fault is fed with the turn it follows, which the loss did not reach.
+    let met = report(
+        json!("17"),
+        &["--diagnostic", "--through", "r:2", "--as", "again"],
+    );
+    assert_eq!(met.get("state_lost"), None, "{met}");
     let unknown = report(Value::Null, &["--through", "r:1", "--as", "again"]);
     assert!(note(&unknown).contains("may be fuller"), "{unknown}");
     let again = report(

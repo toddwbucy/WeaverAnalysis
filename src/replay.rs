@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::lost::is_loss;
 use crate::project::{cut_through, distill};
 use crate::record::{Event, value_at};
 use crate::selection::{Election, Mode};
@@ -26,6 +27,10 @@ const AROUND: usize = r#"{"answer":{"replay":{"events":[]}}}"#.len() + 1;
 /// opened under where an earlier run holds it, and the run's own events
 /// through the turn's close. **Nothing else of another run is among them**,
 /// since the replay refuses it.
+///
+/// **The fault that says state was lost is fed with the turn it follows**: the
+/// harness writes it after that turn's close, and a flush in the turn owes no
+/// recall by it, so a cut at the close alone would be refused.
 pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Event>, String> {
     let through = cut_through(events, run, turn).map_err(|why| why.to_string())?;
     let own: Vec<&Event> = through
@@ -34,6 +39,13 @@ pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Even
         .collect();
     let mut fed = prompt(events, &own, run)?;
     fed.extend(own);
+    let key = format!("t-{turn}");
+    let follows = events[through.len()..]
+        .iter()
+        .filter(|event| event.envelope.run == run)
+        .take_while(|event| event.envelope.turn.as_ref().is_none_or(|turn| *turn == key))
+        .find(|event| is_loss(&event.envelope.kind, event.payload.as_deref()));
+    fed.extend(follows);
     Ok(fed)
 }
 
@@ -196,6 +208,7 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
     // A flush no recall has followed yet, and the first a request met.
     let mut flushed: Option<&str> = None;
     let mut unrecalled: Option<(&str, &str)> = None;
+    let mut state_lost = false;
     for event in fed {
         let kind = event.envelope.kind.as_str();
         let turn = event.envelope.turn.as_deref();
@@ -251,9 +264,10 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
                     return Err(format!("a {kind} names a turn after another turn began"));
                 }
                 needs(&["resident_before", "resident_after"], Value::is_u64)?;
-                if kind == "flush" {
+                if kind == "flush" && !state_lost {
                     flushed = Some(&event.envelope.sequence);
-                } else {
+                }
+                if kind == "elision" {
                     needs(&["from", "to"], Value::is_u64)?;
                 }
             }
@@ -265,6 +279,16 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
                 recalls = true;
                 if member(event, "ask.verb").is_some_and(|verb| verb == "recall") {
                     flushed = None;
+                }
+            }
+            // **A state that was lost answers no recall**, so a flush owes none
+            // in the turn the fault follows, nor after it. One in an earlier
+            // turn still does.
+            "fault" if is_loss(kind, event.payload.as_deref()) => {
+                state_lost = true;
+                flushed = None;
+                if unrecalled.is_some_and(|(_, turn)| Some(turn) == last) {
+                    unrecalled = None;
                 }
             }
             "fault"

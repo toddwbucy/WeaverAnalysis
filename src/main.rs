@@ -1407,7 +1407,12 @@ fn lost_in(
     plan: &weaver_analysis::selection::Prepared,
 ) -> Vec<serde_json::Value> {
     let mut carried: std::collections::BTreeMap<&str, Option<u64>> = Default::default();
-    for event in &plan.events {
+    // The fault itself is fed with the turn it follows, and is no sign that
+    // what crosses reaches past the loss.
+    let is_loss = |event: &&weaver_analysis::Event| {
+        weaver_analysis::lost::is_loss(&event.envelope.kind, event.payload.as_deref())
+    };
+    for event in plan.events.iter().filter(|event| !is_loss(event)) {
         let last = carried.entry(&event.envelope.run).or_default();
         *last = (*last).max(event.envelope.sequence.parse().ok());
     }

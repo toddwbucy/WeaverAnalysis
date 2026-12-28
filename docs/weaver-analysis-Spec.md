@@ -6242,7 +6242,8 @@ refuses of a record: a request and a measurement that do not pair, a member the 
 feeds again that is missing or is not of the type it is read as, a generation that drew
 no token, an edit of the context
 inside a generation or without its counts, a flush met by a request with no recall
-between them where the run records recalls and is not `independent`, an open whose prompt
+between them where the run records recalls and is not `independent` (but for the loss of
+state, section 16), an open whose prompt
 went unrecorded, a prompt that is not the one `seated` names by digest, and
 a prompt of another run where the recall has no `seated`. Where the run holds a prompt
 of its own beside another run's, its own is the one compared, as the replay does. An input with
@@ -6297,7 +6298,12 @@ there was none.
 - **`runs`**: `state_lost` on the run's entry.
 - **`replay-plan`**: a turn that was short is `ready` all the same, with `state_lost` and
   a `note` in words. A replay feeds again what the model was shown and reads no state, so
-  the loss does it no harm.
+  the loss does it no harm. **A flush owes no recall in the turn that the fault follows,
+  nor after it**, since a state that was lost answers none, as WeaverAgent's replay reads
+  it. One in an earlier turn still owes one. **What a replay is fed holds the fault with
+  the turn it follows**, though it stands past the turn's close: a cut without it would be
+  refused. A fault that lands after a later turn's start is not fed with the earlier one,
+  whose flush is then refused.
 - **`preload`**: its report lists under `state_lost` each run it carries from the first
   missing event on, or whose loss has no known beginning, with `run` and a `note`.
   Without `--diagnostic` the state that is rebuilt is fuller than the one that stood, and

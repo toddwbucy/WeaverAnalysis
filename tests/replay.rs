@@ -373,6 +373,66 @@ fn several_marked_turns_get_a_session_each_and_a_refused_mark_none() {
     assert_eq!(plan(&taken, &[&record]).0[0]["replays"], 0);
 }
 
+/// **A flush owes no recall once the state was lost**, in the turn the fault
+/// follows and after it, and one in an earlier turn still does.
+///
+/// Perturbation: pass the fault by, let it excuse every flush, or take any
+/// fault for it, and this fails.
+#[test]
+fn a_flush_owes_no_recall_once_the_state_was_lost() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let fault = |case: &str| ("fault", None, json!({"case": case}));
+    let refused = |emptied: &'static str, after: &'static str, case: &str, turn: &str| {
+        let mut events = chat();
+        let at = place(&events, "turn.closed", Some(after)) + 1;
+        events.insert(at, fault(case));
+        let at = place(&events, "model.request", Some(emptied));
+        let (kind, _, payload) = flush();
+        events.insert(at, (kind, Some(emptied), payload));
+        let record = scratch.write("chat", &lines(CHAT, &events));
+        let marks = scratch.write("marks", &marks(&[&record], &[(turn, "replay", "Robin")]));
+        let line = plan(&marks, &[&seed, &record]).0[0].clone();
+        line["why"].as_str().map(str::to_owned)
+    };
+    for turn in ["t-2", "t-3"] {
+        assert_eq!(refused("t-2", "t-2", "state_lost", turn), None, "{turn}");
+        let other = refused("t-2", "t-2", "loop_broken", turn).unwrap();
+        assert!(other.contains("with no recall between them"), "{other}");
+    }
+    assert_eq!(refused("t-3", "t-1", "state_lost", "t-3"), None);
+    for turn in ["t-1", "t-2", "t-3"] {
+        let earlier = refused("t-1", "t-2", "state_lost", turn).unwrap();
+        assert!(earlier.contains("with no recall between them"), "{earlier}");
+    }
+}
+
+/// **The fault crosses with the turn it follows and with no earlier one**, in
+/// the call the plan prints, and the plan counts its bytes.
+///
+/// Perturbation: cut at the turn's close, or carry the fault with any turn, and
+/// this fails.
+#[test]
+fn the_fault_of_a_lost_state_is_fed_with_the_turn_it_follows() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let mut events = chat();
+    let at = place(&events, "turn.closed", Some("t-2")) + 1;
+    let fault = json!({"case": "state_lost", "account": {"first_missing": "9"}});
+    events.insert(at, ("fault", None, fault));
+    let record = scratch.write("chat", &lines(CHAT, &events));
+    for (turn, faults) in [("t-1", 0), ("t-2", 1), ("t-3", 1)] {
+        let marks = scratch.write("marks", &marks(&[&record], &[(turn, "replay", "Robin")]));
+        let line = &plan(&marks, &[&seed, &record]).0[0];
+        let sent = verb(&arguments(&line["preload"]));
+        assert!(sent.status.success(), "{sent:?}");
+        let stream = String::from_utf8(sent.stdout).unwrap();
+        let held = stream.matches("state_lost").count();
+        assert_eq!(held, faults, "{turn}: {stream}");
+        assert_eq!(line["bytes"], answer(&stream).len(), "{turn}");
+    }
+}
+
 /// Where a turn's first event of a kind stands.
 fn place(events: &[Said], kind: &str, turn: Option<&str>) -> usize {
     let is = |event: &Said| event.0 == kind && event.1 == turn;
