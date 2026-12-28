@@ -1051,6 +1051,7 @@ fn of_several_texts_only_the_one_that_stands_is_said() {
     );
     // A whole one is said before a beginning, wherever it stands in the row.
     assert_eq!(sees(&[&format!("{} {plain}", &long[..60])]), whole(4));
+    assert_eq!(sees(&[&format!("{long} {}", &plain[..44])]), whole(3));
     let unknown = json!([{"found": "unknown"}]);
     assert_eq!(sees(&["the operator asked"]), unknown);
     assert_eq!(sees(&["nothing of it"]), unknown);
@@ -1089,6 +1090,11 @@ fn a_search_is_told_with_the_time_it_was_bound_to() {
             "2026-02-29",
             "2026-03-01",
             ", from 2026-02-29 and before 2026-03-01",
+        ),
+        (
+            "2026-02-30",
+            "2026-02-31",
+            ", from 2026-02-30 and before 2026-02-31",
         ),
         ("2026-12-25", "~", ", from 2026-12-25 on"),
         ("", "2026-12-25", ", before 2026-12-25"),
