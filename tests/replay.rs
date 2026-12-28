@@ -1,0 +1,941 @@
+//! `replay-plan`, the cut of `derive` and what a diagnostic preload is fed,
+//! per `weaver-analysis-Spec` section 15. Every record here is made up.
+
+use std::process::{Command, Output, Stdio};
+
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use weaver_analysis::parse_record;
+use weaver_analysis::replay::{fed, fits};
+
+/// A scratch directory removed when the test ends, pass or fail.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "weaver-replay-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn write(&self, name: &str, text: &str) -> String {
+        let path = self.0.join(name);
+        std::fs::write(&path, text).unwrap();
+        path.to_str().unwrap().to_string()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn verb(arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn refusal(out: &Output) -> String {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty(), "nothing is written before a refusal");
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+const PROMPT: &str = "You are a careful garden helper.";
+const SEED: &str = "r-seed";
+const CHAT: &str = "r-chat";
+
+type Said = (&'static str, Option<&'static str>, Value);
+
+/// A run's lines, numbered from 0.
+fn lines(run: &str, events: &[Said]) -> String {
+    let line = |(at, (kind, turn, payload)): (usize, &Said)| {
+        let line = json!({
+            "session": "garden", "run": run, "turn": turn, "sequence": at.to_string(),
+            "kind": kind, "wall_ms": 1_797_758_101_000_u64 + at as u64, "payload": payload,
+        });
+        format!("{line}\n")
+    };
+    events.iter().enumerate().map(line).collect()
+}
+
+fn message(role: &str, text: &str) -> Value {
+    json!({"role": role, "content": [{"type": "text", "text": text}]})
+}
+
+/// The run that entered the prompt and asked nothing.
+fn seeding() -> String {
+    lines(
+        SEED,
+        &[
+            (
+                "load",
+                None,
+                json!({"tee": {"all_kinds": true, "keys": []}}),
+            ),
+            ("message.system", None, message("system", "Not the one.")),
+            ("message.system", None, message("system", PROMPT)),
+        ],
+    )
+}
+
+/// One turn that asks the model once.
+fn turn(name: &'static str, asks: &str) -> Vec<Said> {
+    let name = Some(name);
+    vec![
+        (
+            "turn.started",
+            name,
+            json!({"request": asks, "loop": "chat"}),
+        ),
+        ("message.user", name, message("user", asks)),
+        (
+            "model.request",
+            name,
+            json!({
+                "rendered": format!("<|user|>{asks}<|assistant|>"), "template": "chatml",
+                "sampling": {
+                    "temperature": 0.7, "top_k": 40, "top_p": 0.9, "repetition_penalty": 1.0,
+                    "repetition_window": 64, "seed": 7, "generation_seed": 11
+                },
+                "stop": {"max_tokens": 256}
+            }),
+        ),
+        (
+            "model.output",
+            name,
+            json!({"emission": "Yes.", "capacity": 4096}),
+        ),
+        (
+            "model.measurement",
+            name,
+            json!({"input_tokens": [1, 2], "output_tokens": [3], "model": "made-up", "weights_hash": "ab"}),
+        ),
+        ("message.assistant", name, message("assistant", "Yes.")),
+        ("turn.closed", name, json!({"outcome": "completed"})),
+    ]
+}
+
+fn flush() -> Said {
+    (
+        "flush",
+        None,
+        json!({"resident_before": 9, "resident_after": 3}),
+    )
+}
+
+fn recall(verb: &str, returned: Value, seated: Value) -> Said {
+    let mut payload = json!({"ask": {"verb": verb}, "returned": returned});
+    if !seated.is_null() {
+        payload["seated"] = seated;
+    }
+    ("recall", None, payload)
+}
+
+/// A run of three turns that opened under the prompt the seeding entered.
+fn chat() -> Vec<Said> {
+    let sha = format!("{:x}", Sha256::digest(PROMPT.as_bytes()));
+    let named = json!([{"run": SEED, "sequence": "2", "kind": "message.system"}]);
+    let mut events = vec![
+        (
+            "load",
+            None,
+            json!({"tee": {"all_kinds": true, "keys": []}}),
+        ),
+        recall("identity", named, json!([sha])),
+    ];
+    for (name, asks) in [
+        ("t-1", "Shall I water?"),
+        ("t-2", "And feed?"),
+        ("t-3", "And prune?"),
+    ] {
+        events.extend(turn(name, asks));
+    }
+    events
+}
+
+/// Marks of `turns` made by the verb itself.
+fn marks(records: &[&str], turns: &[(&str, &str, &str)]) -> String {
+    let made = |(turn, says, by): &(&str, &str, &str)| {
+        let mut all = vec!["mark"];
+        all.extend(records);
+        all.extend(["--run", CHAT, "--turn", turn, "--as", says, "--by", by]);
+        let out = verb(&all);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    turns.iter().map(made).collect()
+}
+
+/// The lines of a plan and its status.
+fn plan(marks: &str, records: &[&str]) -> (Vec<Value>, Option<i32>) {
+    let mut all = vec!["replay-plan", marks];
+    all.extend(records);
+    all.extend(["--as", "again", "--devices", "0,1"]);
+    let out = verb(&all);
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(
+        !lines.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (lines, out.status.code())
+}
+
+fn arguments(of: &Value) -> Vec<&str> {
+    of.as_array()
+        .unwrap()
+        .iter()
+        .map(|one| one.as_str().unwrap())
+        .collect()
+}
+
+/// The replay's answer as WeaverAgent's member writes it, from the stream a
+/// preload wrote: every event whole behind the ask's name.
+fn answer(stream: &str) -> String {
+    let frames: Vec<&str> = stream.lines().collect();
+    let events: Vec<Box<RawValue>> = frames[1..frames.len() - 1]
+        .iter()
+        .map(|frame| serde_json::from_str(frame).unwrap())
+        .collect();
+    let events = serde_json::to_string(&events).unwrap();
+    format!("{{\"answer\":{{\"replay\":{{\"events\":{events}}}}}}}\n")
+}
+
+#[test]
+fn a_marked_turn_gets_the_two_calls_that_replay_it() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let record = scratch.write("chat", &lines(CHAT, &chat()));
+    let other = scratch.write("other", &lines("r-other", &turn("t-1", "Elsewhere?")));
+    let made = marks(
+        &[&record],
+        &[
+            ("t-2", "correct", "Robin"),
+            ("t-2", "replay", "Robin"),
+            ("t-2", "replay", "Alex"),
+        ],
+    );
+    let file = scratch.write("marks", &made);
+    let (lines, status) = plan(&file, &[&other, &seed, &record]);
+    assert_eq!(status, Some(0), "{lines:?}");
+    assert_eq!(lines.len(), 2);
+    let line = &lines[0];
+    assert_eq!(line["header"]["verb"], "replay-plan");
+    let said = |name: &str| line[name].clone();
+    assert_eq!(
+        json!([
+            said("line"),
+            said("run"),
+            said("turn"),
+            said("marks"),
+            said("state"),
+            said("session")
+        ]),
+        json!(["replay", CHAT, "t-2", [2, 3], "ready", "again"])
+    );
+    assert_eq!(json!([said("turns"), said("generations")]), json!([2, 2]));
+    assert_eq!(
+        said("derive"),
+        json!([
+            "derive",
+            record,
+            "--through",
+            "r-chat:2",
+            "--devices",
+            "0,1",
+            "--as",
+            "again"
+        ])
+    );
+    assert_eq!(
+        said("preload"),
+        json!([
+            "preload",
+            seed,
+            record,
+            "-",
+            "--diagnostic",
+            "--through",
+            "r-chat:2",
+            "--as",
+            "again"
+        ])
+    );
+    let total = &lines[1];
+    assert_eq!(
+        json!([
+            total["line"],
+            total["replays"],
+            total["ready"],
+            total["refused"],
+            total["bound"]
+        ]),
+        json!(["total", 1, 1, 0, 16_777_216])
+    );
+    assert_eq!(total["file"]["bytes"], made.len());
+
+    // The calls work as they are printed, and feed what the plan counted.
+    let declared = verb(&arguments(&line["derive"]));
+    assert!(declared.status.success(), "{declared:?}");
+    let declared = String::from_utf8(declared.stdout).unwrap();
+    assert!(declared.contains("session = \"again\""), "{declared}");
+    let sent = verb(&arguments(&line["preload"]));
+    assert!(sent.status.success(), "{sent:?}");
+    let stream = String::from_utf8(sent.stdout).unwrap();
+    assert_eq!(said("bytes"), answer(&stream).len());
+    let events: Vec<Value> = stream
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let events = &events[1..events.len() - 1];
+    let elsewhere: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["envelope"]["run"] != CHAT)
+        .collect();
+    assert_eq!(
+        elsewhere.len(),
+        1,
+        "the prompt and nothing else of another run"
+    );
+    assert_eq!(elsewhere[0]["envelope"]["run"], SEED);
+    assert_eq!(elsewhere[0]["envelope"]["session"], "again");
+    assert_eq!(elsewhere[0]["pairs"], message("system", PROMPT));
+    assert!(
+        events
+            .iter()
+            .all(|event| event["envelope"]["turn"] != "t-3")
+    );
+    let recall = events
+        .iter()
+        .find(|event| event["envelope"]["kind"] == "recall")
+        .unwrap();
+    assert!(recall["pairs"]["seated"].is_array() && recall["pairs"]["ask"].is_object());
+}
+
+#[test]
+fn several_marked_turns_get_a_session_each_and_a_refused_mark_none() {
+    let scratch = Scratch::new();
+    let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, &chat())));
+    let mut made = marks(
+        &[&record],
+        &[("t-3", "replay", "Robin"), ("t-1", "replay", "Robin")],
+    );
+    let mut stale: Value =
+        serde_json::from_str(&marks(&[&record], &[("t-2", "replay", "Alex")])).unwrap();
+    stale["turn_sha256"] = "00".into();
+    made += &format!("{stale}\n");
+    let (lines, status) = plan(&scratch.write("marks", &made), &[&record]);
+    assert_eq!(status, Some(1));
+    let of =
+        |name: &str| -> Vec<Value> { lines[..3].iter().map(|line| line[name].clone()).collect() };
+    assert_eq!(json!(of("turn")), json!(["t-3", "t-1", "t-2"]));
+    assert_eq!(json!(of("state")), json!(["ready", "ready", "refused"]));
+    assert_eq!(json!(of("session")), json!(["again-1", "again-2", null]));
+    assert!(
+        lines[2]["why"]
+            .as_str()
+            .unwrap()
+            .contains("is not the one marked")
+    );
+    assert!(lines[2].get("derive").is_none());
+    assert_eq!(lines[3]["refused"], 1);
+
+    // No turn marked for replay is no fault.
+    let none = scratch.write("none", &marks(&[&record], &[("t-1", "correct", "Robin")]));
+    let (lines, status) = plan(&none, &[&record]);
+    assert_eq!((lines.len(), status), (1, Some(0)));
+    assert_eq!(lines[0]["replays"], 0);
+    // Nor is one that was taken back.
+    let one = marks(&[&record], &[("t-1", "replay", "Robin")]);
+    let back = one.replacen(
+        "\"mark\":\"replay\"",
+        "\"mark\":\"replay\",\"withdrawn\":true",
+        1,
+    );
+    let taken = scratch.write("taken", &format!("{one}{back}"));
+    assert_eq!(plan(&taken, &[&record]).0[0]["replays"], 0);
+}
+
+/// Where a turn's first event of a kind stands.
+fn place(events: &[Said], kind: &str, turn: Option<&str>) -> usize {
+    let is = |event: &Said| event.0 == kind && event.1 == turn;
+    events.iter().position(is).unwrap()
+}
+
+/// What a replay cannot do is said before it is set up, with its reason.
+#[test]
+fn a_replay_that_cannot_work_is_refused_with_its_reason() {
+    let first = |kind: &'static str| {
+        move |events: &mut Vec<Said>| {
+            let at = place(events, kind, Some("t-1"));
+            events.remove(at);
+        }
+    };
+    let lacks = |kind: &'static str, member: &'static str| {
+        move |events: &mut Vec<Said>| {
+            let at = place(events, kind, Some("t-1"));
+            events[at].2.as_object_mut().unwrap().remove(member);
+        }
+    };
+    let before_second = |said: Vec<Said>| {
+        move |events: &mut Vec<Said>| {
+            let at = place(events, "turn.started", Some("t-2"));
+            events.splice(at..at, said.clone());
+        }
+    };
+    type Change = Box<dyn Fn(&mut Vec<Said>)>;
+    let cases: Vec<(&str, Change)> = vec![
+        (
+            "was never measured",
+            Box::new(|events| {
+                let at = place(events, "model.measurement", Some("t-2"));
+                events.remove(at);
+            }),
+        ),
+        (
+            "asks before its earlier ask was measured",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                let again = events[at].clone();
+                events.insert(at, again);
+            }),
+        ),
+        (
+            "turn t-1 asks and was never measured",
+            Box::new(first("model.measurement")),
+        ),
+        ("measured with no ask", Box::new(first("model.request"))),
+        (
+            "holds no template",
+            Box::new(lacks("model.request", "template")),
+        ),
+        (
+            "holds no weights_hash",
+            Box::new(lacks("model.measurement", "weights_hash")),
+        ),
+        (
+            "holds no sampling.top_p",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["sampling"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("top_p");
+            }),
+        ),
+        (
+            "with no recall between them",
+            Box::new(before_second(vec![flush()])),
+        ),
+        (
+            "holds no resident_after",
+            Box::new(before_second(vec![(
+                "flush",
+                None,
+                json!({"resident_before": 9}),
+            )])),
+        ),
+        (
+            "holds no from",
+            Box::new(before_second(vec![(
+                "elision",
+                None,
+                json!({"resident_before": 9, "resident_after": 3}),
+            )])),
+        ),
+        (
+            "falls inside a generation",
+            Box::new(|events| {
+                let at = place(events, "model.output", Some("t-1"));
+                events.insert(at, flush());
+            }),
+        ),
+        (
+            "did not record the prompt",
+            Box::new(before_second(vec![(
+                "fault",
+                None,
+                json!({"case": "identity_prefix_unrecorded"}),
+            )])),
+        ),
+        (
+            "is not the one the run says",
+            Box::new(|events| {
+                events[1].2["seated"] = json!(["00"]);
+            }),
+        ),
+        (
+            "give that run's record too",
+            Box::new(|events| {
+                events[1].2["returned"][0]["run"] = "r-lost".into();
+            }),
+        ),
+        (
+            // An event of that run which is no prompt.
+            "give that run's record too",
+            Box::new(|events| {
+                events[1].2["returned"][0]["sequence"] = "0".into();
+            }),
+        ),
+        (
+            // The recall of another ask accounts for no flush.
+            "with no recall between them",
+            Box::new(before_second(vec![
+                flush(),
+                recall("identity", json!([]), Value::Null),
+            ])),
+        ),
+        (
+            "holds no rendered",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["rendered"] = json!(1);
+            }),
+        ),
+        (
+            "holds no sampling.top_k",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["sampling"]["top_k"] = json!(40.0);
+            }),
+        ),
+        (
+            "holds no sampling.top_k",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["sampling"]["top_k"] = json!(4_294_967_296_u64);
+            }),
+        ),
+        (
+            "holds no sampling.repetition_window",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["sampling"]["repetition_window"] = json!(-1);
+            }),
+        ),
+        (
+            "holds no sampling.temperature",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["sampling"]["temperature"] = json!("warm");
+            }),
+        ),
+        (
+            "holds no sampling.seed",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["sampling"]["seed"] = json!(7.0);
+            }),
+        ),
+        (
+            "holds no input_tokens",
+            Box::new(|events| {
+                let at = place(events, "model.measurement", Some("t-1"));
+                events[at].2["input_tokens"] = json!([1.5]);
+            }),
+        ),
+        (
+            "holds no output_tokens",
+            Box::new(|events| {
+                let at = place(events, "model.measurement", Some("t-1"));
+                events[at].2["output_tokens"] = json!([]);
+            }),
+        ),
+        (
+            "holds no output_tokens",
+            Box::new(|events| {
+                let at = place(events, "model.measurement", Some("t-1"));
+                events[at].2["output_tokens"] = json!([4_294_967_296_u64]);
+            }),
+        ),
+        (
+            "holds no model",
+            Box::new(|events| {
+                let at = place(events, "model.measurement", Some("t-1"));
+                events[at].2["model"] = json!(null);
+            }),
+        ),
+        (
+            "holds no resident_before",
+            Box::new(before_second(vec![(
+                "flush",
+                None,
+                json!({"resident_before": -1, "resident_after": 3}),
+            )])),
+        ),
+        // The recall of the replay port accounts for no flush.
+        (
+            "with no recall between them",
+            Box::new(before_second(vec![
+                flush(),
+                recall("replay", json!([]), Value::Null),
+            ])),
+        ),
+        (
+            "goes on after another turn began",
+            Box::new(|events| {
+                let at = place(events, "turn.closed", Some("t-2"));
+                events.splice(at..at, turn("t-1", "Again?")[2..5].to_vec());
+            }),
+        ),
+        (
+            "a flush names a turn after another turn began",
+            Box::new(|events| {
+                let at = place(events, "turn.closed", Some("t-2"));
+                let (kind, _, payload) = flush();
+                events.insert(at, (kind, Some("t-1"), payload));
+            }),
+        ),
+        (
+            "a model.request names no turn",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].1 = None;
+            }),
+        ),
+        (
+            "a model.measurement names no turn",
+            Box::new(|events| {
+                let at = place(events, "model.measurement", Some("t-1"));
+                events[at].1 = None;
+            }),
+        ),
+        // A recall that names no digest vouches for no prompt of another run.
+        (
+            "does not say by digest which",
+            Box::new(|events| {
+                events[1].2.as_object_mut().unwrap().remove("seated");
+            }),
+        ),
+        (
+            "does not say by digest which",
+            Box::new(|events| {
+                events[1].2["seated"] = Value::Null;
+            }),
+        ),
+        (
+            "asked the model for nothing",
+            Box::new(|events| {
+                for kind in ["model.request", "model.output", "model.measurement"] {
+                    let at = place(events, kind, Some("t-2"));
+                    events.remove(at);
+                }
+            }),
+        ),
+        (
+            "no declaration can be derived",
+            Box::new(|events| {
+                let at = place(events, "model.request", Some("t-1"));
+                events[at].2["sampling"]["seed"] = json!(8);
+            }),
+        ),
+    ];
+    let scratch = Scratch::new();
+    for (reason, change) in cases {
+        let mut events = chat();
+        change(&mut events);
+        let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, &events)));
+        let file = scratch.write("marks", &marks(&[&record], &[("t-2", "replay", "Robin")]));
+        let (lines, status) = plan(&file, &[&record]);
+        assert_eq!(
+            (status, &lines[0]["state"]),
+            (Some(1), &json!("refused")),
+            "{reason}"
+        );
+        let why = lines[0]["why"].as_str().unwrap();
+        assert!(why.contains(reason), "{reason}: {why}");
+    }
+    // What stands in the way of none of it.
+    let recalled = recall("recall", json!([]), Value::Null);
+    let passes: Vec<Change> = vec![
+        Box::new(before_second(vec![flush(), recalled])),
+        Box::new(move |events| {
+            events[0].2["turn_context"] = "independent".into();
+            before_second(vec![flush()])(events);
+        }),
+        // After the marked turn, so no part of its replay.
+        Box::new(|events| {
+            let at = place(events, "model.request", Some("t-3"));
+            events[at].2["sampling"]["seed"] = json!(8);
+            events[at].2.as_object_mut().unwrap().remove("template");
+        }),
+        // A run whose prompt is its own.
+        Box::new(|events| {
+            events[1] = ("message.system", None, message("system", "Mine."));
+        }),
+        // One whose recall names its own prompt.
+        Box::new(|events| {
+            events[1].2["returned"] = json!([{"run": CHAT, "sequence": "1"}]);
+            events.insert(1, ("message.system", None, message("system", PROMPT)));
+        }),
+        // A run that records no recall at all owes none for its flush.
+        Box::new(move |events| {
+            events[1] = ("message.system", None, message("system", "Mine."));
+            before_second(vec![flush()])(events);
+        }),
+        // One that holds its own prompt beside the other run's, and names
+        // its own alone.
+        Box::new(|events| {
+            events[1].2["seated"] = json!([format!("{:x}", Sha256::digest(b"Mine."))]);
+            events.insert(1, ("message.system", None, message("system", "Mine.")));
+        }),
+        // A prompt of its own needs no digest.
+        Box::new(|events| {
+            events[1] = recall("identity", json!([]), Value::Null);
+            events.insert(1, ("message.system", None, message("system", "Mine.")));
+        }),
+    ];
+    for (at, change) in passes.into_iter().enumerate() {
+        let mut events = chat();
+        change(&mut events);
+        let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, &events)));
+        let file = scratch.write("marks", &marks(&[&record], &[("t-2", "replay", "Robin")]));
+        let (lines, status) = plan(&file, &[&record]);
+        assert_eq!(status, Some(0), "{at}: {}", lines[0]);
+    }
+}
+
+#[test]
+fn an_answer_past_the_bound_names_the_last_turn_inside_it() {
+    let events = parse_record(&format!("{}{}", seeding(), lines(CHAT, &chat())));
+    let sized = |turn: u64, bound: usize| {
+        let fed = fed(&events, CHAT, turn).unwrap();
+        fits(&fed, &format!("t-{turn}"), "again", bound)
+    };
+    let [one, two, three] = [1, 2, 3].map(|turn| sized(turn, usize::MAX).unwrap().bytes);
+    assert!(one < two && two < three);
+    assert_eq!(
+        sized(3, three).unwrap().bytes,
+        three,
+        "a bound is inside itself"
+    );
+    let why = sized(3, three - 1).unwrap_err();
+    assert!(
+        why.contains(&format!("{three} bytes")) && why.ends_with("to is t-2"),
+        "{why}"
+    );
+    assert!(sized(3, two).unwrap_err().ends_with("to is t-2"));
+    assert!(sized(3, two - 1).unwrap_err().ends_with("to is t-1"));
+    assert!(
+        sized(3, one - 1)
+            .unwrap_err()
+            .ends_with("no turn of the run can be replayed to")
+    );
+}
+
+#[test]
+fn derive_through_a_turn_declares_the_run_as_it_stood() {
+    let scratch = Scratch::new();
+    let mut events = chat();
+    let at = events
+        .iter()
+        .rposition(|event| event.0 == "model.request")
+        .unwrap();
+    events[at].2["sampling"]["seed"] = json!(8);
+    let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, &events)));
+    let own = scratch.write("own", &lines(CHAT, &events));
+    let derive = |record: &str, more: &[&str]| {
+        let mut all = vec!["derive", record, "--devices", "0", "--as", "again"];
+        all.extend(more);
+        verb(&all)
+    };
+    assert!(refusal(&derive(&own, &[])).contains("tunable-values.seed"));
+    assert!(refusal(&derive(&own, &["--through", "r-chat:3"])).contains("tunable-values.seed"));
+    let cut = derive(&record, &["--through", "r-chat:2"]);
+    assert!(cut.status.success(), "{cut:?}");
+    assert!(String::from_utf8(cut.stdout).unwrap().contains("seed = 7"));
+    for (more, reason) in [
+        (&["--through"][..], "takes"),
+        (&["--through", "r-chat"], "no colon"),
+        (&["--through", "r-chat:x"], "not a number"),
+        (&["--through", "r-lost:1"], "no run"),
+        (&["--through", "r-chat:9"], "no turn"),
+    ] {
+        assert!(refusal(&derive(&record, more)).contains(reason), "{more:?}");
+    }
+}
+
+#[test]
+fn a_plan_refuses_its_usage_and_what_it_cannot_read() {
+    let scratch = Scratch::new();
+    let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, &chat())));
+    let file = scratch.write("marks", &marks(&[&record], &[("t-1", "replay", "Robin")]));
+    let (file, record) = (file.as_str(), record.as_str());
+    for (more, reason) in [
+        (&[file, record, "--as", "again"][..], "takes <marks>"),
+        (&[file, record, "--devices", "0"], "takes <marks>"),
+        (&[file, "--as", "again", "--devices", "0"], "takes <marks>"),
+        (
+            &[file, "-", "--as", "again", "--devices", "0"],
+            "takes <marks>",
+        ),
+        (&[file, record, "--as", "--devices", "0"], "takes <marks>"),
+        (
+            &[file, record, "--as", "a", "--as", "b", "--devices", "0"],
+            "takes <marks>",
+        ),
+        (
+            &[file, record, "--as", "again", "--devices", "0", "--odd"],
+            "takes <marks>",
+        ),
+        (
+            &[file, record, "--as", "again", "--devices", "0,x"],
+            "not a device ordinal: x",
+        ),
+        (
+            &[record, record, "--as", "again", "--devices", "0"],
+            "is no mark",
+        ),
+        (
+            &["absent", record, "--as", "again", "--devices", "0"],
+            "do not read",
+        ),
+    ] {
+        let mut all = vec!["replay-plan"];
+        all.extend(more);
+        assert!(refusal(&verb(&all)).contains(reason), "{more:?}");
+    }
+    // The source's own name is no name for its replay.
+    let out = verb(&[
+        "replay-plan",
+        file,
+        record,
+        "--as",
+        "garden",
+        "--devices",
+        "0",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains("destination")
+    );
+}
+
+/// A run's file, each line chained to the one before it, with its `end` or
+/// still being written.
+fn run_file(record: &str, end: bool) -> String {
+    let sha = |text: &str| format!("{:x}", Sha256::digest(text.as_bytes()));
+    let run = r#"{"started":"2026-12-20T12:13:36Z","on_full":"mark_gap","buffer":33554432}"#;
+    let mut bodies = vec![("run", run)];
+    bodies.extend(record.lines().map(|line| ("event", line)));
+    if end {
+        bodies.push(("end", r#"{"reason":"closed"}"#));
+    }
+    let mut prev = sha("line 1");
+    let mut text = String::new();
+    for (at, (name, body)) in bodies.into_iter().enumerate() {
+        let line = format!(r#"{{"n":{},"prev":"{prev}","{name}":{body}}}"#, at + 2);
+        prev = sha(&line);
+        text += &format!("{line}\n");
+    }
+    text
+}
+
+/// A run still being written is not replayed, and one the calls do not read
+/// stands in no replay's way.
+#[test]
+fn only_the_inputs_a_replay_reads_must_have_ended() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let whole = scratch.write("whole", &run_file(&lines(CHAT, &chat()), true));
+    let open = scratch.write("open", &run_file(&lines(CHAT, &chat()), false));
+    let other = lines("r-other", &turn("t-1", "Elsewhere?"));
+    let other = scratch.write("other", &run_file(&other, false));
+    let file = scratch.write("marks", &marks(&[&whole], &[("t-2", "replay", "Robin")]));
+    let (lines, status) = plan(&file, &[&seed, &whole, &other]);
+    assert_eq!(status, Some(0), "{}", lines[0]);
+    let (lines, status) = plan(&file, &[&seed, &open]);
+    assert_eq!(status, Some(1));
+    assert!(
+        lines[0]["why"].as_str().unwrap().contains("holds no `end`"),
+        "{}",
+        lines[0]
+    );
+}
+
+/// The turn a refusal names is one that can be marked: one that asked.
+#[test]
+fn the_last_turn_that_fits_is_one_that_asked_the_model() {
+    let mut said = chat();
+    said.retain(|(kind, turn, _)| *turn != Some("t-2") || !kind.starts_with("model."));
+    let events = parse_record(&format!("{}{}", seeding(), lines(CHAT, &said)));
+    let fed = fed(&events, CHAT, 3).unwrap();
+    let whole = fits(&fed, "t-3", "again", usize::MAX).unwrap().bytes;
+    let why = fits(&fed, "t-3", "again", whole - 1).unwrap_err();
+    assert!(why.ends_with("to is t-1"), "{why}");
+}
+
+/// `derive` reads one record, so a run in two pieces is refused where both
+/// hold what is fed, and planned where the second holds only what is later.
+#[test]
+fn a_run_in_two_inputs_is_not_planned_from_one_of_them() {
+    let scratch = Scratch::new();
+    let whole = lines(CHAT, &chat());
+    let at = whole.match_indices('\n').nth(8).unwrap().0 + 1;
+    let [first, second] = [&whole[..at], &whole[at..]];
+    let first = scratch.write("first", first);
+    let second = scratch.write("second", second);
+    let seed = scratch.write("seed", &seeding());
+    let made = marks(
+        &[&first, &second],
+        &[("t-2", "replay", "Robin"), ("t-1", "replay", "Robin")],
+    );
+    let (lines, status) = plan(&scratch.write("marks", &made), &[&seed, &first, &second]);
+    assert_eq!(status, Some(1));
+    assert!(
+        lines[0]["why"]
+            .as_str()
+            .unwrap()
+            .contains("more than one of the inputs"),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(lines[1]["state"], "ready", "{}", lines[1]);
+    assert_eq!(lines[1]["session"], "again-2");
+    assert_eq!(
+        lines[1]["preload"].as_array().unwrap()[1..3],
+        [json!(seed), json!(first)]
+    );
+}
+
+#[test]
+fn a_prompt_of_another_session_and_a_run_of_none_are_refused() {
+    let scratch = Scratch::new();
+    for (seed, chat, reason) in [
+        ("shed", "garden", "of two sessions"),
+        ("", "", "names no session"),
+    ] {
+        let named = |text: String, name: &str| {
+            text.replace("\"session\":\"garden\"", &format!("\"session\":\"{name}\""))
+        };
+        let seed = scratch.write("seed", &named(seeding(), seed));
+        let record = scratch.write("record", &named(lines(CHAT, &self::chat()), chat));
+        let file = scratch.write("marks", &marks(&[&record], &[("t-1", "replay", "Robin")]));
+        let (lines, status) = plan(&file, &[&seed, &record]);
+        assert_eq!(status, Some(1));
+        assert!(
+            lines[0]["why"].as_str().unwrap().contains(reason),
+            "{}",
+            lines[0]
+        );
+    }
+}

@@ -83,19 +83,28 @@ pub fn preflight<'a>(
     destination: Option<&'a str>,
     through: Option<(&str, u64)>,
 ) -> Result<Prepared<'a>, String> {
-    let events = match through {
-        Some((run, turn)) => {
-            crate::project::cut_through(events, run, turn).map_err(|why| why.to_string())?
-        }
-        None => events,
+    // **A diagnostic cut is what a replay of that turn is fed**, per Spec
+    // section 15: one run, and the prompt it opened under.
+    let (events, replayed) = match through {
+        Some((run, turn)) if diagnostic => (events, Some(crate::replay::fed(events, run, turn)?)),
+        Some((run, turn)) => (
+            crate::project::cut_through(events, run, turn).map_err(|why| why.to_string())?,
+            None,
+        ),
+        None => (events, None),
     };
-    let source = events
+    let selected = replayed.unwrap_or_else(|| events.iter().collect());
+    let source = selected
         .first()
         .ok_or("the record holds no event")?
         .envelope
         .session
         .as_str();
-    if source.is_empty() || events.iter().any(|event| event.envelope.session != source) {
+    if source.is_empty()
+        || selected
+            .iter()
+            .any(|event| event.envelope.session != source)
+    {
         return Err("the selected prefix must hold one nonempty source session".into());
     }
     if destination == Some("") {
@@ -110,11 +119,7 @@ pub fn preflight<'a>(
     // 2026-12-11: the chain is taken before the rule, so the rule is read over
     // what lands and a run off the chain neither lands nor refuses.
     let (events, election, mode) = if diagnostic {
-        (
-            events.iter().collect(),
-            Election::diagnostic(),
-            Mode::Diagnostic,
-        )
+        (selected, Election::diagnostic(), Mode::Diagnostic)
     } else {
         let chain = crate::lineage::chain(events)?;
         crate::clear::check(events, &chain)?;
