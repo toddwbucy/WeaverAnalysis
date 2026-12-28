@@ -548,8 +548,8 @@ record are spliced as the record spelled them.
 
 - **A turn is named by `run` and `turn`, and tied to its record by `turn_sha256`**, which
   is absent where the copy does not hold the turn whole.
-- **What the person typed is `request`.** The steps' `added` and `around` say which blocks
-  of a user message are not it.
+- **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
+  steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `answer` or `prompt` means the inputs do not hold the words**, and
   not that there were none.
 

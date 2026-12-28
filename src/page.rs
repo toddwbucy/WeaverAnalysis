@@ -5,9 +5,16 @@
 //! shown, and nothing said that the lines do not say.
 //!
 //! **A record's text reaches a terminal with its control characters taken
-//! out**, so no text of a record moves the cursor or changes the page.
+//! out**, so no text of a record moves the cursor or changes the page, **and
+//! never at the start of a line**: a text's own lines stand behind a mark, and
+//! a name or a reason inside a sentence is kept to one line. So no record can
+//! write a heading of this page.
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 const RULE: &str = "----------------------------------------------------------------------";
 
@@ -59,6 +66,32 @@ fn lasted(from: &Value, to: &Value) -> Option<String> {
     })
 }
 
+/// The levels of a line that are read apart where it does not read whole.
+const DEPTH: usize = 8;
+
+/// A line's JSON as a value, **with what does not read left out**: a number
+/// past every f64 and a half of a character stand in a record and in no
+/// `Value`, and one of them loses its own member and nothing beside it.
+fn lenient(raw: &str, depth: usize) -> Option<Value> {
+    if let Ok(value) = serde_json::from_str(raw) {
+        return Some(value);
+    }
+    let depth = depth.checked_sub(1)?;
+    if let Ok(members) = serde_json::from_str::<BTreeMap<Cow<'_, str>, &RawValue>>(raw) {
+        let read = members
+            .into_iter()
+            .filter_map(|(name, value)| Some((name.into_owned(), lenient(value.get(), depth)?)));
+        return Some(Value::Object(read.collect()));
+    }
+    let elements = serde_json::from_str::<Vec<&RawValue>>(raw).ok()?;
+    // An element that does not read keeps its place, since places are named,
+    // and says so, since a `null` would be the record's own.
+    let read = elements
+        .into_iter()
+        .map(|value| lenient(value.get(), depth).unwrap_or_else(|| "(not readable)".into()));
+    Some(Value::Array(read.collect()))
+}
+
 /// The text with nothing in it that a terminal acts on.
 fn clean(text: &str) -> String {
     text.chars()
@@ -66,9 +99,10 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
-/// The characters that turn the direction of the text about them.
+/// The characters that turn the direction of the text about them, and the two
+/// that end a line in some programs.
 fn unseen(c: char) -> bool {
-    matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// A value as words: a string without its quotes, anything else as JSON.
@@ -80,7 +114,7 @@ fn words(value: &Value) -> String {
 
 /// A text under a heading, each line behind the mark.
 fn under(page: &mut String, heading: &str, mark: &str, text: &str) {
-    page.push_str(heading);
+    page.push_str(&inline(heading));
     page.push('\n');
     for line in clean(text).trim_matches('\n').split('\n') {
         page.push_str(format!("{mark}{line}").trim_end());
@@ -89,22 +123,40 @@ fn under(page: &mut String, heading: &str, mark: &str, text: &str) {
     page.push('\n');
 }
 
+/// A text kept to one line.
+fn inline(text: &str) -> String {
+    let words = clean(text);
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn say(page: &mut String, sentence: &str) {
-    page.push_str(&clean(sentence));
+    page.push_str(&inline(sentence));
     page.push_str("\n\n");
 }
 
 const PLAIN: &str = "    ";
 const SHOWN: &str = "  | ";
 
-/// Each block's text of a message, by its place.
+/// Each block of a message as a person reads it, by its place: its text, a
+/// tool's result, or, for a block of another sort, the block as it stands.
 fn blocks(step: &Value) -> Vec<String> {
+    let shown = |block: &Value| {
+        let text = block["text"].as_str().or(block["content"].as_str());
+        text.map_or_else(|| words(block), str::to_owned)
+    };
     match &step["content"] {
-        Value::Array(blocks) => blocks
-            .iter()
-            .map(|block| block["text"].as_str().unwrap_or_default().to_owned())
-            .collect(),
-        other => vec![other.as_str().unwrap_or_default().to_owned()],
+        Value::Array(blocks) => blocks.iter().map(shown).collect(),
+        Value::Null => Vec::new(),
+        other => vec![words(other)],
+    }
+}
+
+/// The value in brackets after a sentence, where there is one.
+fn aside(value: &Value) -> String {
+    if value.is_null() {
+        String::new()
+    } else {
+        format!(" ({})", words(value))
     }
 }
 
@@ -142,7 +194,7 @@ fn search(page: &mut String, step: &Value) {
             format!("The search did not run ({}).", words(&value["refused"]))
         }
         Some(value) => match value["rows"].as_array().map(Vec::len) {
-            None => "The record does not keep what came back.".to_owned(),
+            None => format!("What came back is no list of entries: {value}."),
             Some(0) => "It found nothing.".to_owned(),
             Some(n) => {
                 let more = if value["more"] == Value::Bool(true) {
@@ -162,100 +214,163 @@ fn search(page: &mut String, step: &Value) {
     );
 }
 
-fn step(page: &mut String, step: &Value, typed: bool) {
-    match step["kind"].as_str().unwrap_or_default() {
-        "message.system" => {
-            let text = blocks(step).concat();
-            if !text.trim().is_empty() {
-                under(page, "Instructions given to the agent:", SHOWN, &text);
-            }
-        }
-        "message.user" => {
-            let blocks = blocks(step);
-            let places = |name: &str| -> Vec<String> {
-                let places = step[name].as_array().into_iter().flatten();
-                places
-                    .filter_map(|place| blocks.get(place.as_u64()? as usize).cloned())
-                    .collect()
-            };
-            if !typed {
-                let text = blocks.join("\n");
-                if !text.trim().is_empty() {
-                    under(page, "Shown to the agent:", SHOWN, &text);
-                }
-                return;
-            }
-            for text in places("added") {
-                under(
-                    page,
-                    "Also shown to the agent, not typed by the person:",
-                    SHOWN,
-                    &text,
-                );
-            }
-            for text in places("around") {
-                under(
-                    page,
-                    "Shown to the agent, with the typed line inside it:",
-                    SHOWN,
-                    &text,
-                );
-            }
-        }
-        "loop.ask" if step["ask"] == "query" => search(page, step),
-        "flush" => say(page, "The agent's working memory was cleared here."),
-        "elision" => say(
-            page,
-            "A part of the agent's working memory was removed here.",
-        ),
-        "tool.call.started" => {
-            let heading = format!("The agent used a tool, {}:", clean(&words(&step["name"])));
-            under(page, &heading, PLAIN, &words(&step["arguments"]));
-        }
-        "tool.call.completed" => {
-            let said = ["content", "reason", "detail", "partial"]
-                .iter()
-                .find_map(|name| step.get(name).filter(|value| !value.is_null()));
-            let heading = match step["outcome"].as_str() {
-                Some("result") => "The tool gave back:".to_owned(),
-                Some(other) => format!("The tool did not finish ({}):", clean(other)),
-                None => "The tool ended:".to_owned(),
-            };
-            under(page, &heading, SHOWN, &said.map(words).unwrap_or_default());
-        }
-        "fault" => say(
-            page,
-            &format!("Something went wrong here ({}).", words(&step["case"])),
-        ),
-        "refusal" => say(
-            page,
-            &format!(
-                "A step was refused here ({}).",
-                words(step.get("refusal").unwrap_or(&step["seam"]))
-            ),
-        ),
-        _ => {}
-    }
+/// What a turn's steps are told by, carried from one to the next.
+#[derive(Default)]
+struct Told {
+    /// The turn says what was typed.
+    typed: bool,
+    /// The outputs so far.
+    outputs: u64,
+    /// The output that is the answer, where the turn is whole and says.
+    answer: Option<u64>,
+    /// An output's words have not been given yet.
+    owed: Option<String>,
+    /// What the last tool call gave back.
+    tool: Option<String>,
 }
 
-/// The last thing the agent wrote in the turn, for a turn whose close names
-/// no reply.
-fn written(steps: &[Value]) -> Option<String> {
-    let last = steps
-        .iter()
-        .rev()
-        .find(|step| step["kind"] == "message.assistant" || step["kind"] == "model.output")?;
-    Some(match last["emission"].as_str() {
-        Some(emission) => emission.to_owned(),
-        None => blocks(last).concat(),
-    })
+impl Told {
+    /// The words of an output, once: its message's, or its own where no
+    /// message of it landed.
+    fn wrote(&mut self, page: &mut String, text: &str) {
+        self.owed = None;
+        if text.trim().is_empty() {
+            return;
+        }
+        let heading = if self.answer == Some(self.outputs) {
+            "The agent answered:"
+        } else {
+            "The agent wrote:"
+        };
+        under(page, heading, PLAIN, text);
+    }
+
+    fn settle(&mut self, page: &mut String) {
+        if let Some(emission) = self.owed.take() {
+            self.wrote(page, &emission);
+        }
+    }
+
+    fn message(&mut self, page: &mut String, step: &Value) {
+        let blocks = blocks(step);
+        let text = blocks.join("\n");
+        let mut shown = |heading: &str, text: &str| {
+            if !text.trim().is_empty() {
+                under(page, heading, SHOWN, text);
+            }
+        };
+        match step["kind"].as_str().unwrap_or_default() {
+            "message.system" => shown("Instructions given to the agent:", &text),
+            "message.restored" => shown("Shown to the agent, from an earlier conversation:", &text),
+            // What the tool gave back already stands.
+            "message.tool_result" if self.tool.as_deref() == Some(&*text) => {}
+            "message.tool_result" => shown("Shown to the agent, as a tool's result:", &text),
+            "message.user" if !self.typed => shown("Shown to the agent:", &text),
+            "message.user" => {
+                for (place, text) in blocks.iter().enumerate() {
+                    let listed = |name: &str| {
+                        let mut places = step[name].as_array().into_iter().flatten();
+                        places.any(|held| held.as_u64() == Some(place as u64))
+                    };
+                    if listed("added") {
+                        shown("Also shown to the agent, not typed by the person:", text);
+                    } else if listed("around") {
+                        shown("Shown to the agent, with the typed line inside it:", text);
+                    } else if listed("part") {
+                        shown("Shown to the agent, a part of the typed line:", text);
+                    }
+                }
+            }
+            // An output's own message, or one the agent was shown as its own.
+            _ if self.owed.is_some() => {
+                let own = step["content"].as_array().map_or_else(
+                    || text.clone(),
+                    |blocks| blocks.iter().filter_map(|b| b["text"].as_str()).collect(),
+                );
+                if own.trim().is_empty() {
+                    self.settle(page);
+                } else {
+                    self.wrote(page, &own);
+                }
+            }
+            _ => shown("Shown to the agent, as its own earlier words:", &text),
+        }
+    }
+
+    fn step(&mut self, page: &mut String, step: &Value) {
+        let kind = step["kind"].as_str().unwrap_or_default();
+        if kind.starts_with("message.") {
+            if kind != "message.assistant" {
+                self.settle(page);
+            }
+            return self.message(page, step);
+        }
+        self.settle(page);
+        match kind {
+            "model.output" => {
+                self.outputs += 1;
+                self.owed = Some(step["emission"].as_str().unwrap_or_default().to_owned());
+            }
+            "loop.ask" if step["ask"] == "query" => search(page, step),
+            "flush" => say(page, "The agent's working memory was cleared here."),
+            "elision" => say(
+                page,
+                "A part of the agent's working memory was removed here.",
+            ),
+            "tool.call.started" => {
+                let name = match &step["name"] {
+                    Value::Null => "which the record does not name".to_owned(),
+                    name => words(name),
+                };
+                match &step["arguments"] {
+                    Value::Null => say(page, &format!("The agent used a tool, {name}.")),
+                    given => under(
+                        page,
+                        &format!("The agent used a tool, {name}:"),
+                        PLAIN,
+                        &words(given),
+                    ),
+                }
+            }
+            "tool.call.completed" => {
+                let said: Vec<String> = ["content", "reason", "detail", "partial"]
+                    .iter()
+                    .filter_map(|name| step.get(name).filter(|value| !value.is_null()))
+                    .map(words)
+                    .collect();
+                let heading = match step["outcome"].as_str() {
+                    Some("result") => "The tool gave back".to_owned(),
+                    Some(other) => format!("The tool did not finish ({other})"),
+                    None => "The tool ended".to_owned(),
+                };
+                self.tool = step["content"].as_str().map(str::to_owned);
+                if said.is_empty() {
+                    say(page, &format!("{heading}."));
+                } else {
+                    under(page, &format!("{heading}:"), SHOWN, &said.join("\n"));
+                }
+            }
+            "fault" => say(
+                page,
+                &format!("Something went wrong here{}.", aside(&step["case"])),
+            ),
+            "refusal" => say(
+                page,
+                &format!(
+                    "A step was refused here{}.",
+                    aside(step.get("refusal").unwrap_or(&step["seam"]))
+                ),
+            ),
+            _ => {}
+        }
+    }
 }
 
 fn exchange(page: &mut String, line: &Value) {
     let steps = line["steps"].as_array().map_or(&[][..], Vec::as_slice);
     page.push_str(RULE);
     page.push('\n');
-    let turn = clean(&words(&line["turn"]));
+    let turn = inline(&words(&line["turn"]));
     let time = when(&line["started_wall_ms"]);
     let time = time.map_or("time not in the record".into(), |(day, time)| {
         format!("{day}, {time}")
@@ -264,79 +379,76 @@ fn exchange(page: &mut String, line: &Value) {
     let request = line["request"].as_str();
     if let Some(request) = request {
         let asked = match line["turn_kind"].as_str() {
+            None => "The person typed:",
             Some("wind_down") => "Nobody typed this. The system asked, before it shut down:",
-            _ => "The person typed:",
+            Some(_) => "Asked, by a person or by the system (the record does not settle which):",
         };
         under(page, asked, PLAIN, request);
     }
-    for held in steps {
-        step(page, held, request.is_some());
-    }
+    let whole = line["whole"] == true;
     let answer = &line["answer"];
-    let asked = steps.iter().any(|step| step["kind"] == "model.request");
+    let mut told = Told {
+        typed: request.is_some(),
+        answer: answer["decode"].as_u64().filter(|_| whole),
+        ..Told::default()
+    };
+    for held in steps {
+        told.step(page, held);
+    }
+    told.settle(page);
+    let model = |step: &Value| step["kind"] == "model.request" || step["kind"] == "model.output";
+    let unasked = whole && !steps.iter().any(model);
     match (answer["by"].as_str(), answer["text"].as_str()) {
-        (Some("model"), Some(text)) => under(page, "The agent answered:", PLAIN, text),
+        (Some("model"), None) => say(
+            page,
+            "The record says the answer was the agent's own writing, and this copy does not \
+             show which.",
+        ),
         (Some("loop"), text) => {
-            let model = if line["whole"] == true && !asked {
-                " The model was not asked."
+            if let Some(text) = text {
+                under(page, "The agent's program answered:", PLAIN, text);
             } else {
-                ""
-            };
-            match text {
-                Some(text) => {
-                    under(page, "The agent's program answered:", PLAIN, text);
-                    if !model.is_empty() {
-                        say(page, model.trim_start());
-                    }
-                }
-                None => say(
+                say(
                     page,
-                    &format!(
-                        "The agent's program answered with a sentence of its own.{model} \
-                         The record does not keep the words."
-                    ),
-                ),
+                    "The agent's program answered with a sentence of its own. The record does \
+                     not keep the words.",
+                );
+            }
+            if unasked {
+                say(page, "The model was not asked.");
             }
         }
-        (Some("none"), _) => {
-            say(page, "No answer was sent.");
-            if let Some(text) = written(steps) {
-                under(page, "The agent had written:", PLAIN, &text);
-            }
-        }
-        _ => {
-            if let Some(text) = written(steps) {
-                under(page, "The last thing the agent wrote:", PLAIN, &text);
-            }
-        }
+        (Some("none"), _) => say(page, "No answer was sent."),
+        _ => {}
     }
     let after = lasted(&line["started_wall_ms"], &line["closed_wall_ms"]);
     let after = after.map_or(String::new(), |lasted| format!(" It took {lasted}."));
+    let closed = line.get("closed").is_some();
     let ended = match (line["close"].as_str(), line["reason"].as_str()) {
         (Some("clean"), _) => format!("Ended normally.{after}"),
         (Some("stopped"), reason) => {
             let why = match reason {
-                Some("directive") => "someone stopped it".to_owned(),
-                Some("fault") => "something failed".to_owned(),
-                Some("refused") => "a step was refused".to_owned(),
-                Some("unload") => "the agent was being shut down".to_owned(),
-                Some("loop") => "the agent's program gave up or broke".to_owned(),
-                Some("held") => "it was held for a person and not let go".to_owned(),
-                Some(other) => other.to_owned(),
-                None => "the record does not say why".to_owned(),
+                Some("directive") => "someone stopped it",
+                Some("fault") => "something failed",
+                Some("refused") => "a step was refused",
+                Some("unload") => "the agent was being shut down",
+                Some("loop") => "the agent's program gave up or broke",
+                Some("held") => "it was held for a person and not let go",
+                Some(other) => other,
+                None => "the record does not say why",
             };
             format!("Stopped early: {why}.{after}")
         }
-        _ if line.get("closed").is_some() => {
-            format!("Ended. The record does not say how.{after}")
-        }
-        _ => "The record holds no end of this exchange.".to_owned(),
+        (Some(other), _) => format!("Ended ({other}).{after}"),
+        (None, _) if closed => format!("Ended. The record does not say how.{after}"),
+        (None, _) => "The record holds no end of this exchange.".to_owned(),
     };
     say(page, &ended);
-    if line["whole"] != true && line.get("closed").is_some() {
+    if !whole && closed {
         say(
             page,
-            "Some of this exchange is missing from this copy of the record.",
+            "This copy does not hold this exchange as it was written: some of it is missing, \
+             changed, out of order or there twice.",
         );
     }
 }
@@ -345,8 +457,11 @@ fn exchange(page: &mut String, line: &Value) {
 pub fn page(lines: &[crate::chat::Line]) -> String {
     let mut page = String::new();
     let mut runs = 0;
+    // The prompt texts the conversation's heading has given.
+    let mut given: Vec<String> = Vec::new();
     for line in lines {
-        let line = serde_json::to_value(line).expect("a line is JSON");
+        let line = serde_json::to_string(line).expect("a line serializes");
+        let line = lenient(&line, DEPTH).unwrap_or_default();
         match line["line"].as_str().unwrap_or_default() {
             "run" => {
                 runs += 1;
@@ -359,23 +474,34 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     &mut page,
                     &format!("Its name in the record: {}", words(&line["run"])),
                 );
+                given.clear();
                 for prompt in line["prompt"].as_array().into_iter().flatten() {
+                    given.extend(prompt["text"].as_str().map(str::to_owned));
                     match prompt["text"].as_str() {
                         Some(text) => {
                             under(&mut page, "The agent's standing instructions:", SHOWN, text)
                         }
                         None => say(
                             &mut page,
-                            "The agent had standing instructions. Their words are in an \
-                             earlier record, which was not given here.",
+                            "The agent had standing instructions. Their words are not in the \
+                             records given here.",
                         ),
                     }
                 }
             }
             "exchange" => exchange(&mut page, &line),
-            // The prompt already stands under its conversation's heading.
-            "between" if line["step"]["kind"] != "message.system" => {
-                step(&mut page, &line["step"], false);
+            "between" => {
+                let held = &line["step"];
+                // A prompt the conversation's heading gave is not given twice.
+                let prompt = held["kind"] == "message.system" && {
+                    let text = blocks(held).concat();
+                    given.contains(&text)
+                };
+                if !prompt {
+                    let mut told = Told::default();
+                    told.step(&mut page, held);
+                    told.settle(&mut page);
+                }
             }
             "break" => say(
                 &mut page,

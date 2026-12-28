@@ -428,9 +428,8 @@ dropped. Standard output and the exit status are as they were.
 **Known and not read is not dropped.** The list is the crate's and one for every verb,
 `KNOWN` in `src/dropped.rs`, so a member `acts` does not read and `signals` does is
 dropped by neither. It holds what some verb reads and what this Spec names and leaves
-unread on purpose: the envelope's `subsystem`, `wall_ms` (but by `chat`, section 13), `monotonic_ns` and
-`causal_parent`; `boot`, `command`, `inputs` and `uid` of an `admin.act`; a load's
-`schema`; a `turn.started`'s `request`; and the whole of a `loop.ask`, a `save_point`
+unread on purpose: the envelope's `subsystem`; `boot`, `command`,
+`inputs` and `uid` of an `admin.act`; a load's `schema`; and the whole of a `save_point`
 and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
 known with all beneath it, but for a load's `composer`. **The composer is known by its
@@ -5992,7 +5991,9 @@ it, and gives a turn as one line. A line's `line` says which it is:
 - **`run`** opens each run: `run`, `session`, `wall_ms` of its first event, and `prompt`.
 - **`exchange`** is one turn, below.
 - **`between`** is a step that landed in no turn, under `step`.
-- **`break`** is a break in a run's file at its place, as `transcript` writes one.
+- **`break`** is a break in a run's file at its place, one before the run's first event
+  directly after the `run` line. The header's `feeds` alone says one of a file whose events
+  named no run.
 
 **An exchange carries** `run`, `turn`, `turn_kind` where it is not a loop's (section 5),
 the sequences of its `turn.started` and `turn.closed` as `started` and `closed`, their
@@ -6002,7 +6003,7 @@ envelopes' `wall_ms` as `started_wall_ms` and `closed_wall_ms`, the start's `sou
 does not hold is absent, and a `null` is spliced as one.
 
 **`steps` are what happened in the turn, in landing order**, each with its `kind`, its
-`sequence` and its payload's members spliced: the four message kinds, `model.request`
+`sequence` and its payload's members spliced: the five message kinds, `model.request`
 with `rendered`, which is what was put in front of the model, `model.output`, the two
 tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, and each `loop.ask` but a
 `decode`, whose output and message stand already. A query's name, its words and the rows
@@ -6011,18 +6012,20 @@ saved are `transcript`'s. An event that names no turn while a turn is open is th
 turn's.
 
 **What was added is told from what was typed by place.** On a `message.user` step of a
-turn that says its `request`, `added` lists the places in `content` of the blocks that
-hold none of the typed line, and `around` of those that hold all of it with more around
-it. A block that is the line or a part of it is in neither. Letters are compared in one
-case and white space as one space, since a loop may spell a command anew. A block that
-is by chance a part of the typed line is taken as typed.
+turn that says its `request`, `around` lists the places in `content` of the blocks that
+hold the whole typed line with more around it, `part` of those that are a part of it, and
+`added` of every other block. A block that is the typed line is in none, nor is an empty
+one. Texts are compared word by word, in letters of one case and without the marks at a
+word's ends, since a loop may spell a command anew. So a short block may be a part of the
+typed line by chance, which is why it is listed.
 
 **`answer` is what the close says the reply was**, and is absent where the close does not
 say. `by` is `model` with the number of the `decode` and its text, `loop` with the
 `text_sha256` of the loop's own words, or `none`. The record keeps a loop's own words by
 digest alone (WeaverAgent's `weaver-trace-Spec` section 3), so their `text` stands only
 where a message of the turn holds it. A decode is counted among the turn's outputs, so
-its text stands only where the turn is whole.
+its text stands only where the turn is whole. The text is the first message's that
+follows the output, or the output's own where no message with text does.
 
 **`prompt` lists the system prompt the run opened with**, each text with its `sha256`: the
 digests the run's `recall` names under `seated`, or else its own `message.system` that
@@ -6037,19 +6040,29 @@ run's file and a bare record give one digest, and a turn has it before its run h
 ended. It stands only where the copy holds the turn whole: the start is the first line
 that names the turn, no sequence is missing, and no break of a run's file falls inside.
 `whole` says the same. What names the turn after its close is a step and is not in the
-digest.
+digest. **A close whose next line breaks the chain loses the digest**, since a `chain`
+break says the line before it may be altered. In a run's file still being written, the
+last line has no next one to vouch for it, so a digest taken at a close that is the
+copy's last line is taken again before it is relied on.
 
 **`--text` writes the page instead**, in `src/page.rs`: the typed line, what else the
-agent was shown apart from it, the searches and what each came back with, the answer, the
-time in UTC and how the turn ended, in plain words. It says nothing the lines do not say.
+agent was shown apart from it, the searches and what each came back with, what the agent
+wrote and which of it was the answer, the time in UTC and how the turn ended, in plain
+words. It says nothing the lines do not say, and leaves off no text the agent was shown
+in a message. It says that a person typed a line only of a turn that is a loop's: not of
+one the system ran for itself, nor of one the record does not settle (section 5).
 A search whose answer the record keeps by digest is not told as finding nothing. The
 rendered prompt with its template's marks is on the lines and not on the page. **Control
 characters and the marks that turn a text's direction are taken out**, since a record's
-text would act on the terminal otherwise. The page carries no header.
+text would act on the terminal otherwise, and no text of a record begins a line of the
+page, so none can write a heading of it. A value no reader here holds, as a number past
+every f64, loses its own member on the page and nothing beside it. The page carries no
+header.
 
 **It gives no verdict**: not whether an answer is right, and not whether the model used
 what it was shown.
 
 **The status is 0 where the reading is written and 1 where the verb refuses.** It refuses
 its usage, an input it cannot read, a record that holds no run, and one that holds a
-replay, whose turns are another run's.
+replay, whose turns are another run's. A copy that lost its first lines may be a replay
+and not say so: its header's `facts` then name no `opening`.

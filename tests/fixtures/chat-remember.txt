@@ -63,7 +63,9 @@ The person typed:
 
 The agent searched its record for: greenhouse, paid. It found nothing.
 
-The agent's program answered with a sentence of its own. The model was not asked. The record does not keep the words.
+The agent's program answered with a sentence of its own. The record does not keep the words.
+
+The model was not asked.
 
 Ended normally. It took less than a second.
 
@@ -98,9 +100,9 @@ t-4   28 December 2026, 16:42:32 UTC
 The person typed:
     Write me a planting plan for the whole year.
 
-No answer was sent.
-
-The agent had written:
+The agent wrote:
     January: order seeds. February: sow the
+
+No answer was sent.
 
 Stopped early: someone stopped it. It took 4 seconds.

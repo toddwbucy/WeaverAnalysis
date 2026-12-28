@@ -591,3 +591,39 @@ fn chat_says_a_break_and_gives_its_turn_no_digest() {
         })
     );
 }
+
+/// **A break before a run's first event stands under the run**, and **a close
+/// that the next line does not follow has no digest**: its line may be
+/// altered, and only the next line tells.
+///
+/// Perturbation: say no break of a run not yet seen, or keep the digest of a
+/// close whose chain breaks, and this fails.
+#[test]
+fn chat_says_an_early_break_and_trusts_no_close_the_chain_denies() {
+    let scratch = Scratch::new();
+    let events = events(SERVING);
+    let file = scratch.write(
+        "early.feed",
+        &wrapped(&events, None, &[Put::Body("gap", GAP)], true),
+    );
+    let after = lines(&verb(&["chat", &file]));
+    assert_eq!(after[0]["line"], "run");
+    assert_eq!(after[1]["line"], "break");
+    assert_eq!(after[1]["break"]["kind"], "gap");
+    let page = verb(&["chat", &file, "--text"]);
+    assert!(String::from_utf8_lossy(&page.stdout).contains("damaged or incomplete at this place"));
+
+    let whole = wrapped(&events, None, &[], true);
+    let close = r#""close": "clean""#;
+    assert!(whole.contains(close));
+    let altered = scratch.write(
+        "altered.feed",
+        &whole.replacen(close, r#""close": "cleam""#, 1),
+    );
+    let after = lines(&verb(&["chat", &altered]));
+    let turns: Vec<&Value> = after.iter().filter(|l| l["line"] == "exchange").collect();
+    assert_eq!(turns[0]["close"], "cleam");
+    assert_eq!(turns[0]["whole"], false);
+    assert!(turns[0].get("turn_sha256").is_none());
+    assert!(turns[1]["turn_sha256"].is_string());
+}

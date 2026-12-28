@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
-use crate::feed::Break;
+use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step as Drain};
@@ -33,6 +33,7 @@ use crate::turns::{TurnKind, Turns};
 /// path, its matches and what they saved.
 const SHOWN: &[(&str, &[&str])] = &[
     ("message.system", &["role", "content"]),
+    ("message.restored", &["role", "content"]),
     ("message.user", &["role", "content"]),
     ("message.assistant", &["role", "content"]),
     ("message.tool_result", &["role", "content"]),
@@ -72,10 +73,12 @@ pub struct Step {
     pub sequence: String,
     pub members: Vec<(&'static str, Box<RawValue>)>,
     /// On a `message.user` in a turn that says what was typed: the places in
-    /// `content` of the blocks that hold none of it.
+    /// `content` of the blocks that are neither it nor of the two below.
     pub added: Vec<usize>,
     /// Of the blocks that hold all of it with more around it.
     pub around: Vec<usize>,
+    /// Of the blocks that are a part of it.
+    pub part: Vec<usize>,
 }
 
 impl Serialize for Step {
@@ -86,7 +89,11 @@ impl Serialize for Step {
         for (name, value) in &self.members {
             map.serialize_entry(name, value)?;
         }
-        for (name, places) in [("added", &self.added), ("around", &self.around)] {
+        for (name, places) in [
+            ("added", &self.added),
+            ("around", &self.around),
+            ("part", &self.part),
+        ] {
             if !places.is_empty() {
                 map.serialize_entry(name, places)?;
             }
@@ -107,22 +114,22 @@ impl Step {
     fn text(&self) -> Option<String> {
         self.member("content")
             .and_then(blocks)
-            .map(|blocks| blocks.concat())
+            .map(|blocks| blocks.into_iter().flatten().collect())
     }
 }
 
-/// Each block's text, `""` for a block that holds none, so a place among
+/// Each block's text, none for a block of another sort, so a place among
 /// these is a place in the content. A content that is one string is one block.
-fn blocks(content: &RawValue) -> Option<Vec<String>> {
+fn blocks(content: &RawValue) -> Option<Vec<Option<String>>> {
     let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
     match serde_json::from_str(content.get()).ok()? {
         serde_json::Value::Array(blocks) => Some(
             blocks
                 .iter()
-                .map(|block| block.get("text").and_then(text).unwrap_or_default())
+                .map(|block| block.get("text").and_then(text))
                 .collect(),
         ),
-        other => text(&other).map(|one| vec![one]),
+        other => text(&other).map(|one| vec![Some(one)]),
     }
 }
 
@@ -250,6 +257,8 @@ struct Run {
     /// Each turn's exchange, by its place in `lines`.
     at: HashMap<String, usize>,
     open: Option<Open>,
+    /// The exchange whose `turn.closed` is the run's last line so far.
+    closed: Option<usize>,
     /// The digests a `recall` says the open seated.
     seated: Option<Vec<String>>,
 }
@@ -259,6 +268,8 @@ struct Run {
 pub struct Chat {
     order: Vec<String>,
     runs: BTreeMap<String, Run>,
+    /// The breaks told before their run's first event, by the run.
+    early: BTreeMap<String, Vec<BreakEntry>>,
     /// A run that is a replay, whose turns are another run's.
     pub replay: Option<String>,
 }
@@ -267,11 +278,19 @@ fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
-/// Letters of one case and one space between words, so a line a loop spelled
-/// anew is still the line that was typed.
-fn plain(text: &str) -> String {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    words.join(" ").to_lowercase()
+/// The words of a text in letters of one case, without the marks at their
+/// ends, so a line a loop spelled anew is still the line that was typed.
+fn plain(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Whether the one text's words hold the other's, together and in order.
+fn holds(all: &[String], some: &[String]) -> bool {
+    !some.is_empty() && all.windows(some.len()).any(|words| words == some)
 }
 
 impl Run {
@@ -293,6 +312,7 @@ impl Run {
                 .and_then(|p| value_at(p, key))
                 .map(RawValue::to_owned)
         };
+        self.closed = None;
         if !follows || line.kind == "turn.started" {
             self.open = None;
         }
@@ -352,6 +372,7 @@ impl Run {
             ("turn.closed", _) => {
                 let open = self.open.take();
                 let Some(at) = at else { return };
+                self.closed = Some(at);
                 let held = self.exchange(at);
                 held.closed = Some(line.sequence);
                 held.closed_wall_ms = line.wall_ms;
@@ -388,6 +409,7 @@ impl Run {
                 .collect(),
             added: Vec::new(),
             around: Vec::new(),
+            part: Vec::new(),
         };
         let Some(at) = at else {
             self.lines.push(Line::Between {
@@ -403,16 +425,23 @@ impl Run {
             let typed = typed.and_then(|v| serde_json::from_str::<String>(v.get()).ok());
             let blocks = step.member("content").and_then(blocks);
             if let Some((typed, blocks)) = typed.zip(blocks) {
-                let typed = plain(&typed);
+                let words = plain(&typed);
                 for (place, block) in blocks.iter().enumerate() {
-                    let block = plain(block);
-                    if block.is_empty() || typed.contains(&block) {
+                    // A block of another sort than text is no typed line.
+                    let text = block.as_deref().unwrap_or("?").trim();
+                    let own = plain(text);
+                    let same = text == typed.trim() || (own == words && !own.is_empty());
+                    if text.is_empty() || (same && block.is_some()) {
                         continue;
-                    } else if !typed.is_empty() && block.contains(&typed) {
-                        step.around.push(place);
-                    } else {
-                        step.added.push(place);
                     }
+                    let places = if block.is_some() && holds(&own, &words) {
+                        &mut step.around
+                    } else if block.is_some() && holds(&words, &own) {
+                        &mut step.part
+                    } else {
+                        &mut step.added
+                    };
+                    places.push(place);
                 }
             }
         }
@@ -443,13 +472,16 @@ impl Exchange {
                 .iter()
                 .enumerate()
                 .filter(|(_, step)| step.kind == "model.output");
-            let output = outputs.map(|(at, _)| at).nth(n.checked_sub(1)?);
+            let output = n
+                .checked_sub(1)
+                .and_then(|n| outputs.map(|(at, _)| at).nth(n));
             answer.text = output.filter(|_| self.whole).and_then(|at| {
                 let after = self.steps[at + 1..]
                     .iter()
                     .take_while(|step| step.kind != "model.output")
                     .find(|step| step.kind == "message.assistant")
-                    .and_then(Step::text);
+                    .and_then(Step::text)
+                    .filter(|text| !text.is_empty());
                 after
                     .or_else(|| serde_json::from_str(self.steps[at].member("emission")?.get()).ok())
             });
@@ -553,8 +585,15 @@ impl Reader for Chat {
                 wall_ms: line.wall_ms.clone(),
                 prompt: None,
             };
+            let mut lines = vec![opened];
+            for said in self.early.remove(&line.run).into_iter().flatten() {
+                lines.push(Line::Break {
+                    run: line.run.clone(),
+                    said,
+                });
+            }
             Run {
-                lines: vec![opened],
+                lines,
                 ..Run::default()
             }
         });
@@ -567,17 +606,28 @@ impl Reader for Chat {
     }
 
     /// A break ends the reach of an open turn's digest: its lines may not be
-    /// the ones that were sent.
+    /// the ones that were sent. **A line that does not follow the one before
+    /// it says that one may be altered**, so where the last event was a
+    /// turn's close the turn loses the digest it was given there.
     fn said(&mut self, name: Option<&str>, said: &Break) -> Drain {
-        if let Some(name) = name
-            && let Some(run) = self.runs.get_mut(name)
+        let Some(name) = name else {
+            return Drain::Continue;
+        };
+        let Some(run) = self.runs.get_mut(name) else {
+            let early = self.early.entry(name.to_owned()).or_default();
+            early.push(BreakEntry::of(said));
+            return Drain::Continue;
+        };
+        run.open = None;
+        if matches!(said.kind, Kind::Chain)
+            && let Some(at) = run.closed
         {
-            run.open = None;
-            run.lines.push(Line::Break {
-                run: name.to_owned(),
-                said: BreakEntry::of(said),
-            });
+            run.exchange(at).turn_sha256 = None;
         }
+        run.lines.push(Line::Break {
+            run: name.to_owned(),
+            said: BreakEntry::of(said),
+        });
         Drain::Continue
     }
 }

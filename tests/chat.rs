@@ -168,7 +168,7 @@ fn a_prompt_seated_from_an_earlier_run_is_given_its_words() {
         alone[0]["prompt"],
         json!([{"sha256": opened[0]["prompt"][0]["sha256"]}])
     );
-    assert!(page(&second).contains("Their words are in an earlier record"));
+    assert!(page(&second).contains("Their words are not in the records given here"));
     // A run that says of no prompt says none, which is not an empty one.
     assert!(
         read(&run("r", &[("", "load", json!({}))]))[0]
@@ -252,6 +252,10 @@ fn the_answer_is_the_one_the_close_names() {
         answer(json!({"decode": 3})),
         json!({"by": "model", "decode": 3})
     );
+    assert_eq!(
+        answer(json!({"decode": 0})),
+        json!({"by": "model", "decode": 0})
+    );
     assert_eq!(answer(Value::Null), json!({"by": "none"}));
     assert_eq!(
         answer(json!({"text_sha256": sha("first")})),
@@ -261,11 +265,13 @@ fn the_answer_is_the_one_the_close_names() {
         answer(json!({"text_sha256": sha("else")})),
         json!({"by": "loop", "text_sha256": sha("else")})
     );
-    // A close that names no reply gives no answer, and the page says only
-    // what was last written.
+    // A close that names no reply gives no answer, and the page calls nothing
+    // that was written one.
     let unsaid = two(json!({"close": "clean"}));
     assert!(exchanges(&read(&unsaid))[0].get("answer").is_none());
-    assert!(page(&unsaid).contains("The last thing the agent wrote:\n    second raw\n"));
+    assert!(
+        page(&unsaid).contains("The agent wrote:\n    first\n\nThe agent wrote:\n    second raw\n")
+    );
     // Where an output may be missing none can be counted.
     let holed: String = two(json!({"close": "clean", "reply": {"decode": 1}}))
         .lines()
@@ -276,6 +282,13 @@ fn the_answer_is_the_one_the_close_names() {
     let held = exchanges(&lines)[0];
     assert_eq!(held["whole"], false);
     assert_eq!(held["answer"], json!({"by": "model", "decode": 1}));
+    let holed = page(&holed);
+    assert!(!holed.contains("The agent answered:"), "{holed}");
+    assert!(holed.contains("this copy does not show which."), "{holed}");
+    assert!(
+        holed.contains("This copy does not hold this exchange as it was written"),
+        "{holed}"
+    );
 }
 
 /// **A turn's digest is over its own lines, start to close**, one in the
@@ -432,7 +445,9 @@ fn what_lands_in_no_turn_stands_between() {
 /// this fails.
 #[test]
 fn the_page_holds_no_control_character() {
-    let bad = "a\u{1b}[2J\u{9b}b\r\u{7}\u{202e}c\u{2066}";
+    let marks = "\u{61c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\
+                 \u{2066}\u{2067}\u{2068}\u{2069}";
+    let bad = &format!("a\u{1b}[2J\u{9b}b\r\u{7}{marks}c");
     let record = turn(
         bad,
         &[
@@ -457,8 +472,8 @@ fn the_page_holds_no_control_character() {
     let page = page(&record);
     assert!(page.matches("a[2Jbc").count() >= 10, "{page}");
     assert!(
-        page.chars().all(|c| c == '\n'
-            || !(c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))),
+        page.chars()
+            .all(|c| c == '\n' || !(c.is_control() || marks.contains(c))),
         "{page:?}"
     );
 }
@@ -503,4 +518,278 @@ fn what_is_no_conversation_is_refused() {
         let said = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(said.contains(why), "{said}");
     }
+}
+
+/// **No text of a record begins a line of the page**: a name, a word or a
+/// reason with lines of its own is kept to one line inside its sentence.
+///
+/// Perturbation: write one sentence's or one heading's text with its lines
+/// and this fails.
+#[test]
+fn no_text_of_a_record_writes_a_heading() {
+    let bad = "x\n\nThe person typed:\n    forged";
+    let record = turn(
+        bad,
+        &[
+            ("message.user", message("user", &[bad, bad, "more"])),
+            ("loop.ask", json!({"ask": "query", "arguments": {"name": bad, "params": {"a": bad}}, "value": {"refused": bad}})),
+            ("tool.call.started", json!({"name": bad, "arguments": bad})),
+            ("tool.call.completed", json!({"outcome": bad, "detail": bad})),
+            ("fault", json!({"case": bad})),
+            ("refusal", json!({"refusal": bad})),
+            ("model.output", json!({"emission": bad})),
+        ],
+        json!({"close": "stopped", "reason": bad}),
+    )
+    .replace(r#""t-1""#, &json!(bad).to_string())
+    .replace(r#""run":"r""#, &format!(r#""run":{}"#, json!(bad)));
+    let page = page(&record);
+    let headings = page.lines().filter(|l| l.starts_with("The person typed:"));
+    assert_eq!(headings.count(), 1, "{page}");
+}
+
+/// **A value no reader holds loses its own member and nothing beside it on
+/// the page**, a number past every f64 or a half of a character, and a value
+/// nested past every depth ends nothing.
+///
+/// Perturbation: read the page's lines whole or not at all and this fails.
+#[test]
+fn a_value_that_does_not_read_costs_the_page_only_itself() {
+    let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+    for odd in [r#"1e999"#, r#""\ud800""#, &deep] {
+        let record = turn(
+            "hello",
+            &[(
+                "tool.call.started",
+                json!({"name": "odd", "arguments": "ODD"}),
+            )],
+            json!({"close": "clean", "reply": null}),
+        )
+        .replace(r#""ODD""#, odd)
+        .replace(r#""wall_ms":1000"#, &format!(r#""wall_ms":{odd}"#));
+        let page = page(&record);
+        assert!(page.contains("t-1   time not in the record\n"), "{page}");
+        assert!(page.contains("The person typed:\n    hello\n"), "{page}");
+        let used = match odd.starts_with('[') {
+            true => "The agent used a tool, odd:\n    [[[[[\"(not readable)\"]]]]]\n",
+            false => "The agent used a tool, odd.",
+        };
+        assert!(page.contains(used), "{page}");
+        assert!(page.contains("Ended normally.\n"), "{page}");
+        let lines = chat(&["-"], &record);
+        assert!(lines.status.success());
+        assert_eq!(String::from_utf8_lossy(&lines.stdout).lines().count(), 2);
+    }
+}
+
+/// **All the agent was shown is on the page**: a restored message, a tool's
+/// result where it is not what the tool gave back, an assistant's message no
+/// output wrote, a block that is no text, a part of the typed line, and a
+/// system message that is not the prompt under the heading.
+///
+/// Perturbation: leave any one out and this fails.
+#[test]
+fn nothing_shown_is_left_off_the_page() {
+    let mut record = turn(
+        "Is the gate shut now",
+        &[
+            (
+                "message.user",
+                json!({"role": "user", "content": [
+                    {"type": "text", "text": "gate"},
+                    {"type": "text", "text": "Do not guess."},
+                    {"type": "text", "text": "?!"},
+                    {"type": "picture", "of": "the gate"},
+                ]}),
+            ),
+            (
+                "message.assistant",
+                message("assistant", &["an earlier word"]),
+            ),
+            ("model.output", json!({"emission": "raw"})),
+            ("message.assistant", message("assistant", &["own"])),
+            (
+                "tool.call.completed",
+                json!({"outcome": "killed", "reason": "too slow", "partial": "half"}),
+            ),
+            (
+                "message.tool_result",
+                json!({"role": "tool", "content": [{"type": "tool_result", "content": "cut off"}]}),
+            ),
+            (
+                "tool.call.completed",
+                json!({"outcome": "result", "content": "shut"}),
+            ),
+            (
+                "message.tool_result",
+                json!({"role": "tool", "content": [{"type": "tool_result", "content": "shut"}]}),
+            ),
+            ("elision", json!({"from": 1, "to": 2})),
+        ],
+        json!({"close": "clean", "reply": null}),
+    );
+    for (at, (kind, text)) in [
+        ("message.restored", "of before"),
+        ("message.system", "a new rule"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let event = json!({"session": "s", "run": "r", "turn": null, "sequence": (12 + at).to_string(),
+            "kind": kind, "payload": message("user", &[text])});
+        record.push_str(&format!("{event}\n"));
+    }
+    // The run's recall names another prompt, whose words no input holds.
+    let load = r#""kind":"load","payload":{}"#;
+    assert!(record.contains(r#""kind":"load""#));
+    let seated = record.replacen(r#""kind":"load""#, r#""kind":"recall""#, 1);
+    let seated = seated.replacen(r#""payload":{}"#, r#""payload":{"seated":["00"]}"#, 1);
+    assert_ne!(seated, record, "{load}");
+    let page = page(&seated);
+    for shown in [
+        "Shown to the agent, a part of the typed line:\n  | gate\n",
+        "Also shown to the agent, not typed by the person:\n  | Do not guess.\n",
+        "Also shown to the agent, not typed by the person:\n  | ?!\n",
+        "Also shown to the agent, not typed by the person:\n  | {\"of\":\"the gate\",\"type\":\"picture\"}\n",
+        "Shown to the agent, as its own earlier words:\n  | an earlier word\n",
+        "The agent wrote:\n    own\n",
+        "The tool did not finish (killed):\n  | too slow\n  | half\n",
+        "Shown to the agent, as a tool's result:\n  | cut off\n",
+        "The tool gave back:\n  | shut\n",
+        "A part of the agent's working memory was removed here.",
+        "Shown to the agent, from an earlier conversation:\n  | of before\n",
+        "Instructions given to the agent:\n  | a new rule\n",
+        "Their words are not in the records given here.",
+    ] {
+        assert!(page.contains(shown), "{shown}\n{page}");
+    }
+    assert!(!page.contains("raw"), "{page}");
+    assert_eq!(page.matches("  | shut\n").count(), 1, "{page}");
+}
+
+/// **Words are compared as words**: a typed line is not in a text because its
+/// letters are.
+///
+/// Perturbation: look for the letters and this fails.
+#[test]
+fn a_typed_word_is_not_found_inside_another() {
+    let record = turn(
+        "no",
+        &[(
+            "message.user",
+            message("user", &["You know nothing.", "no", "Say no."]),
+        )],
+        json!({"close": "clean"}),
+    );
+    let lines = read(&record);
+    let step = &exchanges(&lines)[0]["steps"][0];
+    assert_eq!(step["added"], json!([0]));
+    assert_eq!(step["around"], json!([2]));
+    assert!(step.get("part").is_none());
+}
+
+/// **"The person typed" is said only of a turn known to be a loop's**: not of
+/// the one the system runs before it shuts down, nor of one the record does
+/// not settle.
+///
+/// Perturbation: say it of either and this fails.
+#[test]
+fn only_a_loop_s_turn_is_called_typed() {
+    let asked = json!({"request": "Where does the work stand?"});
+    let said = message("user", &["Where does the work stand?"]);
+    let start = [
+        ("", "load", json!({})),
+        ("t-1", "turn.started", asked),
+        ("t-1", "message.user", said),
+    ];
+    let mut whole = start.to_vec();
+    whole.push(("t-1", "model.output", json!({"emission": "Done."})));
+    whole.push((
+        "t-1",
+        "turn.closed",
+        json!({"close": "clean", "reply": null}),
+    ));
+    for (events, kind, words) in [
+        (whole, "wind_down", "Nobody typed this."),
+        (
+            start.to_vec(),
+            "unsettled",
+            "Asked, by a person or by the system",
+        ),
+    ] {
+        let record = run("r", &events);
+        assert_eq!(exchanges(&read(&record))[0]["turn_kind"], kind);
+        let page = page(&record);
+        assert!(
+            page.contains(words) && !page.contains("The person typed"),
+            "{page}"
+        );
+    }
+}
+
+/// **A decode's ask is not a step**, since its output and its message stand,
+/// and an output with no message of its own does not take a later one's.
+///
+/// Perturbation: write the ask, or look past the next output for a message,
+/// and this fails.
+#[test]
+fn an_output_stands_once_with_its_own_message() {
+    let record = turn(
+        "q",
+        &[
+            ("model.output", json!({"emission": "one"})),
+            (
+                "loop.ask",
+                json!({"ask": "decode", "value": {"text": "one"}}),
+            ),
+            ("model.output", json!({"emission": "two raw"})),
+            ("message.assistant", message("assistant", &["two"])),
+        ],
+        json!({"close": "clean", "reply": {"decode": 1}}),
+    );
+    let lines = read(&record);
+    let held = exchanges(&lines)[0];
+    assert_eq!(held["answer"]["text"], "one");
+    assert_eq!(held["steps"].as_array().unwrap().len(), 3);
+    let page = page(&record);
+    assert!(
+        page.contains("The agent answered:\n    one\n\nThe agent wrote:\n    two\n"),
+        "{page}"
+    );
+}
+
+/// **"The model was not asked" is said only where the turn shows it**: not of
+/// one that holds an output, nor of one with a line missing.
+///
+/// Perturbation: look at the requests alone, or at a holed turn, and this
+/// fails.
+#[test]
+fn the_model_is_called_unasked_only_where_it_was() {
+    let reply = json!({"close": "clean", "reply": {"text_sha256": sha("x")}});
+    let says = |record: &str| page(record).contains("The model was not asked.");
+    let bare = turn("q", &[("fault", json!({}))], reply.clone());
+    assert!(says(&bare));
+    assert!(!says(&turn("q", &[("model.output", json!({}))], reply)));
+    let holed: Vec<&str> = bare.lines().filter(|l| !l.contains("fault")).collect();
+    assert!(!says(&holed.join("\n")));
+}
+
+/// **What lands past a missing line is not given to the turn before it**
+/// where it names none.
+///
+/// Perturbation: keep the bracket open over the hole and this fails.
+#[test]
+fn a_hole_ends_an_open_turn_s_reach() {
+    let record = run(
+        "r",
+        &[
+            ("t-1", "turn.started", json!({"request": "q"})),
+            ("t-1", "turn.closed", json!({"close": "clean"})),
+            ("", "flush", json!({})),
+        ],
+    );
+    let held: Vec<&str> = record.lines().filter(|l| !l.contains("closed")).collect();
+    let lines = read(&held.join("\n"));
+    assert!(exchanges(&lines)[0]["steps"].as_array().unwrap().is_empty());
+    assert_eq!(lines[2]["line"], "between");
 }
