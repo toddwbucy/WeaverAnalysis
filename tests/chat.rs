@@ -376,11 +376,12 @@ fn each_ending_is_said() {
 
 /// **A turn whose loop asked past its limit names the limit**, from the ask
 /// that was turned away, and that ask is no step and no output. A turn that
-/// then ended with a reply names it too, and its page ends as any other's.
+/// then ended with a reply names it too, and its page says that the agent's
+/// program answered with what it had.
 ///
 /// Perturbation: drop the member, read it of another ask, of a value with a
-/// member beside it or of an ask past the close, or leave the number off the
-/// page, and this fails.
+/// member beside it or of an ask past the close, leave the number off the
+/// page, or say it answered where it did not, and this fails.
 #[test]
 fn a_turn_that_met_its_loop_s_limit_names_it() {
     let ask = |name: &str, value: Value| ("loop.ask", json!({"ask": name, "value": value}));
@@ -399,14 +400,34 @@ fn a_turn_that_met_its_loop_s_limit_names_it() {
         said.contains("reached its limit for asking the model in one exchange (1). It took"),
         "{said}"
     );
+    let answered = |record: &str| {
+        let words: Vec<String> = page(record).split_whitespace().map(str::to_owned).collect();
+        words.join(" ").contains(
+            "The agent's program reached its limit for asking the model in one exchange (1), \
+             and answered with what it had.",
+        )
+    };
+    assert!(!answered(&record));
 
-    let replied = json!({"close": "clean", "reply": {"decode": 1}});
-    let record = turn("q", &[output(), decoded(), met()], replied);
-    let lines = read(&record);
-    let held = exchanges(&lines)[0];
-    assert_eq!(held["capped"], 1);
-    assert_eq!(held["answer"]["text"], "one");
-    assert!(page(&record).contains("Ended normally."));
+    for (reply, by, text) in [
+        (json!({"decode": 1}), "model", json!("one")),
+        (json!({"text_sha256": sha("x")}), "loop", Value::Null),
+    ] {
+        let replied = json!({"close": "clean", "reply": reply});
+        let record = turn("q", &[output(), decoded(), met()], replied.clone());
+        let lines = read(&record);
+        let held = exchanges(&lines)[0];
+        assert_eq!(held["capped"], 1);
+        assert_eq!(held["answer"]["by"], by);
+        assert_eq!(held["answer"]["text"], text);
+        assert!(answered(&record), "{by}");
+        assert!(page(&record).contains("Ended normally."));
+        assert!(!answered(&turn("q", &[output(), decoded()], replied)));
+    }
+    let none = json!({"close": "clean", "reply": null});
+    assert!(!answered(&turn("q", &[output(), met()], none)));
+    let halted = json!({"close": "stopped", "reason": "directive", "reply": {"decode": 1}});
+    assert!(!answered(&turn("q", &[output(), met()], halted)));
 
     for other in [
         decoded(),

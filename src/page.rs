@@ -567,6 +567,20 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
         (Some("none"), _) => say(page, "No answer was sent."),
         _ => {}
     }
+    // The reply may be an earlier decode's, so a reader is told.
+    if let (Some(cap), Some("clean"), Some("model" | "loop")) = (
+        line["capped"].as_u64(),
+        line["close"].as_str(),
+        answer["by"].as_str(),
+    ) {
+        say(
+            page,
+            &format!(
+                "The agent's program reached its limit for asking the model in one exchange \
+                 ({cap}), and answered with what it had."
+            ),
+        );
+    }
     let after = lasted(&line["started_wall_ms"], &line["closed_wall_ms"]);
     let after = after.map_or(String::new(), |lasted| format!(" It took {lasted}."));
     let closed = line.get("closed").is_some();

@@ -6066,9 +6066,10 @@ and no other member (its `weaver-trace-Spec` section 3). Such an ask is no step 
 output, and takes no decode's number, so the exchange holds the `n` of the first one
 that landed before the close. A turn that then gives no reply closes `stopped` with the
 reason `capped`, and the page says the limit was reached and names it. **One that still
-gave a reply closes `clean` and carries `capped` all the same**, on its line and not on
-the page. The turn is a loop's by that reason (section 5). `capped` is absent where no ask
-says so, as where the record keeps the asks' values by digest alone.
+gave a reply closes `clean` and carries `capped` all the same**, and the page says that
+the program answered with what it had, since the reply may be an earlier decode's. A turn
+closed for `capped` is a loop's (section 5). The member is absent where no ask says so,
+as where the record keeps the asks' values by digest alone.
 
 **`prompt` lists the system prompt the run opened with**, each text with its `sha256`: the
 digests the run's `recall` names under `seated`, or else its own `message.system` that
