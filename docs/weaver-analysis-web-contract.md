@@ -550,8 +550,9 @@ record are spliced as the record spelled them.
   is absent where the copy does not hold the turn whole.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
-- **An absent `text` in `answer` or `prompt` means the inputs do not hold the words**, and
-  not that there were none.
+- **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
+  there were none. **In `answer` it means that, or that the turn is not `whole`**, where
+  the output the close names cannot be told and the words may stand among the `steps`.
 
 It is a new reading, and no line, member or status of an earlier one moves with it.
 `--text` writes a page for a person at a terminal, with no header. Its wording is not
