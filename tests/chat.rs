@@ -702,6 +702,61 @@ fn a_turn_s_name_writes_no_heading() {
     assert!(!page.lines().any(|line| line.starts_with("Conversation 99")));
 }
 
+/// **A loop's own words are shown where the close holds them, and only as its
+/// digest names them.**
+///
+/// Perturbation: give the words with no look at the digest, or pass over one
+/// that fails it without a word, and this fails.
+#[test]
+fn a_loop_s_own_words_are_shown_only_as_their_digest_names_them() {
+    let closed = |reply: Value, text: Value| {
+        let said = message("assistant", &["In a message."]);
+        turn(
+            "/forget",
+            &[("message.assistant", said)],
+            json!({"close": "clean", "reply": reply, "reply_text": text}),
+        )
+    };
+    let answer = |record: &str| exchanges(&read(record))[0]["answer"].clone();
+    let named = |text: &str| json!({"text_sha256": sha(text)});
+
+    let held = closed(named("Forgotten."), json!("Forgotten."));
+    assert_eq!(
+        answer(&held),
+        json!({"by": "loop", "text_sha256": sha("Forgotten."), "text": "Forgotten."})
+    );
+    assert!(page(&held).contains("The agent's program answered:\n    Forgotten.\n"));
+    let out = chat(&["-"], &held);
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        !said.contains("reply_text"),
+        "a member that is read: {said}"
+    );
+
+    for other in [json!("Something else."), json!(7), Value::Null] {
+        let forged = closed(named("Forgotten."), other);
+        assert_eq!(
+            answer(&forged),
+            json!({"by": "loop", "text_sha256": sha("Forgotten."), "text_unmatched": true})
+        );
+        let page = page(&forged);
+        assert!(!page.contains("Something else."), "{page}");
+        assert!(page.contains("do not pass its own check, so they are not shown."));
+    }
+    // A message of the turn may hold the words where the close's are others.
+    let beside = closed(named("In a message."), json!("Something else."));
+    assert_eq!(
+        answer(&beside),
+        json!({
+            "by": "loop", "text_sha256": sha("In a message."), "text": "In a message.",
+            "text_unmatched": true
+        })
+    );
+    // A reply that is the model's takes no words from the member.
+    let decode = closed(json!({"decode": 1}), json!("Something else."));
+    assert_eq!(answer(&decode), json!({"by": "model", "decode": 1}));
+}
+
 /// **Words are compared as words**: a typed line is not in a text because its
 /// letters are.
 ///

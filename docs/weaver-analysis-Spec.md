@@ -6035,9 +6035,12 @@ typed line by chance, which is why it is listed.
 
 **`answer` is what the close says the reply was**, and is absent where the close does not
 say. `by` is `model` with the number of the `decode` and its text, `loop` with the
-`text_sha256` of the loop's own words, or `none`. The record keeps a loop's own words by
-digest alone (WeaverAgent's `weaver-trace-Spec` section 3), so their `text` stands only
-where a message of the turn holds it. A decode is counted among the turn's outputs, so
+`text_sha256` of the loop's own words, or `none`. **A loop's own words stand in the
+close's `reply_text`**, as of 2026-12-28 (WeaverAgent's `weaver-trace-Spec` section 3),
+and are given as `text` only where they are the digest's. Where they are not,
+`text_unmatched` is `true` and they are not given. A record written before the member has
+the digest alone, as has a text past its bound, and then `text` stands only where a
+message of the turn holds words of that digest. A decode is counted among the turn's outputs, so
 its text stands only where the turn is whole. The text is the first message's that
 follows the output, or the output's own where no message with text does.
 

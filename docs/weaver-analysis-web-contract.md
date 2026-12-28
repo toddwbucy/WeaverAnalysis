@@ -553,6 +553,9 @@ record are spliced as the record spelled them.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
   there were none. **In `answer` it means that, or that the turn is not `whole`**, where
   the output the close names cannot be told and the words may stand among the `steps`.
+- **`text_unmatched` in `answer`, added 2026-12-28, is `true` where the close holds words
+  for a loop's reply that are not its digest's**, and absent otherwise. The words are not
+  given: a page says so and shows none.
 
 - **`rows_shown` on a `query` step and `model_asked` on an exchange** say what the record
   proves of what the model was shown (`weaver-analysis-Spec` section 13.1). `no` means
