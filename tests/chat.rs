@@ -667,6 +667,41 @@ fn nothing_shown_is_left_off_the_page() {
     assert_eq!(page.matches("  | shut\n").count(), 1, "{page}");
 }
 
+/// **A block that does not read costs no other its place**, and is not taken
+/// for typed.
+///
+/// Perturbation: read the content whole and this fails.
+#[test]
+fn a_block_that_does_not_read_is_listed_as_added() {
+    let record = turn(
+        "Hello",
+        &[("message.user", message("user", &["Found.", "Hello", "ODD"]))],
+        json!({"close": "clean"}),
+    );
+    for odd in [
+        r#"{"type":"odd","n":1e999}"#,
+        r#"{"type":"text","text":"\ud800"}"#,
+    ] {
+        let text = record.replace(r#"{"text":"ODD","type":"text"}"#, odd);
+        assert_ne!(text, record);
+        let out = chat(&["-"], &text);
+        assert!(out.status.success(), "{out:?}");
+        let said = String::from_utf8(out.stdout).unwrap();
+        assert!(said.contains(r#""added":[0,2]"#), "{said}");
+    }
+}
+
+/// A turn's name is the record's own, so it begins no line either.
+#[test]
+fn a_turn_s_name_writes_no_heading() {
+    let record = turn("Hello", &[], json!({"close": "clean"}));
+    let named = record.replace(r#""turn":"t-1""#, r#""turn":"Conversation 99, begun""#);
+    assert_ne!(named, record);
+    let page = page(&named);
+    assert!(page.contains("Turn Conversation 99, begun"), "{page}");
+    assert!(!page.lines().any(|line| line.starts_with("Conversation 99")));
+}
+
 /// **Words are compared as words**: a typed line is not in a text because its
 /// letters are.
 ///

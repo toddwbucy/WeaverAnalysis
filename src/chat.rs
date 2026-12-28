@@ -140,6 +140,22 @@ fn blocks(content: &RawValue) -> Option<Vec<Option<String>>> {
     }
 }
 
+/// Each block's text as [`blocks`] gives it, but read one by one: a block that
+/// does not read is none, and loses no other its place. It says which blocks
+/// were typed and is no text to take a digest of.
+fn placed(content: &RawValue) -> Vec<Option<String>> {
+    match serde_json::from_str::<Vec<&RawValue>>(content.get()) {
+        Ok(each) => each
+            .iter()
+            .map(|block| {
+                let block = serde_json::from_str::<serde_json::Value>(block.get()).ok()?;
+                block.get("text")?.as_str().map(str::to_owned)
+            })
+            .collect(),
+        Err(_) => vec![serde_json::from_str(content.get()).ok()],
+    }
+}
+
 /// What the turn's reply was, where its close says.
 #[derive(Debug, Clone, Serialize)]
 pub struct Answer {
@@ -436,7 +452,7 @@ impl Run {
         if step.kind == "message.user" {
             let typed = held.request.as_ref();
             let typed = typed.and_then(|v| serde_json::from_str::<String>(v.get()).ok());
-            let blocks = step.member("content").and_then(blocks);
+            let blocks = step.member("content").map(placed);
             if let Some((typed, blocks)) = typed.zip(blocks) {
                 let words = plain(&typed);
                 for (place, block) in blocks.iter().enumerate() {

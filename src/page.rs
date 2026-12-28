@@ -436,7 +436,7 @@ fn exchange(page: &mut String, line: &Value) {
     let time = time.map_or("time not in the record".into(), |(day, time)| {
         format!("{day}, {time}")
     });
-    page.push_str(&format!("{turn}   {time}\n\n"));
+    page.push_str(&format!("Turn {turn}   {time}\n\n"));
     let request = line["request"].as_str();
     if let Some(request) = request {
         let asked = match line["turn_kind"].as_str() {
