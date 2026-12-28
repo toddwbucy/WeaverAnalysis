@@ -1696,6 +1696,13 @@ as if it were not there. Where a record drew no token at all there is nothing
 to compare or to read, and both verbs refuse and say that, not that a column
 is missing.
 
+**A capture that lost a column is compared with nothing**, as of 2026-12-28. A
+replay writes one column for each drawn token, so `compare` refuses a record
+where a measurement's tokens and its columns differ in number, naming the side,
+the turn and both counts, as `lens` does. Until that date two captures that lost
+the same column agreed over the rest and were called identical, and that verdict
+is what lets a capture be thrown away.
+
 **Two captures compare exactly, and this is certification step 3's own
 check performed where both records are held.** Per
 `weaver-diagnostic-PRD` section 4 as measured: within one device model the
@@ -2242,7 +2249,9 @@ over one column. The rule, each choice with its reason:
   none is passed over, and until that date its values went unread and unsaid.
 - **A `null` is absent, as before**, and so is a member the payload does not hold.
   Neither says anything, and what two absences come to is each comparison's own rule
-  (above). A `null` composer names no composer in either verb, as before.
+  (above). **A column whose `position` or `values` is `null` is a lost column**, as of
+  2026-12-28, so its record refuses by the count of its columns. A `null` composer names no composer in
+  either verb, as before.
 - **The pair refuses before anything is compared**: in `compare-runs` after a run with
   no `load` is refused and before one whose `load` names no composer, since a payload
   that does not read names none, and in `compare` first, in both the left side's before
@@ -6243,7 +6252,8 @@ cut carries what it did, and `seated` with the recall (section 3).
 
 **A replay that cannot work is refused before it is set up.** A marked turn that asked the
 model for nothing has nothing to generate again. **A generation that drew no token is fed
-again as it ran**, its input and the end mark, so an empty `output_tokens` is no refusal. The rest is what WeaverAgent's replay
+again as it ran**, its input and the end mark, so an empty `output_tokens` is no refusal.
+The rest is what WeaverAgent's replay
 refuses of a record: a request and a measurement that do not pair, a member the replay
 feeds again that is missing or is not of the type it is read as, an edit of the context
 inside a generation or without its counts, a flush met by a request with no recall

@@ -872,6 +872,9 @@ pub struct Capture {
     /// How many tokens its measurements that read drew, with a column or
     /// without: none where no measurement reads.
     pub tokens: Option<usize>,
+    /// The first measurement whose turn holds another number of columns than
+    /// it drew tokens, as the close of the refusal that names it.
+    pub uneven: Option<String>,
     /// The first member that is there and did not read ([`read`]), as the
     /// close of the refusal that names it.
     pub not_read: Option<String>,
@@ -893,6 +896,7 @@ impl Capture {
             columns: self.columns.clone(),
             drawn: self.drawn.clone(),
             tokens: self.tokens,
+            uneven: self.uneven.clone(),
             not_read: self.not_read.clone(),
             provenance: self.provenance.clone(),
             state_member: self.state_member,
@@ -973,6 +977,20 @@ impl Capture {
                     *capture.tokens.get_or_insert(0) += out.len();
                     let mut positions = pending.remove(&turn).unwrap_or_default();
                     positions.sort_unstable();
+                    // **A replay writes one column for each drawn token**, so
+                    // another number is a column lost, or one that is not its
+                    // own. A generation that drew nothing has none of either.
+                    if positions.len() != out.len() {
+                        capture.uneven.get_or_insert_with(|| {
+                            format!(
+                                "{} in {} has {} residual columns against {} drawn tokens, so the pair cannot be compared",
+                                event.envelope.kind,
+                                turn.as_ref().map_or("no turn".into(), |t| format!("turn {t}")),
+                                positions.len(),
+                                out.len()
+                            )
+                        });
+                    }
                     for (position, token) in positions.into_iter().zip(out) {
                         capture.drawn.insert((turn.clone(), position), token);
                     }
@@ -1238,6 +1256,16 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
         return Comparison::Incomparable {
             detail: detail.to_string(),
         };
+    }
+    // **A capture that lost a column refuses, named**, the left record's
+    // first: two that lost the same one agreed over the rest and were called
+    // identical, and that verdict is what lets a capture be thrown away.
+    for (side, capture) in [("left", left), ("right", right)] {
+        if let Some(close) = &capture.uneven {
+            return Comparison::Incomparable {
+                detail: format!("the {side} record's {close}"),
+            };
+        }
     }
     if left.drawn != right.drawn {
         return Comparison::Incomparable {
