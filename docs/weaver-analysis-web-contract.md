@@ -554,6 +554,10 @@ record are spliced as the record spelled them.
   there were none. **In `answer` it means that, or that the turn is not `whole`**, where
   the output the close names cannot be told and the words may stand among the `steps`.
 
+- **`rows_shown` on a `query` step and `model_asked` on an exchange** say what the record
+  proves of what the model was shown (`weaver-analysis-Spec` section 13.1). `no` means
+  not found after the search, and not that a row was not shown.
+
 It is a new reading, and no line, member or status of an earlier one moves with it.
 `--text` writes a page for a person at a terminal, with no header. Its wording is not
 this contract's and may change.

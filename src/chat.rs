@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
 use crate::record::{Event, value_at};
+use crate::shown::{self, After, Row};
 use crate::stream::{Reader, Step as Drain};
 use crate::turns::{TurnKind, Turns};
 
@@ -79,6 +80,9 @@ pub struct Step {
     pub around: Vec<usize>,
     /// Of the blocks that are a part of it.
     pub part: Vec<usize>,
+    /// On a `query` in a turn that brought rows: what the record proves of
+    /// each, in their order (`shown.rs`).
+    pub rows_shown: Option<Vec<Row>>,
 }
 
 impl Serialize for Step {
@@ -97,6 +101,9 @@ impl Serialize for Step {
             if !places.is_empty() {
                 map.serialize_entry(name, places)?;
             }
+        }
+        if let Some(rows) = &self.rows_shown {
+            map.serialize_entry("rows_shown", rows)?;
         }
         map.end()
     }
@@ -202,6 +209,10 @@ pub struct Exchange {
     pub reason: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answer>,
+    /// Whether the turn put anything to the model: absent where the copy
+    /// holds no sign of it and does not hold the turn whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_asked: Option<bool>,
     #[serde(skip)]
     reply: Option<Box<RawValue>>,
 }
@@ -355,6 +366,7 @@ impl Run {
                         close: None,
                         reason: None,
                         answer: None,
+                        model_asked: None,
                         reply: None,
                     })));
                     self.lines.len() - 1
@@ -426,6 +438,7 @@ impl Run {
             added: Vec::new(),
             around: Vec::new(),
             part: Vec::new(),
+            rows_shown: None,
         };
         let Some(at) = at else {
             self.lines.push(Line::Between {
@@ -466,6 +479,58 @@ impl Run {
 }
 
 impl Exchange {
+    /// What the turn's own lines prove of what the model was shown.
+    ///
+    /// **A request is recorded when its decode has answered**, so a decode
+    /// that failed leaves none. That the model was not asked is said only of a
+    /// whole turn that closed clean and holds no fault and no refusal.
+    fn judge(&mut self) {
+        let is = |step: &Step, kinds: &[&str]| kinds.contains(&step.kind.as_str());
+        let failed = |step: &Step| is(step, &["fault", "refusal"]);
+        let clean = self.close.as_ref().is_some_and(|v| v.get() == "\"clean\"");
+        let sound = self.whole && clean && !self.steps.iter().any(failed);
+        let asked = |step: &Step| is(step, &["model.request", "model.output"]);
+        self.model_asked = match self.steps.iter().any(asked) {
+            true => Some(true),
+            false => sound.then_some(false),
+        };
+        for at in 0..self.steps.len() {
+            let step = &self.steps[at];
+            if step
+                .member("ask")
+                .is_none_or(|ask| ask.get() != "\"query\"")
+            {
+                continue;
+            }
+            let member = |name| step.member("value").and_then(|value| value_at(value, name));
+            let rows =
+                member("rows").map(|rows| serde_json::from_str::<Vec<&RawValue>>(rows.get()));
+            let Some(Ok(rows)) = rows else { continue };
+            if rows.is_empty() {
+                continue;
+            }
+            let columns = member("columns").and_then(|v| serde_json::from_str(v.get()).ok());
+            let columns: Vec<String> = columns.unwrap_or_default();
+            let later = &self.steps[at + 1..];
+            let requests: Vec<(String, Option<String>)> = later
+                .iter()
+                .filter(|step| step.kind == "model.request")
+                .map(|step| {
+                    let rendered = step.member("rendered");
+                    let text = rendered.and_then(|v| serde_json::from_str(v.get()).ok());
+                    (step.sequence.clone(), text)
+                })
+                .collect();
+            let outputs = later.iter().filter(|step| step.kind == "model.output");
+            let after = After {
+                settled: sound && outputs.count() <= requests.len(),
+                requests,
+            };
+            let judged = shown::rows(&rows, &columns, &after);
+            self.steps[at].rows_shown = Some(judged);
+        }
+    }
+
     /// What the close says the reply was, with its text where the turn holds
     /// it. **A decode is counted among the turn's outputs**, so its text is
     /// given only where the turn is whole.
@@ -571,6 +636,7 @@ impl Chat {
                             held.turn_sha256 = None;
                         }
                         held.answer = held.answered();
+                        held.judge();
                     }
                     _ => {}
                 }
