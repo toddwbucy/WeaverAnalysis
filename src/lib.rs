@@ -65,6 +65,7 @@ pub mod reading;
 pub mod record;
 pub mod runs;
 pub mod selection;
+pub mod shown;
 pub mod signals;
 pub mod stages;
 pub mod stream;
