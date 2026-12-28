@@ -617,6 +617,19 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
                 events[at].1 = None;
             }),
         ),
+        // A recall that names no digest vouches for no prompt of another run.
+        (
+            "does not say by digest which",
+            Box::new(|events| {
+                events[1].2.as_object_mut().unwrap().remove("seated");
+            }),
+        ),
+        (
+            "does not say by digest which",
+            Box::new(|events| {
+                events[1].2["seated"] = Value::Null;
+            }),
+        ),
         (
             "asked the model for nothing",
             Box::new(|events| {
@@ -676,6 +689,17 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
         Box::new(move |events| {
             events[1] = ("message.system", None, message("system", "Mine."));
             before_second(vec![flush()])(events);
+        }),
+        // One that holds its own prompt beside the other run's, and names
+        // its own alone.
+        Box::new(|events| {
+            events[1].2["seated"] = json!([format!("{:x}", Sha256::digest(b"Mine."))]);
+            events.insert(1, ("message.system", None, message("system", "Mine.")));
+        }),
+        // A prompt of its own needs no digest.
+        Box::new(|events| {
+            events[1] = recall("identity", json!([]), Value::Null);
+            events.insert(1, ("message.system", None, message("system", "Mine.")));
         }),
     ];
     for (at, change) in passes.into_iter().enumerate() {

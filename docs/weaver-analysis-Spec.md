@@ -6181,7 +6181,9 @@ feeds again that is missing or is not of the type it is read as, a generation th
 no token, an edit of the context
 inside a generation or without its counts, a flush met by a request with no recall
 between them where the run records recalls and is not `independent`, an open whose prompt
-went unrecorded, and a prompt that is not the one `seated` names by digest. An input with
+went unrecorded, a prompt that is not the one `seated` names by digest, and
+a prompt of another run where the recall has no `seated`. Where the run holds a prompt
+of its own beside another run's, its own is the one compared, as the replay does. An input with
 a break or without its `end`, a run whose settings `derive` refuses, one that stands in more
 than one input up to the turn, since `derive` reads one, one that names no session, and
 an answer past the bound are refused too.

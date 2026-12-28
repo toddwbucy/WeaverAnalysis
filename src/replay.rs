@@ -16,7 +16,7 @@ use crate::selection::{Election, Mode};
 
 /// The largest answer WeaverAgent's state member gives a replay, its newline
 /// among the bytes. **This is the one place it stands**: it is the member's
-/// number, and moves here when it moves there.
+/// `REPLAY_ANSWER_BOUND`, and moves here when it moves there.
 pub const ANSWER_BOUND: usize = 16 * 1024 * 1024;
 
 /// What the answer holds around its events, and between two of them a comma.
@@ -115,14 +115,28 @@ pub fn fits(fed: &[&Event], turn: &str, destination: &str, bound: usize) -> Resu
 }
 
 /// The prompt held is the one the run says it opened under, by the digests
-/// its recall names.
+/// its recall names, read as WeaverAgent's replay reads them: **the prompt
+/// held is that of the last run fed that holds one**, which is the one its
+/// open seats. A recall that names no digest vouches for no prompt of another
+/// run.
 fn seated(fed: &[&Event]) -> Result<(), String> {
-    let Some(named) = opening(fed).and_then(|recall| member(recall, "seated")) else {
-        return Ok(());
+    let prompts = || fed.iter().filter(|event| is_prompt(event));
+    let from = prompts().next_back().map(|event| &event.envelope.run);
+    let named = opening(fed)
+        .and_then(|recall| member(recall, "seated"))
+        .and_then(|named| serde_json::from_value::<Vec<String>>(named).ok());
+    let Some(named) = named else {
+        let own = fed.last().map(|event| &event.envelope.run);
+        return match from {
+            Some(from) if Some(from) != own => Err(format!(
+                "the run opened under a prompt that run {from} holds, and its record does not \
+                 say by digest which, so the replay takes none of another run"
+            )),
+            _ => Ok(()),
+        };
     };
-    let held: Vec<Value> = fed
-        .iter()
-        .filter(|event| is_prompt(event))
+    let held: Vec<String> = prompts()
+        .filter(|event| Some(&event.envelope.run) == from)
         .map(|event| {
             let mut sha = Sha256::new();
             let content = member(event, "content");
@@ -131,10 +145,10 @@ fn seated(fed: &[&Event]) -> Result<(), String> {
                     sha.update(block["text"].as_str().unwrap_or_default());
                 }
             }
-            format!("{:x}", sha.finalize()).into()
+            format!("{:x}", sha.finalize())
         })
         .collect();
-    if named == Value::Array(held) {
+    if named == held {
         Ok(())
     } else {
         Err("the prompt the records hold is not the one the run says it opened under".into())
