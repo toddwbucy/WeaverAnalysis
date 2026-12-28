@@ -74,11 +74,12 @@ diagnostic load, below.
     src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 12
     src/chat.rs       a conversation, exchange by exchange over its runs, section 13
     src/page.rs       that conversation as a page for a person, section 13
+    src/shown.rs      whether a found row stood before the model, section 13.1
     src/marks.rs      what a person says of a turn, tied to its record, section 14
     src/replay.rs     what a replay of one turn is fed and whether it can work, section 15
 
-Thirty-four rows for the thirty-four files the tree holds: `src/lib.rs` and the
-thirty-two modules it declares beside itself, thirty-three library files in all, and
+Thirty-five rows for the thirty-five files the tree holds: `src/lib.rs` and the
+thirty-three modules it declares beside itself, thirty-four library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -4220,6 +4221,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 | `analysis-wind-down-turn-is-counted-apart` | perturbation: `src/turns.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/stages.rs`, `tests/turns.rs`, `tests/stages.rs` |
 | `analysis-chat-reads-exchange-by-exchange` | perturbation: `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
+| `analysis-shown-says-only-what-the-record-proves` | perturbation: `src/shown.rs`, `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs` |
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
@@ -6082,6 +6084,48 @@ its usage, an input it cannot read, a record that holds no run, and one that hol
 replay, whose turns are another run's. A copy that lost its first lines may be a replay
 and not say so: its header's `facts` then name no `opening`.
 
+### 13.1 Whether a found row stood in front of the model
+
+**A `query` step in a turn that brought rows carries `rows_shown`**, one entry per row in
+their order, in `src/shown.rs`. A row's words are its text in the column named `text`,
+`said` or `note`, the first such, and where no column is named so, its longest text that
+is no run's name and no time, which begin with a date and hold no space. `cell` is the
+place in the row of what was looked for, so a reader sees which it was. The words are
+looked for, less the white space at their ends, in the `rendered` of every
+`model.request` that follows the search in its turn. An entry's `found` is one of:
+
+| `found` | The record proves |
+| --- | --- |
+| `whole` | the words stand in the request whose sequence is `request`, the first such |
+| `beginning` | no later request holds more of them than their first `characters`, which stand at `request` |
+| `no` | neither, in any later request of the turn |
+| `no_request` | the model was not asked after the search |
+| `no_text` | the row has no words to look for |
+| `unknown` | none of these |
+
+**All but `whole` rest on what is not there, so they are said only where the record
+settles it.** A copy that lacks a line of the turn or a request's words answers
+`unknown`. So does a turn that did not close clean or that holds a `fault` or a
+`refusal`: the harness records a request when its decode has answered, so a decode that
+failed leaves none, and the model may have been asked all the same. So does an output
+with no request of its own, and a row whose cells do not all read.
+
+**`no` is not "not shown".** A loop may put a row in other words. `rendered` is what the
+turn put before the model and not the whole of its context, so a row that an earlier turn
+showed may stand there still. Neither is looked at, and the page says "after that".
+
+**A text is long from 40 characters.** A long one is found wherever it stands. A shorter
+one that stands only inside a longer word or number is `unknown`. A beginning counts from
+40 characters, and is `unknown` where another row of the search begins alike and accounts
+for it. A text that stands in the request for another reason, as where the person typed
+the same, is found all the same: the claim is that it stood there and not why.
+
+**An exchange carries `model_asked`**: `true` where it holds a `model.request` or a
+`model.output`, `false` where it is whole, closed clean and holds neither, nor a `fault`
+or a `refusal`, and absent otherwise.
+
+**No member says that a row was used**, since no record can.
+
 ## 14. A mark on a turn
 
 **What a person says of a turn is kept in a file of marks beside the record and never in
@@ -6115,7 +6159,8 @@ with `at` its line in the file, the `mark` as the file spelled it, and its `stat
 
 - **`standing`**: the records hold the turn with that digest. The line carries the turn
   under `exchange`, as `chat` writes it but for what named the turn after its close,
-  which its digest does not hold. This is the join of marks and turns that a later
+  which its digest does not hold: no such step is there, and `rows_shown` and
+  `model_asked` are told without it. This is the join of marks and turns that a later
   export for training stands on, and no such export is made here.
 - **`refused`**: the records hold no such run or turn, or do not hold it whole, or hold
   it with another digest or in another session, or the line takes back a mark that is

@@ -394,6 +394,44 @@ fn a_marked_turn_is_the_turn_its_digest_holds() {
     assert_eq!(added[0]["exchange"]["answer"]["text"], "own");
 }
 
+/// **What a search's rows are said to have reached is judged at the close
+/// too**: a request that names the turn later shows a row to nobody in it.
+///
+/// Perturbation: keep what `chat` proved with the later request, and this
+/// fails.
+#[test]
+fn a_marked_turn_s_rows_are_judged_without_what_came_later() {
+    let scratch = Scratch::new();
+    let event = |at: usize, kind: &str, payload: Value| {
+        let line = json!({"session": "s", "run": "r", "turn": "t-1", "sequence": at.to_string(),
+            "kind": kind, "payload": payload});
+        format!("{line}\n")
+    };
+    let row = "The spare key is under the third pot from the left.";
+    let found = json!({"columns": ["run", "hits", "text"], "rows": [["r-0", 1, row]]});
+    let plain = [
+        event(0, "turn.started", json!({"request": "q"})),
+        event(
+            1,
+            "loop.ask",
+            json!({"ask": "query", "arguments": {}, "value": found}),
+        ),
+        event(2, "turn.closed", json!({"close": "clean", "reply": null})),
+    ]
+    .concat();
+    let later = event(3, "model.request", json!({"rendered": row}));
+    let before = scratch.write("before", &plain);
+    let after = scratch.write("after", &format!("{plain}{later}"));
+    let file = scratch.write("marks", &mark(&before, "r", "t-1", "correct", "Robin", &[]));
+    let (alone, _) = judged(&[&file, &before]);
+    let (added, status) = judged(&[&file, &after]);
+    assert_eq!(status, Some(0));
+    let exchange = &added[0]["exchange"];
+    assert_eq!(&alone[0]["exchange"], exchange);
+    assert_eq!(exchange["steps"][0]["rows_shown"][0]["found"], "no_request");
+    assert_eq!(exchange["model_asked"], false);
+}
+
 /// **A turn that has not ended or is not whole takes no mark**, nor does a
 /// run or a turn the records do not hold, and `mark` writes no line for it.
 ///

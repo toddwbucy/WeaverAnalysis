@@ -185,6 +185,67 @@ fn sought(arguments: &Value) -> String {
     }
 }
 
+/// What the record proves of the entries a search brought.
+fn stood(step: &Value, all: usize) -> String {
+    let rows = step["rows_shown"].as_array().map_or(&[][..], Vec::as_slice);
+    let count = |found: &str| rows.iter().filter(|row| row["found"] == found).count();
+    // Each with its words for one, for all of several and for some of them.
+    let kinds = [
+        (
+            "whole",
+            "The agent was shown it whole",
+            "The agent was shown all of them whole",
+            "shown to the agent whole",
+        ),
+        (
+            "beginning",
+            "Only its beginning was found in what the agent was shown after that",
+            "Only their beginnings were found in what the agent was shown after that",
+            "found only in its beginning",
+        ),
+        (
+            "no",
+            "Its words were not found in what the agent was shown after that",
+            "Their words were not found in what the agent was shown after that",
+            "not found in what the agent was shown after that",
+        ),
+        (
+            "no_request",
+            "The model was not asked anything after that",
+            "The model was not asked anything after that",
+            "with the model not asked after that",
+        ),
+        (
+            "no_text",
+            "It holds no words to look for",
+            "They hold no words to look for",
+            "without words to look for",
+        ),
+        (
+            "unknown",
+            "Whether the agent was shown it cannot be told",
+            "Whether the agent was shown them cannot be told",
+            "for which it cannot be told",
+        ),
+    ];
+    let said: Vec<String> = kinds
+        .iter()
+        .map(|(found, one, every, some)| (count(found), one, every, some))
+        .filter(|(n, ..)| *n > 0)
+        .map(|(n, one, every, some)| match (n == all, all) {
+            (true, 1) => (*one).to_owned(),
+            (true, _) => (*every).to_owned(),
+            _ => format!("{n} {some}"),
+        })
+        .collect();
+    if said.is_empty() {
+        String::new()
+    } else {
+        let of = if said.len() > 1 { "Of these: " } else { "" };
+        format!(" {of}{}.", said.join(", "))
+    }
+}
+
 fn search(page: &mut String, step: &Value) {
     let value = step.get("value");
     let found = match value {
@@ -203,7 +264,7 @@ fn search(page: &mut String, step: &Value) {
                     ""
                 };
                 let entries = if n == 1 { "entry" } else { "entries" };
-                format!("It found {n} {entries}{more}.")
+                format!("It found {n} {entries}{more}.{}", stood(step, n))
             }
         },
     };
@@ -396,8 +457,6 @@ fn exchange(page: &mut String, line: &Value) {
         told.step(page, held);
     }
     told.settle(page);
-    let model = |step: &Value| step["kind"] == "model.request" || step["kind"] == "model.output";
-    let unasked = whole && !steps.iter().any(model);
     match (answer["by"].as_str(), answer["text"].as_str()) {
         (Some("model"), None) => say(
             page,
@@ -420,7 +479,7 @@ fn exchange(page: &mut String, line: &Value) {
                      not keep the words.",
                 );
             }
-            if unasked {
+            if line["model_asked"] == false {
                 say(page, "The model was not asked.");
             }
         }
