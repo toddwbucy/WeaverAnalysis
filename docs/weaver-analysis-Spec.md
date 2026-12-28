@@ -6016,8 +6016,8 @@ turn's.
 **What was added is told from what was typed by place.** On a `message.user` step of a
 turn that says its `request`, `around` lists the places in `content` of the blocks that
 hold the whole typed line with more around it, `part` of those that are a part of it, and
-`added` of every other block. A block that is the typed line is in none, nor is an empty
-one. Texts are compared word by word, in letters of one case and without the marks at a
+`added` of every other block, one that does not read among them. A block that is the
+typed line is in none, nor is an empty one. Texts are compared word by word, in letters of one case and without the marks at a
 word's ends, since a loop may spell a command anew. So a short block may be a part of the
 typed line by chance, which is why it is listed.
 
