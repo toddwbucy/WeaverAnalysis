@@ -154,7 +154,6 @@ pub const KNOWN: &[(&str, &[&str])] = &[
         ],
     ),
     ("unload", &[]),
-    // `request` is unread.
     (
         "turn.started",
         &["request", "source", "loop", "conversation"],
@@ -202,7 +201,8 @@ pub const KNOWN: &[(&str, &[&str])] = &[
         "elision",
         &["from", "to", "resident_before", "resident_after", "scale"],
     ),
-    ("recall", &["ask", "returned", "count"]),
+    ("recall", &["ask", "returned", "count", "seated"]),
+    ("refusal", &["seam", "asked", "refusal"]),
     ("fault", &["case"]),
     ("score", &["*"]),
     // A rebuild carries these whole (section 4).
@@ -256,8 +256,8 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     ("replay.opened", &["reader_elected"]),
     ("replay.closed", &["outcome"]),
     ("residual.column", &["position", "values"]),
-    // Unread, the whole payload of each.
     ("loop.ask", &["*"]),
+    // Unread, the whole payload of each.
     ("save_point", &["*"]),
     ("tool.return_rejected", &["*"]),
 ];

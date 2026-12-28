@@ -1,0 +1,108 @@
+======================================================================
+Conversation 1, begun 20 December 2026, 09:15:01 UTC
+Its name in the record: 2026-12-20T09:15:00.000Z-a1-0000000000000001
+
+The agent's standing instructions:
+  | You are a careful garden helper. Answer in short, plain sentences.
+
+----------------------------------------------------------------------
+Turn t-1   20 December 2026, 09:16:01 UTC
+
+The person typed:
+    When did I say I would water the tomatoes?
+
+The agent answered:
+    You have not told me yet. When would you like to do it?
+
+Ended normally. It took 2 seconds.
+
+----------------------------------------------------------------------
+Turn t-2   20 December 2026, 09:16:25 UTC
+
+The person typed:
+    Every Tuesday and Friday, before breakfast.
+
+The agent answered:
+    Noted: the tomatoes get water on Tuesday and Friday, before breakfast.
+
+Ended normally. It took 2 seconds.
+
+======================================================================
+Conversation 2, begun 28 December 2026, 16:40:01 UTC
+Its name in the record: 2026-12-28T16:40:00.000Z-a1-0000000000000002
+
+The agent's standing instructions:
+  | You are a careful garden helper. Answer in short, plain sentences.
+
+----------------------------------------------------------------------
+Turn t-1   28 December 2026, 16:40:49 UTC
+
+The person typed:
+    /remember when do I water the tomatoes
+
+The agent searched its record for: tomatoes, water. It found 1 entry.
+
+Also shown to the agent, not typed by the person:
+  | [From the record]
+  | Exchanges from earlier conversations, each under the date its conversation began. If they do not answer the question, say so.
+  |
+  | 2026-12-20
+  | user: Every Tuesday and Friday, before breakfast.
+  | assistant: Noted: the tomatoes get water on Tuesday and Friday, before breakfast.
+
+The agent answered:
+    On Tuesday and Friday, before breakfast. You told me so on 20 December.
+
+Ended normally. It took 2 seconds.
+
+----------------------------------------------------------------------
+Turn t-2   28 December 2026, 16:41:22 UTC
+
+The person typed:
+    /remember what I paid for the greenhouse
+
+The agent searched its record for: greenhouse, paid. It found nothing.
+
+The agent's program answered with a sentence of its own. The record does not keep the words.
+
+The model was not asked.
+
+Ended normally. It took less than a second.
+
+----------------------------------------------------------------------
+Turn t-3   28 December 2026, 16:41:49 UTC
+
+The person typed:
+    Is it warm enough outside to water them now?
+
+The agent's working memory was cleared here.
+
+Also shown to the agent, not typed by the person:
+  | [From the record]
+  | The working context was cleared to make room. The last of this conversation:
+  | user: /remember when do I water the tomatoes
+  | assistant: On Tuesday and Friday, before breakfast. You told me so on 20 December.
+
+The agent used a tool, read_thermometer:
+    {"place":"garden"}
+
+The tool gave back:
+  | 11 degrees
+
+The agent answered:
+    Yes. It is 11 degrees, so there is no frost.
+
+Ended normally. It took 2 seconds.
+
+----------------------------------------------------------------------
+Turn t-4   28 December 2026, 16:42:32 UTC
+
+The person typed:
+    Write me a planting plan for the whole year.
+
+The agent wrote:
+    January: order seeds. February: sow the
+
+No answer was sent.
+
+Stopped early: someone stopped it. It took 4 seconds.

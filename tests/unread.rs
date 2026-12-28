@@ -230,6 +230,7 @@ fn a_verb_that_does_not_compare_goes_on_and_says() {
     for arguments in [
         vec!["runs"],
         vec!["transcript"],
+        vec!["chat"],
         vec!["stages", "--docs", "d"],
         vec!["signals"],
         vec!["acts"],

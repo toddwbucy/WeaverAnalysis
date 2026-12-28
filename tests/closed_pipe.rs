@@ -153,6 +153,7 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         vec!["compare-runs", &loads],
         vec!["runs", &loads],
         vec!["transcript", &serving],
+        vec!["chat", &serving],
         vec!["acts", &fixture("admin-acts.ndjson")],
         vec!["bar", &manifest],
         vec!["failures", &failures],
