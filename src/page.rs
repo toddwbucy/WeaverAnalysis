@@ -160,6 +160,55 @@ fn aside(value: &Value) -> String {
     }
 }
 
+/// The day after a date of the calendar, both as `YYYY-MM-DD`.
+fn day_after(date: &str) -> Option<String> {
+    let bytes = date.as_bytes();
+    let dated = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(at, byte)| match at {
+            4 | 7 => *byte == b'-',
+            _ => byte.is_ascii_digit(),
+        });
+    if !dated {
+        return None;
+    }
+    let part = |range: std::ops::Range<usize>| date[range].parse::<u32>().ok();
+    let (year, month, day) = (part(0..4)?, part(5..7)?, part(8..10)?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    let (year, month, day) = match (month, day) {
+        (_, day) if day == 0 || day > days => return None,
+        (12, 31) => (year + 1, 1, 1),
+        (month, day) if day == days => (year, month + 1, 1),
+        (month, day) => (year, month, day + 1),
+    };
+    Some(format!("{year:04}-{month:02}-{day:02}"))
+}
+
+/// The time a search was bound to, by its `since` and `until`, as the record
+/// spells them: a day where they are the two ends of one. An empty text, and
+/// `~` for the end, bound nothing.
+fn bound(params: &Value) -> String {
+    let side = |name: &str| {
+        let value = &params[name];
+        let open = value.is_null() || value == "" || (name == "until" && value == "~");
+        (!open).then(|| words(value))
+    };
+    match (side("since"), side("until")) {
+        (None, None) => String::new(),
+        (Some(since), Some(until)) if day_after(&since).as_ref() == Some(&until) => {
+            format!(", on {since}")
+        }
+        (Some(since), Some(until)) => format!(", from {since} and before {until}"),
+        (Some(since), None) => format!(", from {since} on"),
+        (None, Some(until)) => format!(", before {until}"),
+    }
+}
+
 /// What a search looked for: its words where it was given some, else every
 /// value it was given.
 fn sought(arguments: &Value) -> String {
@@ -168,7 +217,7 @@ fn sought(arguments: &Value) -> String {
         .as_str()
         .and_then(|words| serde_json::from_str::<Vec<String>>(words).ok());
     if let Some(list) = list {
-        return format!(" for: {}", list.join(", "));
+        return format!(" for: {}{}", list.join(", "), bound(params));
     }
     let given: Vec<String> = params
         .as_object()
@@ -260,6 +309,8 @@ fn search(page: &mut String, step: &Value) {
             Some(n) => {
                 let more = if value["more"] == Value::Bool(true) {
                     ", and there were more"
+                } else if step["arguments"]["params"]["most"].as_u64() == Some(n as u64) {
+                    ", the most it asked for"
                 } else {
                     ""
                 };

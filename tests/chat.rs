@@ -1029,6 +1029,109 @@ fn a_row_s_words_are_told_from_its_name() {
     );
 }
 
+/// **Of a row with several texts and none named as its words, the one that
+/// stands is said and nothing of one that does not**, and what may stand there
+/// by chance, a short text or one that other rows hold too, is not enough.
+///
+/// Perturbation: look for the longest alone, count a short text or a shared
+/// one, or say `no`, and this fails.
+#[test]
+fn of_several_texts_only_the_one_that_stands_is_said() {
+    let long = "The dog, which had been waiting for quite some time by the old door, was fed.";
+    let plain = "Feed the dog that waits at the door now, please.";
+    let row = json!([1, "2026-12-20T09:15:00Z", "operator", long, plain]);
+    let sees = |requests: &[&str]| stood(&searched(json!([row]), requests));
+    let whole = |cell: usize| json!([{"cell": cell, "found": "whole", "request": "3"}]);
+    assert_eq!(sees(&[&format!("x {plain} y")]), whole(4));
+    assert_eq!(sees(&[&format!("x {long} y")]), whole(3));
+    let cut = format!("x {}\n\n{}", &long[..41], &plain[..44]);
+    assert_eq!(
+        sees(&[&cut]),
+        json!([{"cell": 4, "found": "beginning", "request": "3", "characters": 44}])
+    );
+    // A whole one is said before a beginning, wherever it stands in the row.
+    assert_eq!(sees(&[&format!("{} {plain}", &long[..60])]), whole(4));
+    assert_eq!(sees(&[&format!("{long} {}", &plain[..44])]), whole(3));
+    let unknown = json!([{"found": "unknown"}]);
+    assert_eq!(sees(&["the operator asked"]), unknown);
+    assert_eq!(sees(&["nothing of it"]), unknown);
+    assert_eq!(sees(&[]), json!([{"found": "no_request"}]));
+    // What two rows hold tells neither from the other.
+    let other = "Shut the gate at eight and put the lamp out, please.";
+    let rows = json!([[long, plain], [long, other]]);
+    assert_eq!(found(rows.clone(), &[long]), ["unknown", "unknown"]);
+    assert_eq!(
+        found(rows, &[&format!("{long} {plain}")]),
+        ["whole", "unknown"]
+    );
+}
+
+/// **The page says what time a search was bound to**, a day where the two
+/// bounds are the ends of one, and nothing of a side left open.
+///
+/// Perturbation: drop the bounds, or take every pair for one day, and this
+/// fails.
+#[test]
+fn a_search_is_told_with_the_time_it_was_bound_to() {
+    for (since, until, said) in [
+        ("", "~", ""),
+        ("2026-12-27", "2026-12-28", ", on 2026-12-27"),
+        ("2026-12-31", "2027-01-01", ", on 2026-12-31"),
+        ("2028-02-28", "2028-02-29", ", on 2028-02-28"),
+        ("2028-02-29", "2028-03-01", ", on 2028-02-29"),
+        ("2026-02-28", "2026-03-01", ", on 2026-02-28"),
+        ("2026-11-30", "2026-12-01", ", on 2026-11-30"),
+        (
+            "2026-12-20",
+            "2026-12-28",
+            ", from 2026-12-20 and before 2026-12-28",
+        ),
+        (
+            "2026-02-29",
+            "2026-03-01",
+            ", from 2026-02-29 and before 2026-03-01",
+        ),
+        (
+            "2026-02-30",
+            "2026-02-31",
+            ", from 2026-02-30 and before 2026-02-31",
+        ),
+        ("2026-12-25", "~", ", from 2026-12-25 on"),
+        ("", "2026-12-25", ", before 2026-12-25"),
+        ("caf\u{e9} 2026", "~", ", from caf\u{e9} 2026 on"),
+    ] {
+        let params = json!({"words": "[\"dog\"]", "since": since, "until": until});
+        let ask = json!({"ask": "query", "arguments": {"name": "find", "params": params}, "value": {"rows": []}});
+        let page = page(&turn("q", &[("loop.ask", ask)], json!({"close": "clean"})));
+        let whole = format!("The agent searched its record for: dog{said}. It found nothing.");
+        assert!(page.contains(&whole), "{page}");
+    }
+}
+
+/// **A search that brought as many entries as it asked for says so**, and one
+/// that brought fewer does not.
+///
+/// Perturbation: say it of every search, or of none, and this fails.
+#[test]
+fn a_search_that_reached_its_limit_says_so() {
+    for (most, more, said) in [
+        (
+            json!(2),
+            false,
+            "It found 2 entries, the most it asked for.",
+        ),
+        (json!(3), false, "It found 2 entries."),
+        (json!("2"), false, "It found 2 entries."),
+        (json!(2), true, "It found 2 entries, and there were more."),
+    ] {
+        let params = json!({"words": "[\"dog\"]", "most": most});
+        let value = json!({"rows": [[1], [2]], "more": more});
+        let ask = json!({"ask": "query", "arguments": {"name": "find", "params": params}, "value": value});
+        let page = page(&turn("q", &[("loop.ask", ask)], json!({"close": "clean"})));
+        assert!(page.contains(said), "{page}");
+    }
+}
+
 /// **A beginning two rows share is neither's** where the other accounts for
 /// it, and is a row's own where it goes on past what they share.
 ///
