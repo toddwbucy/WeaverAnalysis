@@ -63,6 +63,9 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo fmt --check
 ```
 
+`.github/workflows/ci.yml` runs these on every pull request and on main, as the jobs
+`lint` and `test`.
+
 Fixtures under `tests/fixtures/` are pinned outputs: `derived-surrogate.toml` is what
 `derive` writes from `serving-source.ndjson`, held byte for byte by the driver test.
 One other tree reads it by path: the suite repository's determinism-matrix grammar test,
