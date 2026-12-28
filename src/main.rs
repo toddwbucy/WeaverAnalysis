@@ -100,6 +100,8 @@ fn main() -> std::process::ExitCode {
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("chat", rest)) => run_chat(rest),
+        Some(("mark", rest)) => run_mark(rest),
+        Some(("marks", rest)) => run_marks(rest),
         Some(("bar", rest)) => run_bar(rest),
         Some(("failures", [text])) => run_failures(text),
         Some(("compare-cells", rest)) => run_compare_cells(rest),
@@ -116,7 +118,10 @@ fn main() -> std::process::ExitCode {
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] \
-             | chat <record>... [--text] | acts <record>... \
+             | chat <record>... [--text] \
+             | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
+             [--note <text>] [--withdraw] \
+             | marks <marks> <record>... | acts <record>... \
              | bar <manifest> [--json <path>] | failures <failure-text> \
              | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
              | stages <record>... [--docs <query>] \
@@ -1014,6 +1019,191 @@ fn run_transcript(rest: &[String]) -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
+/// The conversation of the records, as `chat`, `mark` and `marks` read it.
+struct Conversation {
+    lines: Vec<weaver_analysis::chat::Line>,
+    runs: Vec<String>,
+    inputs: weaver_analysis::input::Inputs,
+    facts: weaver_analysis::header::Facts,
+}
+
+fn conversation(paths: &[&str], verb: &str) -> Result<Conversation, String> {
+    let mut chat = weaver_analysis::chat::Chat::default();
+    let mut facts = weaver_analysis::header::Facts::default();
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut chat,
+    };
+    let (drained, inputs) = weaver_analysis::input::drain(paths, &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
+        return Err(why);
+    }
+    if let Some(run) = &chat.replay {
+        return Err(format!(
+            "run {run} is a replay, whose turns are another run's: {verb} reads the run it replayed"
+        ));
+    }
+    let runs = chat.runs().to_vec();
+    if runs.is_empty() {
+        return Err("the record holds no run".into());
+    }
+    Ok(Conversation {
+        lines: chat.finish(),
+        runs,
+        inputs,
+        facts,
+    })
+}
+
+const MARK: &str = "mark takes <record>... --run <run> --turn <turn> --as <mark> --by <name> \
+                    [--note <text>] [--withdraw]";
+
+/// **One mark made**, per `weaver-analysis-Spec` section 14: its line to the
+/// standard output, for the caller to add to a file of marks. Nothing here
+/// writes a file, and the name is the caller's and never the machine's.
+fn run_mark(rest: &[String]) -> std::process::ExitCode {
+    use weaver_analysis::marks::{Mark, Says, Turns};
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let mut paths: Vec<&str> = Vec::new();
+    let [mut run, mut turn, mut says, mut by, mut note] = [const { None::<&str> }; 5];
+    let mut withdrawn = false;
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        let place = match argument {
+            "--run" => &mut run,
+            "--turn" => &mut turn,
+            "--as" => &mut says,
+            "--by" => &mut by,
+            "--note" => &mut note,
+            "--withdraw" if !withdrawn => {
+                withdrawn = true;
+                continue;
+            }
+            other if other == "-" || !other.starts_with("--") => {
+                paths.push(other);
+                continue;
+            }
+            _ => return refuse(MARK.into()),
+        };
+        match (place.is_none(), arguments.next()) {
+            // A word that begins an option is one, and no value left out
+            // before it takes it.
+            (true, Some(value)) if !value.starts_with("--") => *place = Some(value),
+            _ => return refuse(MARK.into()),
+        }
+    }
+    let (Some(run), Some(turn), Some(says), Some(by)) = (run, turn, says, by) else {
+        return refuse(MARK.into());
+    };
+    if paths.is_empty() {
+        return refuse(MARK.into());
+    }
+    let Some(mark) = Says::named(says) else {
+        return refuse(format!("{says} is no mark: a mark is {}", Says::NAMES));
+    };
+    if by.trim().is_empty() {
+        return refuse("a mark names who made it, and --by is empty".into());
+    }
+    let read = match conversation(&paths, "mark") {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
+    };
+    let (session, sha) = match Turns::of(&read.lines).held(run, turn) {
+        Ok((_, session, sha)) => (session, sha),
+        Err(why) => return refuse(why),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64);
+    let line = Mark {
+        session: session.map(str::to_owned),
+        run: run.to_owned(),
+        turn: turn.to_owned(),
+        turn_sha256: sha.to_owned(),
+        mark,
+        withdrawn,
+        note: note
+            .filter(|note| !note.trim().is_empty())
+            .map(str::to_owned),
+        by: by.trim().to_owned(),
+        at_wall_ms: now,
+    };
+    outln!(
+        "{}",
+        serde_json::to_string(&line).expect("a mark serializes")
+    );
+    say_held(&read.inputs, &read.inputs.dropped().names());
+    std::process::ExitCode::SUCCESS
+}
+
+/// **A file of marks held to the records**, per `weaver-analysis-Spec` section
+/// 14: each mark with what became of it, one that stands beside its turn, and
+/// a total. The status is 1 where a mark is refused.
+fn run_marks(rest: &[String]) -> std::process::ExitCode {
+    use weaver_analysis::marks::{State, Turns, judge, read as read_marks};
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let usage = "marks takes <marks> <record>..., and <marks> is a path";
+    let option = |path: &String| path.starts_with("--");
+    let (file, paths) = match rest.split_first() {
+        Some((file, paths)) if !paths.is_empty() && file != "-" && !rest.iter().any(option) => {
+            (file, paths.iter().map(String::as_str).collect::<Vec<_>>())
+        }
+        _ => return refuse(usage.into()),
+    };
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(why) => return refuse(format!("the marks {file} do not read: {why}")),
+    };
+    let marks = match read_marks(&text) {
+        Ok(marks) => marks,
+        Err(why) => return refuse(why),
+    };
+    let read = match conversation(&paths, "marks") {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
+    };
+    let turns = Turns::of(&read.lines);
+    let judged = judge(&marks, &turns);
+    let count = |state: State| judged.iter().filter(|mark| mark.state == state).count();
+    let refused = count(State::Refused);
+    let total = serde_json::json!({
+        "line": "total",
+        "marks": judged.len(),
+        "standing": count(State::Standing),
+        "refused": refused,
+        "replaced": count(State::Replaced),
+        "withdrawn": count(State::Withdrawn),
+        "file": weaver_analysis::header::RecordRead::of_bytes(text.as_bytes()),
+    });
+    let header = weaver_analysis::header::Header::new("marks")
+        .inputs(&read.inputs)
+        .runs(read.runs)
+        .facts(&read.facts);
+    let lines = judged.iter().map(|mark| {
+        let line = serde_json::to_string(mark).expect("a mark serializes");
+        format!("{{\"line\":\"mark\",{}", &line[1..])
+    });
+    for (index, line) in lines.chain([total.to_string()]).enumerate() {
+        if index == 0 {
+            outln!("{}", header.first(&line));
+        } else {
+            outln!("{line}");
+        }
+    }
+    say_held(&read.inputs, &read.inputs.dropped().names());
+    if refused == 0 {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::FAILURE
+    }
+}
+
 /// **A conversation read**, per `weaver-analysis-Spec` section 13: one JSON
 /// line per run, exchange and thing between them, or with `--text` the page a
 /// person reads.
@@ -1034,26 +1224,15 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
     if paths.is_empty() {
         return refuse("chat takes <record>... [--text]".into());
     }
-    let mut chat = weaver_analysis::chat::Chat::default();
-    let mut facts = weaver_analysis::header::Facts::default();
-    let mut both = weaver_analysis::header::Both {
-        facts: &mut facts,
-        reader: &mut chat,
+    let Conversation {
+        lines,
+        runs,
+        inputs,
+        facts,
+    } = match conversation(&paths, "chat") {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
     };
-    let (drained, inputs) = weaver_analysis::input::drain(&paths, &mut both);
-    if let weaver_analysis::Drained::Refused(why) = drained {
-        return refuse(why);
-    }
-    if let Some(run) = &chat.replay {
-        return refuse(format!(
-            "run {run} is a replay, whose turns are another run's: chat reads the run it replayed"
-        ));
-    }
-    let runs = chat.runs().to_vec();
-    if runs.is_empty() {
-        return refuse("the record holds no run".into());
-    }
-    let lines = chat.finish();
     if text {
         outln!("{}", weaver_analysis::page::page(&lines).trim_end());
     } else {

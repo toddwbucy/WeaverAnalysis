@@ -79,6 +79,8 @@ pub struct Step {
     pub around: Vec<usize>,
     /// Of the blocks that are a part of it.
     pub part: Vec<usize>,
+    /// It landed after its turn's close, so the turn's digest does not hold it.
+    late: bool,
 }
 
 impl Serialize for Step {
@@ -149,7 +151,7 @@ pub struct Answer {
 }
 
 /// One turn, read.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Exchange {
     pub run: String,
     pub turn: String,
@@ -410,6 +412,7 @@ impl Run {
             added: Vec::new(),
             around: Vec::new(),
             part: Vec::new(),
+            late: false,
         };
         let Some(at) = at else {
             self.lines.push(Line::Between {
@@ -420,6 +423,7 @@ impl Run {
             return;
         };
         let held = self.exchange(at);
+        step.late = held.closed.is_some();
         if step.kind == "message.user" {
             let typed = held.request.as_ref();
             let typed = typed.and_then(|v| serde_json::from_str::<String>(v.get()).ok());
@@ -450,6 +454,14 @@ impl Run {
 }
 
 impl Exchange {
+    /// The turn less what named it after its close, which is what its digest
+    /// is of.
+    pub fn at_its_close(&self) -> Self {
+        let mut held = self.clone();
+        held.steps.retain(|step| !step.late);
+        held
+    }
+
     /// What the close says the reply was, with its text where the turn holds
     /// it. **A decode is counted among the turn's outputs**, so its text is
     /// given only where the turn is whole.
@@ -471,14 +483,14 @@ impl Exchange {
                 .steps
                 .iter()
                 .enumerate()
-                .filter(|(_, step)| step.kind == "model.output");
+                .filter(|(_, step)| step.kind == "model.output" && !step.late);
             let output = n
                 .checked_sub(1)
                 .and_then(|n| outputs.map(|(at, _)| at).nth(n));
             answer.text = output.filter(|_| self.whole).and_then(|at| {
                 let after = self.steps[at + 1..]
                     .iter()
-                    .take_while(|step| step.kind != "model.output")
+                    .take_while(|step| step.kind != "model.output" && !step.late)
                     .find(|step| step.kind == "message.assistant")
                     .and_then(Step::text)
                     .filter(|text| !text.is_empty());
@@ -492,7 +504,7 @@ impl Exchange {
         answer.text = self
             .steps
             .iter()
-            .filter(|step| step.kind.starts_with("message."))
+            .filter(|step| step.kind.starts_with("message.") && !step.late)
             .filter_map(Step::text)
             .find(|text| digest(text) == sha);
         answer.text_sha256 = Some(sha);

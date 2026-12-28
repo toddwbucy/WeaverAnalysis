@@ -126,6 +126,8 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         .to_string(),
     );
     let failures = scratch.file("failures.jsonl", "");
+    let none = scratch.file("marks.jsonl", "");
+    let run = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046".to_string();
 
     let (serving, loads) = (
         fixture("serving-source.ndjson"),
@@ -154,6 +156,10 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         vec!["runs", &loads],
         vec!["transcript", &serving],
         vec!["chat", &serving],
+        vec![
+            "mark", &serving, "--run", &run, "--turn", "t-1", "--as", "correct", "--by", "Robin",
+        ],
+        vec!["marks", &none, &serving],
         vec!["acts", &fixture("admin-acts.ndjson")],
         vec!["bar", &manifest],
         vec!["failures", &failures],

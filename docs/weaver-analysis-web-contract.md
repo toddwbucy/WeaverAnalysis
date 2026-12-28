@@ -557,6 +557,22 @@ It is a new reading, and no line, member or status of an earlier one moves with 
 `--text` writes a page for a person at a terminal, with no header. Its wording is not
 this contract's and may change.
 
+### 2.6 A person's marks
+
+Added 2026-12-28. **A file of marks is the reader's to keep, and the emitter writes one
+line of it and holds the whole to the records** (`weaver-analysis-Spec` section 14). A
+page that lets a person mark a turn may call `mark` for the line, or write it from the
+`run`, `turn` and `turn_sha256` of a `chat` exchange, and the `session` of its `run`
+line. A line with a member section 14 does not name refuses the file. Lines are added
+and never changed.
+
+- **`marks` says what became of each**: `standing`, `refused`, `replaced` or
+  `withdrawn`, and gives one that stands beside its turn.
+- **Its status is 1 where a mark is refused**, with its lines written, so a reader reads
+  the lines and not the status alone. Where nothing is on the standard output the verb
+  itself refused.
+- **`by` is the name the page gives.** The emitter takes none from its machine.
+
 ## 3. What the emitter owes
 
 **The series is addressed by the ordinal and the store by the position, and
