@@ -569,6 +569,11 @@ record are spliced as the record spelled them.
   should show it beside such a turn, since a search that found nothing there does not say
   that nothing was there.
 
+- **`capped` on an exchange, added 2026-12-28, is the number of times the agent's loop may
+  ask the model in one turn**, where it asked once more and was turned away. The turn's
+  `reason` is `capped` where it then gave no reply, and its `close` is `clean` where it
+  gave one. Absent, nothing says that the limit was met.
+
 It is a new reading, and no line, member or status of an earlier one moves with it.
 `--text` writes a page for a person at a terminal, with no header. Its wording is not
 this contract's and may change.

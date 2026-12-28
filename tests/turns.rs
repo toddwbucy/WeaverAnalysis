@@ -194,6 +194,25 @@ fn a_loop_that_ended_with_no_reply_is_a_loops_turn() {
     }
 }
 
+/// **A turn its loop's limit stopped is a loop's**, by the reason alone where
+/// the copy lost the asks: no wind-down asks through a loop, so none closes
+/// with it.
+///
+/// Perturbation: take `capped` for a close a wind-down writes and this fails.
+#[test]
+fn a_turn_stopped_at_its_loop_s_limit_is_a_loops() {
+    const CAPPED: &str = r#"{"close":"stopped","reason":"capped"}"#;
+    let scratch = Scratch::new("capped");
+    for last in [looped("t-2", CAPPED), wind_down("t-2", CAPPED)] {
+        let record = text(&run(&[looped("t-1", REPLIED), last], &[UNLOAD]));
+        assert_eq!(
+            scratch.counts(&record),
+            [Some(2), Some(2), Some(0), Some(0)],
+            "{record}"
+        );
+    }
+}
+
 /// **A wind-down that was cut or failed is still the wind-down**, by the ask
 /// it does not hold, and so is one whose run holds no `unload`, the worker
 /// having died after it.

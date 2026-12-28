@@ -349,6 +349,10 @@ fn each_ending_is_said() {
         ("refused", "a step was refused"),
         ("unload", "the agent was being shut down"),
         ("loop", "the agent's program gave up or broke"),
+        (
+            "capped",
+            "the agent's program reached its limit for asking the model in one exchange",
+        ),
         ("held", "it was held for a person and not let go"),
         ("novel", "novel"),
     ] {
@@ -368,6 +372,62 @@ fn each_ending_is_said() {
     let open = run("r", &[("t-1", "turn.started", json!({"request": "q"}))]);
     assert!(exchanges(&read(&open))[0].get("closed").is_none());
     assert!(page(&open).contains("The record holds no end of this exchange."));
+}
+
+/// **A turn whose loop asked past its limit names the limit**, from the ask
+/// that was turned away, and that ask is no step and no output. A turn that
+/// then ended with a reply names it too, and its page ends as any other's.
+///
+/// Perturbation: drop the member, read it of another ask, of a value with a
+/// member beside it or of an ask past the close, or leave the number off the
+/// page, and this fails.
+#[test]
+fn a_turn_that_met_its_loop_s_limit_names_it() {
+    let ask = |name: &str, value: Value| ("loop.ask", json!({"ask": name, "value": value}));
+    let output = || ("model.output", json!({"emission": "one"}));
+    let stopped = || json!({"close": "stopped", "reason": "capped"});
+    let decoded = || ask("decode", json!({"emission": "one"}));
+    let met = || ask("decode", json!({"capped": 1}));
+
+    let record = turn("q", &[output(), decoded(), met(), met()], stopped());
+    let held = &read(&record)[1..];
+    assert_eq!(held[0]["capped"], 1);
+    assert_eq!(held[0]["reason"], "capped");
+    assert_eq!(held[0]["steps"].as_array().map(Vec::len), Some(1));
+    let said = page(&record);
+    assert!(
+        said.contains("reached its limit for asking the model in one exchange (1). It took"),
+        "{said}"
+    );
+
+    let replied = json!({"close": "clean", "reply": {"decode": 1}});
+    let record = turn("q", &[output(), decoded(), met()], replied);
+    let lines = read(&record);
+    let held = exchanges(&lines)[0];
+    assert_eq!(held["capped"], 1);
+    assert_eq!(held["answer"]["text"], "one");
+    assert!(page(&record).contains("Ended normally."));
+
+    for other in [
+        decoded(),
+        ask("read", json!({"capped": 1})),
+        ask("decode", json!({"capped": 1, "halted": "directive"})),
+        ask("decode", json!({"capped": 1, "other": 2})),
+        ask("decode", json!({"capped": null})),
+        ask("decode", json!([1])),
+    ] {
+        let lines = read(&turn("q", &[output(), other], stopped()));
+        assert!(exchanges(&lines)[0].get("capped").is_none(), "{lines:?}");
+    }
+    let late = run(
+        "r",
+        &[
+            ("t-1", "turn.started", json!({"request": "q"})),
+            ("t-1", "turn.closed", stopped()),
+            ("t-1", met().0, met().1),
+        ],
+    );
+    assert!(exchanges(&read(&late))[0].get("capped").is_none());
 }
 
 /// **What a search came back with is said for what it was**: rows, none, a
