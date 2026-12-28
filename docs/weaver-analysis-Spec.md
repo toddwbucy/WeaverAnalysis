@@ -75,9 +75,10 @@ diagnostic load, below.
     src/chat.rs       a conversation, exchange by exchange over its runs, section 13
     src/page.rs       that conversation as a page for a person, section 13
     src/marks.rs      what a person says of a turn, tied to its record, section 14
+    src/replay.rs     what a replay of one turn is fed and whether it can work, section 15
 
-Thirty-three rows for the thirty-three files the tree holds: `src/lib.rs` and the
-thirty-one modules it declares beside itself, thirty-two library files in all, and
+Thirty-four rows for the thirty-four files the tree holds: `src/lib.rs` and the
+thirty-two modules it declares beside itself, thirty-three library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -1103,7 +1104,8 @@ edits, a fault's case and the recall are elected too**, as of 2026-09-26: `flush
 because `diagnostic-replay-loop` section 2's walk reproduces each where it fell and
 holds the reproduction to them. `fault` is elected with its `case`, because the identity
 step refuses a source whose open recorded `identity_prefix_unrecorded`. `recall` is
-elected with `ask`, `returned` and `count`, bounded to identities, so the destination
+elected with `ask`, `returned`, `count` and, as of 2026-12-28, `seated`, the digests of
+the prompt the run opened under, bounded to identities, so the destination
 carries what the source's post-flush input was drawn from and the identity step can
 require a recall between each flush and the next request. **`load` is elected with
 `turn_context` beside `tee`**, as of 2026-12-10 on this repository's issue #16, because
@@ -1245,6 +1247,12 @@ stated here so the derivation writes a spelling rather than a guess. **No
 of 2026-10-16 (toddwbucy/WeaverAgent#29), the elected command set becoming the
 permission, and its declaration parse refuses the key by name, so a derivation that
 wrote it would be refused whole.
+
+**`derive --through <run>:<turn>` declares the run as it stood at that turn**, as of
+2026-12-28: the members are read from that run's events through the turn's close and
+from nothing else, so a setting changed later does not refuse a replay that ends before
+it, nor does another run in the same record. The cut is `preload`'s and refuses as it
+does (section 4).
 
 **`derive` requires `--as <session>` for the diagnostic destination.** The name is
 nonempty and differs from the one source session whose evidence is being derived. The
@@ -1401,7 +1409,8 @@ walk), a malformed `lineage`, and a bound run whose sequence is not a number. **
 point built from another record (`built_from`) is refused by the first of these when its
 run is not here.** That is the current bound, because the merged text carries no chain
 across records, and not a rule for all time. A diagnostic preload does not follow the
-lineage: it is the replay's input, and the replay reads the record as recorded.
+lineage: it is the replay's input, and the replay reads the record as recorded. With a
+cut it carries one run and its prompt (section 15).
 
 ```graph
 node: analysis-rebuild-follows-the-lineage
@@ -2942,7 +2951,7 @@ to: analysis-admin-acts-are-read
 
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
-`runs`, `transcript`, `chat`, `marks`, `acts`, `compare-runs`, `read`, `compare` and `lens`.
+`runs`, `transcript`, `chat`, `marks`, `replay-plan`, `acts`, `compare-runs`, `read`, `compare` and `lens`.
 `derive` writes a declaration and
 `preload` a preload's report, neither a reading, and neither carries it.
 
@@ -4213,6 +4222,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-chat-reads-exchange-by-exchange` | perturbation: `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs` |
+| `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -6128,3 +6138,67 @@ judgement passed over in silence is one nobody misses.
 refused**, with every line written. Where the verb itself refuses, its usage, a file or
 an input it cannot read, no run or a replay, the status is 1 and nothing is on the
 standard output.
+
+## 15. A replay of a marked turn, planned
+
+**A turn marked `replay` (section 14) is generated again by WeaverAgent's diagnostic
+mode, from its run's first turn up to it**, as of 2026-12-28, in `src/replay.rs`. That
+takes two calls here, `derive` for the declaration and `preload --diagnostic --through`
+for the record, and a load of the agent between them.
+
+**`replay-plan <marks> <record>... --as <session> --devices <n>[,<n>]` says which calls,
+and whether they can work. It makes neither of them** and starts nothing. Each `replay`
+mark in force is read, and each that is refused: one line per turn, however many persons
+marked it, and one more for each reason a mark on that turn is refused. Its line is
+`"line":"replay"` with `run`, `turn`, the lines of the file that asked under `marks`, and
+a `state`:
+
+- **`ready`**: with `session`, the name the replay takes, the `turns` and `generations`
+  it holds, the `bytes` of the answer it is fed by, and `derive` and `preload`, each the
+  call's arguments as a list. The name is the one given, and where there is more than
+  one such line it is followed by `-1`, `-2` and on by the line's place, a session being
+  one replay's. The
+  readers' elections are the caller's to add to `derive`.
+- **`refused`**: with `why`. The mark itself may be refused, or the replay could not
+  work.
+
+A last line, `total`, counts them, gives the `bound`, and names the file of marks as
+`marks` does. The status is 0 where every one is ready, none among them, and 1 where one
+is refused or the verb itself refuses.
+
+**What a replay is fed is one run and its prompt.** A diagnostic preload with a cut
+carries the cut's run through that turn's close, and of any other run only the prompt the
+cut's run opened under: the turnless `message.system` events that the `returned` of its
+`identity` recall names. A run whose prompt was entered by an earlier run is replayed
+with it, and nothing else of another run crosses, since the replay refuses it. A prompt
+the records given do not hold is refused, naming its run. A diagnostic preload with no
+cut carries what it did, and `seated` with the recall (section 3).
+
+**A replay that cannot work is refused before it is set up.** A marked turn that asked the
+model for nothing has nothing to generate again. The rest is what WeaverAgent's replay
+refuses of a record: a request and a measurement that do not pair, a member the replay
+feeds again that is missing or is not of the type it is read as, a generation that drew
+no token, an edit of the context
+inside a generation or without its counts, a flush met by a request with no recall
+between them where the run records recalls and is not `independent`, an open whose prompt
+went unrecorded, and a prompt that is not the one `seated` names by digest. An input with
+a break or without its `end`, a run whose settings `derive` refuses, one that stands in more
+than one input up to the turn, since `derive` reads one, one that names no session, and
+an answer past the bound are refused too.
+
+**The bound is on the one answer that feeds the replay**, 16 MiB, and it stands in
+`src/replay.rs` alone. It is WeaverAgent's number and this copy follows it. The size is
+counted from the distillates themselves, and a refusal names the last turn that asked the
+model and fits.
+
+**A plan is no promise.** It does not see the machine, the model's files or the devices.
+
+```graph
+node: analysis-a-replay-is-planned-before-it-is-run
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-replay-is-planned-before-it-is-run
+```

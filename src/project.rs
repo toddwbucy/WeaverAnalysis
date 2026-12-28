@@ -90,7 +90,7 @@ pub const ELECTION: &[ElectedKind] = &[
     // its evidence the day it lands.
     ElectedKind {
         kind: "recall",
-        paths: &["ask", "returned", "count"],
+        paths: &["ask", "returned", "count", "seated"],
     },
 ];
 

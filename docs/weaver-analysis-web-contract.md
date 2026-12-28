@@ -573,6 +573,18 @@ and never changed.
   itself refused.
 - **`by` is the name the page gives.** The emitter takes none from its machine.
 
+### 2.7 A replay, planned
+
+Added 2026-12-28. **`replay-plan` turns the `replay` marks into the two calls that set a
+replay up**, and makes neither (`weaver-analysis-Spec` section 15). A `replay` line that
+is `ready` carries `derive` and `preload`, each a list of arguments to give the emitter as
+they stand, and the `session` that both name. One that is `refused` carries `why`, which
+is a sentence for a person. Its status is 1 where one is refused, with its lines written.
+
+- **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
+  opened under from an earlier run. Its election names `recall`'s `seated` too.
+- **`derive` takes `--through <run>:<turn>`**, added.
+
 ## 3. What the emitter owes
 
 **The series is addressed by the ordinal and the store by the position, and

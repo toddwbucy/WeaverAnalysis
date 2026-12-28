@@ -52,7 +52,7 @@ pub enum DeriveRefusal {
 
 /// One value across the record or a refusal naming the member.
 fn one_value(
-    events: &[Event],
+    events: &[&Event],
     kind: &str,
     path: &str,
     member: &'static str,
@@ -90,7 +90,11 @@ fn one_value(
 /// identity is the preloaded record's own `message.system` events, which the
 /// agent's open seats from the state member, and the agent's parse refuses an
 /// identity in the declaration by name.
-pub fn derive(events: &[Event], inputs: &AnalystInputs) -> Result<String, DeriveRefusal> {
+pub fn derive<E: std::borrow::Borrow<Event>>(
+    events: &[E],
+    inputs: &AnalystInputs,
+) -> Result<String, DeriveRefusal> {
+    let events: &[&Event] = &events.iter().map(E::borrow).collect::<Vec<_>>();
     let session = events
         .first()
         .map(|e| e.envelope.session.clone())

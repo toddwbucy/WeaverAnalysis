@@ -795,7 +795,7 @@ fn the_report_names_the_selection_that_crossed() {
         {"kind":"flush","paths":["resident_before","resident_after"]},
         {"kind":"elision","paths":["from","to","resident_before","resident_after"]},
         {"kind":"fault","paths":["case"]},
-        {"kind":"recall","paths":["ask","returned","count"]}
+        {"kind":"recall","paths":["ask","returned","count","seated"]}
     ]});
     for (args, mode, destination, election, count) in [
         (vec![], "recorded", "source", recorded.clone(), 2),

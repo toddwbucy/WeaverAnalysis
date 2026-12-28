@@ -102,13 +102,14 @@ fn main() -> std::process::ExitCode {
         Some(("chat", rest)) => run_chat(rest),
         Some(("mark", rest)) => run_mark(rest),
         Some(("marks", rest)) => run_marks(rest),
+        Some(("replay-plan", rest)) => run_replay_plan(rest),
         Some(("bar", rest)) => run_bar(rest),
         Some(("failures", [text])) => run_failures(text),
         Some(("compare-cells", rest)) => run_compare_cells(rest),
         Some(("stages", rest)) => run_stages(rest),
         _ => refused(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
-             [--readout] [--field-depth <n>] [--surprisal] \
+             [--through <run>:<turn>] [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
              | preload <trace>... - [--through <run>:<turn>] [--as <session>] [--diagnostic] \
              | signals <record> [spike-bar] [--deposit <path>] \
@@ -121,7 +122,9 @@ fn main() -> std::process::ExitCode {
              | chat <record>... [--text] \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--note <text>] [--withdraw] \
-             | marks <marks> <record>... | acts <record>... \
+             | marks <marks> <record>... \
+             | replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] \
+             | acts <record>... \
              | bar <manifest> [--json <path>] | failures <failure-text> \
              | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
              | stages <record>... [--docs <query>] \
@@ -402,6 +405,7 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         surprisal: false,
     };
     let mut out: Option<String> = None;
+    let mut through: Option<(String, u64)> = None;
     let refused = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
@@ -418,18 +422,10 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
                 let Some(value) = it.next() else {
                     return refused("--devices takes a value".to_string());
                 };
-                let mut devices = Vec::new();
-                for token in value.split(',') {
-                    match token.parse() {
-                        Ok(device) => devices.push(device),
-                        Err(_) => {
-                            return refused(format!(
-                                "--devices holds a token that is not a device ordinal: {token}"
-                            ));
-                        }
-                    }
+                match devices_of(value) {
+                    Ok(devices) => inputs.devices = devices,
+                    Err(why) => return refused(why),
                 }
-                inputs.devices = devices;
             }
             "--as" => {
                 let Some(value) = it.next().filter(|v| !v.starts_with("--")) else {
@@ -446,6 +442,15 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
                 return refused(format!(
                     "{retired} is retired: the declaration carries no trace-sink table, the trace streaming to Weaver Web"
                 ));
+            }
+            "--through" if through.is_none() => {
+                let Some(cut) = it.next() else {
+                    return refused("--through takes <run>:<turn>".to_string());
+                };
+                match cut_of(cut) {
+                    Ok(cut) => through = Some(cut),
+                    Err(why) => return refused(why),
+                }
             }
             "--readout" => inputs.readout = true,
             "--surprisal" => inputs.surprisal = true,
@@ -492,7 +497,17 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     if let Some(why) = whole.entry.refusal("derive", true) {
         return refused(why);
     }
-    let (events, _) = whole.events();
+    let (mut events, _) = whole.events();
+    // **A cut declares the run as it stood at that turn**, per
+    // `weaver-analysis-Spec` section 3 as of 2026-12-28, so a setting changed
+    // after it does not refuse the derivation, nor another run beside it.
+    if let Some((run, turn)) = &through {
+        match weaver_analysis::cut_through(&events, run, *turn).map(<[_]>::len) {
+            Ok(held) => events.truncate(held),
+            Err(why) => return refused(why.to_string()),
+        }
+        events.retain(|event| event.envelope.run == *run);
+    }
     let held = wholes_read(std::slice::from_ref(&whole));
     let dropped = held.dropped().names();
     match weaver_analysis::derive(&events, &inputs) {
@@ -526,6 +541,27 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     }
 }
 
+/// A cut, `<run>:<turn>`.
+fn cut_of(cut: &str) -> Result<(String, u64), String> {
+    let (run, turn) = cut
+        .rsplit_once(':')
+        .ok_or_else(|| format!("the cut is <run>:<turn>, and {cut:?} carries no colon"))?;
+    let turn = turn
+        .parse()
+        .map_err(|_| format!("the cut's turn {turn:?} is not a number"))?;
+    Ok((run.to_string(), turn))
+}
+
+/// The devices a caller names, a comma between two.
+fn devices_of(value: &str) -> Result<Vec<u32>, String> {
+    let device = |token: &str| {
+        token
+            .parse()
+            .map_err(|_| format!("--devices holds a token that is not a device ordinal: {token}"))
+    };
+    value.split(',').map(device).collect()
+}
+
 /// The preload, per `weaver-analysis-Spec` section 4: `preload <trace> -
 /// [--through <run>:<turn>] [--as <session>] [--diagnostic]`, the stream on
 /// standard output and the report on standard error, the cut projecting the
@@ -548,15 +584,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                 let Some(cut) = it.next() else {
                     return refused("--through takes <run>:<turn>".to_string());
                 };
-                let Some((run, turn)) = cut.rsplit_once(':') else {
-                    return refused(format!(
-                        "the cut is <run>:<turn>, and {cut:?} carries no colon"
-                    ));
-                };
-                let Ok(turn) = turn.parse::<u64>() else {
-                    return refused(format!("the cut's turn {turn:?} is not a number"));
-                };
-                through = Some((run.to_string(), turn));
+                match cut_of(cut) {
+                    Ok(cut) => through = Some(cut),
+                    Err(why) => return refused(why),
+                }
             }
             "--as" if as_session.is_none() => {
                 let Some(name) = it.next() else {
@@ -1201,6 +1232,267 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
         std::process::ExitCode::SUCCESS
     } else {
         std::process::ExitCode::FAILURE
+    }
+}
+
+const REPLAY_PLAN: &str = "replay-plan takes <marks> <record>... --as <session> --devices <n>[,<n>], \
+                           and each of its files is a path";
+
+/// **The replays a file of marks asks for**, per `weaver-analysis-Spec`
+/// section 15: for each turn marked `replay`, whether a replay up to it can
+/// work, and the arguments of the two calls that set it up. It makes neither.
+fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
+    use weaver_analysis::marks::{Says, State, Turns, judge, read as read_marks};
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let mut files: Vec<&str> = Vec::new();
+    let [mut session, mut devices] = [const { None::<&str> }; 2];
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        let place = match argument {
+            "--as" => &mut session,
+            "--devices" => &mut devices,
+            "-" => return refuse(REPLAY_PLAN.into()),
+            other if !other.starts_with("--") => {
+                files.push(other);
+                continue;
+            }
+            _ => return refuse(REPLAY_PLAN.into()),
+        };
+        match (place.is_none(), arguments.next()) {
+            (true, Some(value)) if !value.is_empty() && !value.starts_with("--") => {
+                *place = Some(value)
+            }
+            _ => return refuse(REPLAY_PLAN.into()),
+        }
+    }
+    let (Some((file, paths)), Some(session), Some(devices)) =
+        (files.split_first(), session, devices)
+    else {
+        return refuse(REPLAY_PLAN.into());
+    };
+    if paths.is_empty() {
+        return refuse(REPLAY_PLAN.into());
+    }
+    let ordinals = match devices_of(devices) {
+        Ok(ordinals) => ordinals,
+        Err(why) => return refuse(why),
+    };
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(why) => return refuse(format!("the marks {file} do not read: {why}")),
+    };
+    let marks = match read_marks(&text) {
+        Ok(marks) => marks,
+        Err(why) => return refuse(why),
+    };
+    let read = match conversation(paths, "replay-plan") {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
+    };
+    let mut records = match weaver_analysis::input::read_all_uncounted(paths) {
+        Ok(wholes) => Records::of(wholes),
+        Err(why) => return refuse(why),
+    };
+    let turns = Turns::of(&read.lines);
+    // One plan per turn, however many persons marked it, in the order the
+    // turns were first marked.
+    let mut asked: Vec<(&str, &str, Vec<usize>, Option<String>)> = Vec::new();
+    for (judged, (at, mark, _)) in judge(&marks, &turns).into_iter().zip(&marks) {
+        if mark.mark != Says::Replay || !matches!(judged.state, State::Standing | State::Refused) {
+            continue;
+        }
+        // A mark that stands and one refused on the same turn are two lines:
+        // the refused one is of a turn the records no longer hold.
+        let held = asked.iter_mut().find(|(run, turn, _, why)| {
+            (*run, *turn) == (mark.run.as_str(), mark.turn.as_str()) && *why == judged.why
+        });
+        match held {
+            Some((_, _, lines, _)) => lines.push(*at),
+            None => asked.push((&mark.run, &mark.turn, vec![*at], judged.why)),
+        }
+    }
+    let several = asked.len() > 1;
+    let mut ready = 0;
+    let mut lines = Vec::new();
+    for (place, (run, turn, at, why)) in asked.iter().enumerate() {
+        let planned = match why {
+            Some(why) => Err(why.clone()),
+            None => {
+                let name = if several {
+                    format!("{session}-{}", place + 1)
+                } else {
+                    session.to_string()
+                };
+                records.plan(run, turn, name, devices, &ordinals)
+            }
+        };
+        let mut line = serde_json::json!({"line": "replay", "run": run, "turn": turn, "marks": at});
+        let more = match planned {
+            Ok(more) => {
+                ready += 1;
+                more
+            }
+            Err(why) => serde_json::json!({"state": "refused", "why": why}),
+        };
+        let (line_of, more) = (line.as_object_mut(), more);
+        if let (Some(line), serde_json::Value::Object(more)) = (line_of, more) {
+            line.extend(more);
+        }
+        lines.push(line.to_string());
+    }
+    let total = serde_json::json!({
+        "line": "total",
+        "replays": asked.len(),
+        "ready": ready,
+        "refused": asked.len() - ready,
+        "bound": weaver_analysis::replay::ANSWER_BOUND,
+        "file": weaver_analysis::header::RecordRead::of_bytes(text.as_bytes()),
+    });
+    let header = weaver_analysis::header::Header::new("replay-plan")
+        .inputs(&read.inputs)
+        .runs(read.runs)
+        .facts(&read.facts);
+    for (index, line) in lines.into_iter().chain([total.to_string()]).enumerate() {
+        if index == 0 {
+            outln!("{}", header.first(&line));
+        } else {
+            outln!("{line}");
+        }
+    }
+    say_held(&read.inputs, &read.inputs.dropped().names());
+    if ready == asked.len() {
+        std::process::ExitCode::SUCCESS
+    } else {
+        std::process::ExitCode::FAILURE
+    }
+}
+
+/// The records a plan is made over: the events as one record, and for each
+/// input its place among them.
+struct Records {
+    wholes: Vec<weaver_analysis::input::Whole>,
+    events: Vec<weaver_analysis::Event>,
+    /// Where each input's events end.
+    ends: Vec<usize>,
+}
+
+impl Records {
+    fn of(mut wholes: Vec<weaver_analysis::input::Whole>) -> Self {
+        let mut events = Vec::new();
+        let mut ends = Vec::new();
+        for whole in &mut wholes {
+            events.extend(whole.events().0);
+            ends.push(events.len());
+        }
+        Self {
+            wholes,
+            events,
+            ends,
+        }
+    }
+
+    /// What a plan's line says of a replay that can work, or why it cannot.
+    fn plan(
+        &mut self,
+        run: &str,
+        turn: &str,
+        session: String,
+        devices: &str,
+        ordinals: &[u32],
+    ) -> Result<serde_json::Value, String> {
+        use weaver_analysis::replay::{ANSWER_BOUND, fed, fits};
+        let number: u64 = turn
+            .strip_prefix("t-")
+            .and_then(|number| number.parse().ok())
+            .filter(|number| format!("t-{number}") == turn)
+            .ok_or_else(|| format!("a cut is by a turn's number, and {turn} has none"))?;
+        let fed = fed(&self.events, run, number)?;
+        // The inputs that hold what is fed, in the order given.
+        let holders = |own: bool| -> Vec<usize> {
+            let mut start = 0;
+            let mut held = Vec::new();
+            for (at, end) in self.ends.iter().enumerate() {
+                let input = self.events[start..*end].as_ptr_range();
+                let holds = |event: &&weaver_analysis::Event| {
+                    (event.envelope.run == run) == own
+                        && input.contains(&std::ptr::from_ref(*event))
+                };
+                if fed.iter().any(holds) {
+                    held.push(at);
+                }
+                start = *end;
+            }
+            held
+        };
+        let [own] = holders(true)[..] else {
+            return Err(format!(
+                "run {run} stands in more than one of the inputs up to turn {turn}, and derive \
+                 reads one: give the run as one record"
+            ));
+        };
+        let mut needed = holders(false);
+        needed.push(own);
+        needed.sort_unstable();
+        needed.dedup();
+        for at in &needed {
+            if let Some(why) = self.wholes[*at].entry.refusal("a replay", true) {
+                return Err(why);
+            }
+        }
+        if fed
+            .iter()
+            .any(|event| event.envelope.session != fed[0].envelope.session)
+        {
+            return Err("the prompt's run and the marked run are of two sessions".into());
+        }
+        if fed[0].envelope.session.is_empty() {
+            return Err("the run names no session, and a preload needs its name".into());
+        }
+        let fits = fits(&fed, turn, &session, ANSWER_BOUND)?;
+        let inputs = AnalystInputs {
+            destination: session.clone(),
+            devices: ordinals.to_vec(),
+            readout: false,
+            field_depth: None,
+            surprisal: false,
+        };
+        let own_events: Vec<&weaver_analysis::Event> = fed
+            .iter()
+            .copied()
+            .filter(|event| event.envelope.run == run)
+            .collect();
+        weaver_analysis::derive(&own_events, &inputs)
+            .map_err(|why| format!("no declaration can be derived: {why:?}"))?;
+        let path = |at: &usize| self.wholes[*at].entry.path.clone();
+        let cut = format!("{run}:{number}");
+        let derive = [
+            "derive",
+            &path(&own),
+            "--through",
+            &cut,
+            "--devices",
+            devices,
+            "--as",
+        ]
+        .map(str::to_string);
+        let mut preload = vec!["preload".to_string()];
+        preload.extend(needed.iter().map(path));
+        preload.extend(["-", "--diagnostic", "--through", &cut, "--as"].map(str::to_string));
+        let mut derive = derive.to_vec();
+        derive.push(session.clone());
+        preload.push(session.clone());
+        Ok(serde_json::json!({
+            "state": "ready",
+            "session": session,
+            "turns": fits.turns,
+            "generations": fits.generations,
+            "bytes": fits.bytes,
+            "derive": derive,
+            "preload": preload,
+        }))
     }
 }
 
