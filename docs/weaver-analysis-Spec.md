@@ -79,6 +79,7 @@ diagnostic load, below.
     src/marks.rs      what a person says of a turn, tied to its record, section 14
     src/replay.rs     what a replay of one turn is fed and whether it can work, section 15
     src/lost.rs       where a run's state stopped receiving its events, section 16
+    src/result.rs     what a replay of a marked turn came to, section 17
 
 Thirty-six rows for the thirty-six files the tree holds: `src/lib.rs` and the
 thirty-four modules it declares beside itself, thirty-five library files in all, and
@@ -4244,6 +4245,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs`, `tests/a_page.rs` |
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
+| `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -6478,4 +6480,60 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-a-lost-state-is-said
+```
+
+## 17. A replay's result, held to its turn
+
+**`replay-result <replay> <record>... --run <run> --turn <turn>` says what a replay of a
+marked turn came to**, as of 2026-12-29, in `src/result.rs`. It writes one line, whose
+`line` is `replay_result`, and holds neither record whole.
+
+**A replay's record names neither the run nor the turn it replayed**, and its session is a
+name that the caller gave. So the two are held together by what they hold. The replay's
+generations are the record's, from the run's first up to the turn's close and in order:
+the turn's name, the `model`, the `weights_hash`, and the tokens that went in and came out,
+each as `model.measurement` has them. **Where they are not, the verb refuses**, whatever
+the replay's close says. A replay that certified holds them all, so one cut at another turn
+is refused too.
+
+- **`state`** is `followed`, `differed`, `stopped` or `not_ended`, after the close's
+  `certified`, `diverged`, `abandoned` and no close at all, and `words` is the sentence for a
+  person. A close with another outcome is refused.
+- **`tied`** is `by_content` where a generation of the replay is the record's, and
+  `not_shown` where none shows it: only the caller's own note of the session then says whose
+  replay it is. A replay that refused the model after a generation, by `identity_refused`,
+  may hold a last one that is not the record's, and that one shows nothing.
+- **`differed`** says where: the `turn`, the `generation` in it and the `token` in that
+  generation's `part`, `input` or `output`, each counted from 0, and from the close the
+  `position`, the token `recorded` and the one `recomputed`. The close and the tokens must
+  agree, and only the replay's last generation may differ. What stands past the place is
+  not compared. A `layer` in place of the tokens says that every word was the same and the
+  inside of the model was not. **Where one side had ended there**, its token is left out: the
+  close writes 0 for it. **A close that names two tokens over a replay whose every token is
+  the record's is refused**, since the agent writes a generation's tokens before it compares
+  them.
+- **`reason`** on one that stopped is the close's own word, and `why` what stood beside it.
+- **`generations` and `of`**: how many the replay holds, of how many the record holds up to
+  the turn's close. `turn_sha256` is the turn's as `chat` gives it (section 13), and
+  `replay_run`, `replay_session` and `reader_elected` are the replay's.
+
+A turn that is not whole, or that stands after one that is not, one that asked the model
+nothing, a replay's file with a break, a first input that is no replay's record or holds
+two, and a record that is itself a replay are refused. A replay's file without its `end` is
+read, since a replay that broke off is an answer. The last generation of one with no close
+may be cut short. **The status is 0 where the line is written**, whatever it says.
+
+**As of 2026-12-29 the verb has read real replays that followed, among them one cut at a
+turn, real ones that differed in a word, and one that stopped.** It has read no real one
+that differed in a layer, and none that broke off. Those two are held by made-up records
+alone.
+
+```graph
+node: analysis-a-replay-is-held-to-its-turn
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-replay-is-held-to-its-turn
 ```
