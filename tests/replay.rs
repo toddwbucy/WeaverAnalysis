@@ -1098,3 +1098,108 @@ fn a_prompt_of_another_session_and_a_run_of_none_are_refused() {
         );
     }
 }
+
+/// **A plan of one run, or of one turn of it, passes over the other marks**,
+/// counts them, and plans none of them. One turn's replay takes the name as
+/// given.
+///
+/// Perturbation: plan a mark passed over, give one turn's session a suffix,
+/// count nothing, or hold `--turn` to a whole turn, and this fails.
+#[test]
+fn a_plan_of_one_run_or_turn_passes_over_the_rest() {
+    let scratch = Scratch::new();
+    let open = lines(CHAT, &chat());
+    // A third run whose one turn has not ended.
+    let open_turn = lines("r-open", &turn("t-1", "Still there?")[..2]);
+    let other = lines("r-other", &turn("t-1", "Elsewhere?"));
+    let record = scratch.write("record", &format!("{}{open}{other}{open_turn}", seeding()));
+    let mine = marks(
+        &[&record],
+        &[
+            ("t-1", "replay", "Robin"),
+            ("t-3", "replay", "Robin"),
+            ("t-3", "correct", "Robin"),
+        ],
+    );
+    let out = verb(&[
+        "mark", &record, "--run", "r-other", "--turn", "t-1", "--as", "replay", "--by", "Robin",
+    ]);
+    let theirs = String::from_utf8(out.stdout).unwrap();
+    let mut stale: Value = serde_json::from_str(&theirs).unwrap();
+    stale["turn_sha256"] = "00".into();
+    let mut old: Value = serde_json::from_str(mine.lines().next().unwrap()).unwrap();
+    old["turn_sha256"] = "00".into();
+    let file = scratch.write("marks", &format!("{mine}{stale}\n{old}\n"));
+    let ask = |more: &[&str]| {
+        let mut all = vec!["replay-plan", file.as_str(), record.as_str()];
+        all.extend(["--as", "again", "--devices", "0"]);
+        all.extend(more);
+        verb(&all)
+    };
+    let planned = |more: &[&str]| -> (Vec<Value>, Option<i32>) {
+        let out = ask(more);
+        let text = String::from_utf8_lossy(&out.stdout);
+        let lines = text.lines().map(|l| serde_json::from_str(l).unwrap());
+        (lines.collect(), out.status.code())
+    };
+    let of = |lines: &[Value], name: &str| -> Vec<Value> {
+        lines.iter().map(|line| line[name].clone()).collect()
+    };
+
+    let (all, status) = planned(&[]);
+    assert_eq!(status, Some(1));
+    assert!(all.last().unwrap().get("elsewhere").is_none());
+
+    let (some, _) = planned(&["--run", CHAT]);
+    assert_eq!(json!(of(&some[..3], "turn")), json!(["t-1", "t-3", "t-1"]));
+    assert_eq!(
+        json!(of(&some[..3], "session")),
+        json!(["again-1", "again-2", null])
+    );
+    assert_eq!(some[0]["header"]["runs"], json!([CHAT]));
+    assert_eq!(some[3]["elsewhere"], 1);
+
+    let (one, status) = planned(&["--run", CHAT, "--turn", "t-3"]);
+    assert_eq!(status, Some(0), "{one:?}");
+    assert_eq!(one.len(), 2);
+    assert_eq!(one[0]["session"], "again");
+    assert_eq!(one[0]["marks"], json!([2]));
+    assert_eq!(
+        (&one[1]["replays"], &one[1]["elsewhere"]),
+        (&json!(1), &json!(3))
+    );
+
+    // A stale mark beside the good one is a line of its own, and the replay
+    // keeps the name.
+    let (two, status) = planned(&["--run", CHAT, "--turn", "t-1"]);
+    assert_eq!(status, Some(1));
+    assert_eq!(json!(of(&two[..2], "session")), json!(["again", null]));
+
+    // A turn that takes no mark is still one the records hold.
+    let (none, status) = planned(&["--run", "r-open", "--turn", "t-1"]);
+    assert_eq!(status, Some(0), "{none:?}");
+    assert_eq!(
+        (&none[0]["replays"], &none[0]["elsewhere"]),
+        (&json!(0), &json!(5))
+    );
+
+    for (more, why) in [
+        (&["--run", "gone"][..], "the records hold no run gone"),
+        (
+            &["--run", CHAT, "--turn", "t-9"],
+            "run r-chat holds no turn t-9",
+        ),
+        (&["--turn", "t-1"], "replay-plan takes"),
+        (&["--run"], "replay-plan takes"),
+        (&["--run", "--turn"], "replay-plan takes"),
+        (&["--run", CHAT, "--turn"], "replay-plan takes"),
+        (&["--run", CHAT, "--run", CHAT], "replay-plan takes"),
+        (
+            &["--run", CHAT, "--turn", "t-1", "--turn", "t-1"],
+            "replay-plan takes",
+        ),
+    ] {
+        let said = refusal(&ask(more));
+        assert!(said.contains(why), "{more:?}: {said}");
+    }
+}

@@ -6261,20 +6261,39 @@ rewritten. One line is one mark:
 | `mark` | `correct`, `incorrect`, `should_have_looked` or `replay` |
 | `withdrawn` | `true` where the line takes the mark back, absent otherwise |
 | `note` | the person's words, absent where there are none |
+| `right_answer` | on `incorrect` alone, what the answer should have been, added 2026-12-29 |
+| `look_for` | on `should_have_looked` alone, what the agent should have looked for, added 2026-12-29 |
 | `by` | who made it, as the caller named them, less the white space at the ends |
+| `by_id` | the person's number, `pe-` and sixteen of `0` to `9` and `a` to `f`, added 2026-12-29 |
 | `at_wall_ms` | when, by the clock of the machine that made it |
 
 **A line with a member not in this table is no mark**, unlike a record's: a `withdrawn`
-spelled wrong would else leave in force what a person took back.
+spelled wrong would else leave in force what a person took back. Nor is one with a text that
+its mark does not take, or a line that takes a mark back and holds more than a `note`.
 
-**`mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--note <text>]
-[--withdraw]` writes one such line** to the standard output, and the caller adds it to
+**A mark is a person's by `by_id` where it has one, and by the name where it has none**, and
+the two are never one person. So a person whose name changed takes back their own marks, and
+one who took over a name does not take back another's. The program holds the number to its
+form and trusts the caller for the rest.
+
+**A right answer and what to look for are kept apart from the note**, since a later reader
+could not tell a remark from an answer. A mark points at its turn and copies nothing of it,
+so the words of the turn are its record's, which must be kept.
+
+**`mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--note
+<text> | --texts -] [--withdraw]` writes one such line** to the standard output, and the caller adds it to
 the file. The verb writes no file. The name is the caller's: none is taken from the
 machine or its account, and one left out is refused. No value begins with `--`, so a
 value left out does not take the option after it. A turn that has not ended, or that
 the records do not hold whole, has no digest and takes no mark.
 
-**`marks <marks> <record>...` holds a file of marks to the records.** The digest of each
+**`--texts -` takes the person's words from standard input**, as of 2026-12-29, as one JSON
+object of the mark's texts by their names. An argument can be read by other accounts of a
+machine, and one that begins with `--` is taken for an option. Each text is at most 16,384
+bytes, the input 262,144 and the name 1,024, and a refusal repeats none of the words. The
+bounds are of a mark made and not of a file read.
+
+**`marks <marks> [<record>...]` holds a file of marks to the records.** The digest of each
 turn is taken again from the records given. Each mark is one line, `line` being `mark`,
 with `at` its line in the file, the `mark` as the file spelled it, and its `state`:
 
@@ -6286,7 +6305,9 @@ with `at` its line in the file, the `mark` as the file spelled it, and its `stat
 - **`refused`**: the records hold no such run or turn, or do not hold it whole, or hold
   it with another digest or in another session, or the line takes back a mark that is
   not in force. A run given in two inputs is not whole. `why` says which, with both
-  digests where they differ. A mark is never moved to a turn it was not made on.
+  digests where they differ, and `reason` beside it is the ground's fixed word, as of
+  2026-12-29: `run_not_held`, `turn_not_held`, `not_ended`, `not_whole`, `turn_changed`,
+  `other_session` or `not_in_force`. A mark is never moved to a turn it was not made on.
 - **`replaced`**: a later line of the same person, one that is not refused, answers the
   same question of the turn or takes this mark back.
   `correct` and `incorrect` answer one question, `should_have_looked` one of its own and
@@ -6294,7 +6315,19 @@ with `at` its line in the file, the `mark` as the file spelled it, and its `stat
   Later is by the file's order and not by a clock. Two persons' marks stand side by
   side, and two spellings of a name are two persons.
 - **`withdrawn`**: it took back the same person's earlier mark of the same name on that
-  turn, one refused because its record changed among them.
+  turn, one refused because its record changed among them. **It brings no earlier mark
+  back**: after Wrong, then Right, then Right taken back, none is in force.
+- **`unchecked`**: the mark is in force by the file, and no record was given.
+
+**`marks <marks>` with no record says what the file alone says**, as of 2026-12-29, so the
+marks on a conversation can be listed when its record is gone. No line is `standing` or
+carries a turn, and `total` counts the `unchecked`. Which marks are in force may differ
+from an ask with the record: there a later mark that is refused takes no mark's place, and
+the file alone cannot tell that it would be.
+
+**`--run <run>` judges the marks of one run alone**, as of 2026-12-29. A file holds all the
+marks of an agent, and a caller may hand over a part of its runs, so the others are counted
+as `elsewhere` on the `total` line and none is refused. `--brief` leaves out `exchange`.
 
 A last line, `total`, counts them and names the file of marks by its `sha256` and
 `bytes`. **A line that is refused changes nothing before it**: it takes no mark back and
@@ -6315,8 +6348,8 @@ mode, from its run's first turn up to it**, as of 2026-12-28, in `src/replay.rs`
 takes two calls here, `derive` for the declaration and `preload --diagnostic --through`
 for the record, and a load of the agent between them.
 
-**`replay-plan <marks> <record>... --as <session> --devices <n>[,<n>]` says which calls,
-and whether they can work. It makes neither of them** and starts nothing. Each `replay`
+**`replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn
+<turn>]` says which calls, and whether they can work. It makes neither of them** and starts nothing. Each `replay`
 mark in force is read, and each that is refused: one line per turn, however many persons
 marked it, and one more for each reason a mark on that turn is refused. Its line is
 `"line":"replay"` with `run`, `turn`, the lines of the file that asked under `marks`, and
@@ -6330,6 +6363,10 @@ a `state`:
   readers' elections are the caller's to add to `derive`.
 - **`refused`**: with `why`. The mark itself may be refused, or the replay could not
   work.
+
+**`--run`, and `--turn` with it, plan the marks of one run or one turn**, as of 2026-12-29,
+and count the others as `elsewhere` (section 14). With `--turn` one replay at most can work,
+so it takes the session as given, and a refused line beside it changes no name.
 
 A last line, `total`, counts them, gives the `bound`, and names the file of marks as
 `marks` does. The status is 0 where every one is ready, none among them, and 1 where one
