@@ -13,8 +13,8 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use serde_json::Value;
 use serde_json::value::RawValue;
+use serde_json::{Map, Value};
 
 const RULE: &str = "----------------------------------------------------------------------";
 
@@ -340,6 +340,94 @@ fn search(page: &mut String, step: &Value, short: Option<&str>) {
     );
 }
 
+/// A row as a person reads it, a column on each line.
+fn row(columns: &Map<String, Value>) -> String {
+    let line = |(name, value): (&String, &Value)| match value {
+        Value::Null => format!("{name}: (empty)"),
+        value => format!("{name}: {}", words(value)),
+    };
+    columns.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// One entry of the agent's tables that its loop added, changed or removed,
+/// **or tried to**: its record stands before the change is made, so what came
+/// of it is said with it.
+fn change(page: &mut String, step: &Value) {
+    let columns = |name: &str| step[name].as_object().cloned().unwrap_or_default();
+    let (before, values) = (columns("before"), columns("values"));
+    let mut after = before.clone();
+    after.extend(values.clone());
+    let table = match &step["table"] {
+        Value::Null => "a table that the record does not name".to_owned(),
+        name => format!("its table \"{}\"", words(name)),
+    };
+    let landed = step["landing"] == "landed";
+    let (did, tried) = match step["kind"].as_str() {
+        Some("state.append") => ("added an entry to", "add an entry to"),
+        Some("state.change") => ("changed an entry in", "change an entry in"),
+        _ => ("removed an entry from", "remove an entry from"),
+    };
+    let said = if landed {
+        format!("The agent's program {did} {table}.")
+    } else if step["landing"] == "refused" {
+        format!(
+            "The agent's program tried to {tried} {table}, and was refused{}. Nothing was \
+             changed.",
+            aside(&step["refused"])
+        )
+    } else {
+        format!(
+            "The agent's program asked to {tried} {table}, and the record does not say whether \
+             it was done."
+        )
+    };
+    let (first, then) = match (step["kind"].as_str(), landed) {
+        (Some("state.append"), _) => ("The entry:", None),
+        (Some("state.change"), true) => ("It was:", Some("It is now:")),
+        (Some("state.change"), false) => ("The entry:", Some("What it would have become:")),
+        (_, true) => ("It was:", None),
+        (_, false) => ("The entry:", None),
+    };
+    let shown = match step["kind"].as_str() {
+        Some("state.append") => &values,
+        _ => &before,
+    };
+    under(page, &format!("{said} {first}"), SHOWN, &row(shown));
+    if let Some(then) = then {
+        under(page, then, SHOWN, &row(&after));
+    }
+}
+
+/// An ask for a change that no record shown here stands for.
+fn unrecorded(page: &mut String, step: &Value) {
+    let came = match step.get("value") {
+        None => "The record does not keep what came back.".to_owned(),
+        Some(Value::Null) => "No answer came back.".to_owned(),
+        Some(value) if value.get("refused").is_some() => format!(
+            "It was refused ({}). Nothing was changed.",
+            words(&value["refused"])
+        ),
+        Some(value) if value["landed"] == true => "It was done.".to_owned(),
+        Some(value) => format!("What came back is not known here: {value}."),
+    };
+    let held = match step.get("written") {
+        Some(_) => " The record of the change itself is not in this exchange as given here.",
+        None if came.starts_with("It was refused") => "",
+        None => " The record holds no change made by it.",
+    };
+    let name = match &step["arguments"]["name"] {
+        Value::Null => String::new(),
+        name => format!(", \"{}\"", words(name)),
+    };
+    let said = format!("The agent's program asked for a change of its tables{name}. {came}{held}");
+    match step["arguments"]["values"].as_object() {
+        Some(values) if !values.is_empty() => {
+            under(page, &format!("{said} It gave:"), SHOWN, &row(values));
+        }
+        _ => say(page, &said),
+    }
+}
+
 /// What a turn's steps are told by, carried from one to the next.
 #[derive(Default)]
 struct Told {
@@ -357,6 +445,8 @@ struct Told {
     short: Option<String>,
     /// The run lost state, and the record says from where on.
     since: bool,
+    /// The sequences of the changes told so far.
+    changes: Vec<String>,
 }
 
 impl Told {
@@ -442,6 +532,17 @@ impl Told {
                 self.owed = Some(step["emission"].as_str().unwrap_or_default().to_owned());
             }
             "loop.ask" if step["ask"] == "query" => search(page, step, self.short.as_deref()),
+            "state.append" | "state.change" | "state.remove" => {
+                self.changes
+                    .extend(step["sequence"].as_str().map(str::to_owned));
+                change(page, step);
+            }
+            "loop.ask" if step["ask"] == "change_state" => {
+                let of = words(&step["written"]["sequence"]);
+                if !self.changes.contains(&of) {
+                    unrecorded(page, step);
+                }
+            }
             "flush" => say(page, "The agent's working memory was cleared here."),
             "elision" => say(
                 page,

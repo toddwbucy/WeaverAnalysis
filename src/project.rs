@@ -339,16 +339,23 @@ pub fn distill(
     // same section as of WeaverAgent #810 (2026-12-16) and Spec section
     // 8.3 and 8.5: each is a change of state, and the store's event rows
     // hold it whatever the operator elected, as they hold a write. **So
-    // does a `conversation.set`**, by the same section as of WeaverAgent
-    // #819 (2026-12-16) and Spec section 8.8: a channel's current
-    // conversation is on the record, and a rebuild needs no restore to
-    // find it.
+    // does a `state.change` and a `state.remove`**, by the same section as of
+    // WeaverAgent #953 and Spec section 8.9: were a removal left out, what the
+    // store holds would bring the row back. **So does a `conversation.set`**,
+    // by the same section as of WeaverAgent #819 (2026-12-16) and Spec
+    // section 8.8: a channel's current conversation is on the record, and a
+    // rebuild needs no restore to find it.
     if (event.envelope.kind == "message.system" && event.envelope.turn.is_none())
         || event.envelope.kind == "message.restored"
         || (mode == Mode::Recorded
             && matches!(
                 event.envelope.kind.as_str(),
-                "state.write" | "state.clear" | "state.append" | "conversation.set"
+                "state.write"
+                    | "state.clear"
+                    | "state.append"
+                    | "state.change"
+                    | "state.remove"
+                    | "conversation.set"
             ))
     {
         if let Some(payload) = &event.payload {

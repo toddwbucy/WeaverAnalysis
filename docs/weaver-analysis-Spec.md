@@ -72,6 +72,7 @@ diagnostic load, below.
     src/failures.rs   the failure sort, a scored run's failed tasks by class, section 10
     src/cells.rs      the cells of an experiment, compared task by task, section 11
     src/stages.rs     a turn's stages toward a docs lookup, on the drain, section 12
+    src/changes.rs    what came of a loop's change of a row, section 8.9
     src/chat.rs       a conversation, exchange by exchange over its runs, section 13
     src/page.rs       that conversation as a page for a person, section 13
     src/shown.rs      whether a found row stood before the model, section 13.1
@@ -709,7 +710,7 @@ follows from the projection of sections 3 and 4, and from nothing restated here,
   off the rebuild's chain. Its members are named as every verb names them;
 - a payload that crossed whole names nothing: a `message.system` with no turn, a
   `message.restored`, and in an ordinary preload a `state.write`, a `state.clear`, a
-  `state.append` and a `conversation.set`. A turned `message.system` crosses by the
+  `state.append`, a `state.change`, a `state.remove` and a `conversation.set`. A turned `message.system` crosses by the
   election, so the two are told event by event and not by their kind's count;
 - a payload that crossed by key paths names what stands at none of them and beneath
   none: the paths of the kind's first entry that the payload holds, and a keyed
@@ -1063,7 +1064,8 @@ preload landed it under `all_kinds`, which WeaverAgent's real records elect. Bef
 sent both its `save_point` events. Section 8 adds the rules for the four kinds of
 `state-management-spec-15`, written on 2026-12-16: a `state.clear` and a
 `state.append` cross whole as a `state.write` does, and a `turn.path` and a `match`
-cross by the election as envelopes only. The diagnostic election keeps its own ceiling
+cross by the election as envelopes only. A `state.change` and a `state.remove` cross
+whole too, as of 2026-12-29 (section 8.9). The diagnostic election keeps its own ceiling
 and carries no `state.write`. No new writer dependency is introduced. Recorded-rule
 selection, including the effective rule comparison of section 4, is watched by
 `tests/driver.rs`, separately from the fixed-election instrument below.
@@ -4236,6 +4238,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 | `analysis-wind-down-turn-is-counted-apart` | perturbation: `src/turns.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/stages.rs`, `tests/turns.rs`, `tests/stages.rs` |
 | `analysis-chat-reads-exchange-by-exchange` | perturbation: `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
+| `analysis-a-change-is-told-with-what-came-of-it` | perturbation: `src/changes.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/project.rs`, `tests/chat.rs`, `tests/transcript.rs`, `tests/driver.rs`, `tests/replay.rs` |
 | `analysis-shown-says-only-what-the-record-proves` | perturbation: `src/shown.rs`, `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs` |
@@ -4707,11 +4710,12 @@ one pair per top-level payload member, as the tee does (`weaver-trace-Spec` sect
 so the store's event rows hold it. **Before the code act the preload dropped it or
 emptied it**, as it did a clear. That is the third defect. It was not measured for an
 append: it is read from the code, `src/project.rs`, which takes the clear's path for
-every kind without a floor. **The rebuild lands its event row, and stands no declared
-table's row from it.** A rebuild reproduces no declared table's rows in this act
+every kind without a floor. **The rebuild stands no declared table's row from it, and
+as of WeaverAgent #953 (merged 2026-12-29) lands no event row of it either**: a preload
+brings the state member no schema, so the member drops the line whole (8.9). A rebuild reproduces no declared table's rows in this act
 (`weaver-state-Spec` section 3), so a restore to a position after an append holds the
 appended row and a rebuild to that position does not. That is 8.3's exception again, met
-by every append. When WeaverAgent writes the rebuild of a declared table from these
+by every append, a loop's too (8.9). When WeaverAgent writes the rebuild of a declared table from these
 records, in `weaver-state-Spec` section 3, it reads each `state.append` the record
 holds, and the preload has already carried it.
 
@@ -4972,6 +4976,62 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-turn-keys-cross
+```
+
+### 8.9 A loop's change of a row (WeaverAgent #953)
+
+**A loop adds, changes or removes one row of the agent's declared tables** by the ask
+`change_state`, as of WeaverAgent #953 (`weaver-trace-Spec` section 3 and
+`weaver-harness-loop-contract` section 2.2). An add is recorded as a `state.append`, the
+first that is written. The other two have a kind each, `state.change` and
+`state.remove`, with one payload: `table`, `write`, the prepared write's name, `values`,
+`before`, which is the whole old row, `origin`, and `derived_from`.
+
+**The record stands before the change is made, so it is no proof that a row changed.**
+The `loop.ask` that follows says what came of it. It names the record under `written`, by
+`run` and `sequence`, the sequence a number where an envelope's is a string. **It has no
+`landed` there**, which only a `read`'s ask has. Its value is `{"landed": true}`,
+`{"refused": R}`, or `null` where it is not known. An ask that was refused before
+anything was recorded has no `written`. `src/changes.rs` pairs the two, and each reader
+that says what came of a change asks there: `landing` is `landed`, `refused` with the
+word under `refused`, or `unknown`. It is absent where no ask of the run says it, as
+where the worker died between the two.
+
+- **`transcript`** shows each of the three where it landed, its members under `record`
+  and `landing` beside them. The ask is no line. An append that a match names is shown as
+  in 8.2.
+- **`chat`** gives each as a step with its members and `landing`, and the ask as a step
+  with `written`. **The page says in words what was added, what changed from what to what,
+  or what was removed**, and where it was refused that nothing was changed. The new row is
+  the old one with `values` laid over it. An ask that left no record is said too.
+- **An ordinary `preload` carries the two kinds whole under every recorded election**, one
+  pair per member, as the tee does (`weaver-trace-Spec` section 11). Until this date an
+  election that did not name them dropped them, and `all_kinds` carried them empty.
+
+**What a rebuild holds of them: nothing yet, and it says nothing of it.** The state
+member runs a change only under a laid schema, and the preload's opener carries none, so
+it drops each of the three lines whole, its event row too (`weaver-state-Spec` sections 3
+and 4). So the rows a loop added, changed or removed are not in a state rebuilt from the
+record. A restore of a save point does hold them. The lines cross all the same, whole, for
+the rebuild that WeaverAgent has still to write.
+
+**What a replay of such a turn holds: all that the model was shown.** A diagnostic
+preload carries none of the three, nor the ask. A replay feeds each decode its recorded
+request and token numbers, and reads no table, so a change before a decode, in the same
+turn or an earlier one, alters nothing of it. The loop is not run, so **the change is not
+made again and is not checked**: a certified replay says nothing of it. A turn that asked
+the model for nothing has nothing to replay, and `replay-plan` refuses it as it does any
+such turn. A loop may ask for a change and a decode in one turn, and that turn is
+replayed.
+
+```graph
+node: analysis-a-change-is-told-with-what-came-of-it
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-change-is-told-with-what-came-of-it
 ```
 
 ## 9. The bar judge
@@ -6035,7 +6095,8 @@ does not hold is absent, and a `null` is spliced as one.
 **`steps` are what happened in the turn, in landing order**, each with its `kind`, its
 `sequence` and its payload's members spliced: the five message kinds, `model.request`
 with `rendered`, which is what was put in front of the model, `model.output`, the two
-tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, and each `loop.ask` but a
+tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, the three records of a
+changed row (section 8.9), and each `loop.ask` but a
 `decode`, whose output and message stand already. A query's name, its words and the rows
 it brought are its `arguments` and `value`. A turn's path, its matches and what they
 saved are `transcript`'s. An event that names no turn while a turn is open is that

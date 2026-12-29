@@ -46,6 +46,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use crate::changes;
 use crate::feed::Break;
 use crate::input::BreakEntry;
 use crate::lost::{Losses, Short, is_loss};
@@ -134,9 +135,13 @@ pub struct Line {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub named_by: Option<String>,
     /// On a save or an append a match names: `landed` where the match acted,
-    /// `refused` where it failed `save_refused` or `append_refused`.
+    /// `refused` where it failed `save_refused` or `append_refused`. On a
+    /// loop's change, what its ask says came of it, per `changes.rs`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub landing: Option<&'static str>,
+    /// The word of the refusal of a loop's change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
     /// On a `break` line, the break as the header's `feeds` carries it.
     #[serde(rename = "break", skip_serializing_if = "Option::is_none")]
     pub said: Option<BreakEntry>,
@@ -171,6 +176,7 @@ impl Line {
             vb_time_ns: None,
             named_by: None,
             landing: None,
+            refused: None,
             said: None,
         }
     }
@@ -241,6 +247,14 @@ pub(crate) fn members(kind: &str) -> &'static [&'static str] {
         ],
         "state.write" => &["key", "origin", "derived_from"],
         "state.append" => &["table", "append", "values", "origin", "derived_from"],
+        "state.change" | "state.remove" => &[
+            "table",
+            "write",
+            "values",
+            "before",
+            "origin",
+            "derived_from",
+        ],
         _ => &[],
     }
 }
@@ -620,7 +634,17 @@ impl Transcript {
                 self.cut((Some(context), resident));
                 cuts.into_iter().for_each(|cut| self.cut(cut));
             }
-            "turn.path" | "match" | "state.write" | "state.append" | "conversation.set" => {
+            "loop.ask" => {
+                if let Some(came) = changes::came(payload, &envelope.run)
+                    && let Some(&(at, false)) = self.landings.get(&came.sequence)
+                    && (envelope.turn.is_none() || self.lines[at].turn == envelope.turn)
+                {
+                    self.lines[at].landing = Some(came.landing);
+                    self.lines[at].refused = came.refused;
+                }
+            }
+            "turn.path" | "match" | "state.write" | "state.append" | "state.change"
+            | "state.remove" | "conversation.set" => {
                 // Each member as the record spelled it, a `null` included: the
                 // record wrote it, so the line shows it.
                 let record: BTreeMap<String, Box<RawValue>> = members(kind)

@@ -574,6 +574,13 @@ record are spliced as the record spelled them.
   should show it beside such a turn, since a search that found nothing there does not say
   that nothing was there.
 
+- **A row of the agent's tables that its loop added, changed or removed is a step, added
+  2026-12-29**: `state.append`, `state.change` or `state.remove`, with `table`, `values`
+  and, for the last two, `before`, the whole old row. **`landing` says what came of it**:
+  `landed`, `refused` with the word under `refused`, or `unknown`. A page must not show a
+  change as made by its step alone, since the record stands before the change is tried.
+  Absent, the record does not say. `transcript` carries the same `landing` and `refused`
+  on its lines of these kinds (`weaver-analysis-Spec` section 8.9).
 - **`capped` on an exchange, added 2026-12-28, is the number of times the agent's loop may
   ask the model in one turn**, where it asked once more and was turned away. The turn's
   `reason` is `capped` where it then gave no reply, and its `close` is `clean` where it

@@ -217,6 +217,8 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     // A rebuild carries these whole (section 4).
     ("state.write", &["*"]),
     ("state.append", &["*"]),
+    ("state.change", &["*"]),
+    ("state.remove", &["*"]),
     ("state.clear", &["*"]),
     ("conversation.set", &["*"]),
     // The members section 8 shows.

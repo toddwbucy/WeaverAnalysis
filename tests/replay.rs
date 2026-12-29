@@ -443,6 +443,46 @@ fn a_silent_turn_that_met_the_loss_excuses_no_earlier_flush() {
     }
 }
 
+/// **A turn that changed a row is replayed from what the model was shown**, and
+/// the change is not fed: what crosses is the same with it as without. A turn
+/// that asked the model nothing is refused as any other such turn.
+///
+/// Perturbation: feed a replay the kinds of a change and this fails.
+#[test]
+fn a_replay_is_fed_no_change_of_a_row() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let row = json!({"table": "notes", "write": "w", "values": {"id": 7},
+        "before": {"id": 7}, "origin": "loop"});
+    let asked = json!({"ask": "change_state", "value": {"landed": true},
+        "written": {"run": CHAT, "sequence": 9}});
+    let changed = |events: &mut Vec<Said>, turn: &'static str| {
+        let at = place(events, "turn.closed", Some(turn));
+        let ask = ("loop.ask", Some(turn), asked.clone());
+        events.splice(at..at, [("state.change", Some(turn), row.clone()), ask]);
+    };
+    let mut events = chat();
+    changed(&mut events, "t-1");
+    changed(&mut events, "t-2");
+    let record = scratch.write("chat", &lines(CHAT, &events));
+    let all = marks(&[&record], &[("t-2", "replay", "Robin")]);
+    let line = plan(&scratch.write("marks", &all), &[&seed, &record]).0[0].clone();
+    assert_eq!(line["state"], "ready", "{line}");
+    let sent = verb(&arguments(&line["preload"]));
+    let stream = String::from_utf8(sent.stdout).unwrap();
+    assert!(stream.contains("model.request") && !stream.contains("state.change"));
+
+    let mut events = chat();
+    events.retain(|(kind, turn, _)| *turn != Some("t-3") || kind.starts_with("turn."));
+    changed(&mut events, "t-3");
+    let record = scratch.write("chat", &lines(CHAT, &events));
+    let all = marks(&[&record], &[("t-3", "replay", "Robin")]);
+    let line = plan(&scratch.write("marks", &all), &[&seed, &record]).0[0].clone();
+    assert_eq!(line["state"], "refused", "{line}");
+    let why = line["why"].as_str().unwrap();
+    assert!(why.contains("asked the model for nothing"), "{why}");
+}
+
 /// **The fault crosses with the turn it follows and with no earlier one**, in
 /// the call the plan prints, and the plan counts its bytes.
 ///

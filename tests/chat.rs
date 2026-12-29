@@ -402,6 +402,167 @@ fn a_decode_that_used_a_tool_answers_with_its_last_words() {
     );
 }
 
+/// The three records of a change, each as WeaverAgent writes it.
+fn changes() -> [(&'static str, Value); 3] {
+    [
+        (
+            "state.append",
+            json!({"table": "notes", "append": "add_note", "origin": "loop",
+                "values": {"note": "Buy seeds.", "due": null}}),
+        ),
+        (
+            "state.change",
+            json!({"table": "notes", "write": "change_note", "origin": "operator",
+                "values": {"id": 7, "note": "Water twice."},
+                "before": {"id": 7, "note": "Water once.", "place": "shed"}}),
+        ),
+        (
+            "state.remove",
+            json!({"table": "notes", "write": "remove_note", "origin": "operator",
+                "values": {"id": 7}, "before": {"id": 7, "note": "Water twice."}}),
+        ),
+    ]
+}
+
+/// **A change of a row is told with what came of it**: its record stands
+/// before the change is made, so only the ask that names the record says
+/// whether it was. `written` holds no `landed` and its sequence is a number.
+///
+/// Perturbation: call every recorded change done, take the old row for the
+/// new, pair an ask of another run, a read's or one past the close, or drop
+/// the word of a refusal, and this fails.
+#[test]
+fn a_changed_row_is_told_with_what_came_of_it() {
+    let written = |run: &str| json!({"run": run, "sequence": 2});
+    let ask = |name: &str, run: &str, value: Value| {
+        let arguments = json!({"name": "a_change", "values": {"id": 7}});
+        let written = written(run);
+        json!({"ask": name, "arguments": arguments, "value": value, "written": written})
+    };
+    let clean = || json!({"close": "clean", "reply": null});
+    let landed = || json!({"landed": true});
+    let refused = || json!({"refused": "landing-refused"});
+    let [add, change, remove] = changes();
+    for (record, done, tried, was) in [
+        (
+            add,
+            "added an entry to its table \"notes\". The entry:\n  | due: (empty)\n  | note: Buy seeds.\n",
+            "tried to add an entry to",
+            "The entry:\n  | due: (empty)\n  | note: Buy seeds.\n",
+        ),
+        (
+            change,
+            "changed an entry in its table \"notes\". It was:\n  | id: 7\n  | note: Water once.\n  \
+             | place: shed\n\nIt is now:\n  | id: 7\n  | note: Water twice.\n  | place: shed\n",
+            "tried to change an entry in",
+            "The entry:\n  | id: 7\n  | note: Water once.\n  | place: shed\n\nWhat it would have \
+             become:\n  | id: 7\n  | note: Water twice.\n",
+        ),
+        (
+            remove,
+            "removed an entry from its table \"notes\". It was:\n  | id: 7\n  | note: Water twice.\n",
+            "tried to remove an entry from",
+            "The entry:\n  | id: 7\n  | note: Water twice.\n",
+        ),
+    ] {
+        let of = |ask: Value| turn("q", &[record.clone(), ("loop.ask", ask)], clean());
+        let step = |text: &str| exchanges(&read(text))[0]["steps"][0].clone();
+
+        let text = of(ask("change_state", "r", landed()));
+        assert_eq!(step(&text)["landing"], "landed");
+        assert_eq!(step(&text)["table"], "notes");
+        let said = page(&text);
+        assert!(
+            said.contains(&format!("The agent's program {done}")),
+            "{said}"
+        );
+        assert!(!said.contains("asked for a change"), "{said}");
+
+        let text = of(ask("change_state", "r", refused()));
+        assert_eq!(step(&text)["landing"], "refused");
+        assert_eq!(step(&text)["refused"], "landing-refused");
+        let said = page(&text);
+        let head = format!("{tried} its table \"notes\", and was refused (landing-refused).");
+        assert!(
+            said.contains(&format!("{head} Nothing was changed. {was}")),
+            "{said}"
+        );
+
+        let text = of(ask("change_state", "r", Value::Null));
+        assert_eq!(step(&text)["landing"], "unknown");
+        assert!(page(&text).contains("does not say whether it was done."));
+
+        // What does not pair says nothing of the change.
+        let digest = json!({"ask": "change_state", "written": written("r"), "value_sha256": "x"});
+        for other in [
+            ask("change_state", "other", landed()),
+            ask("read", "r", landed()),
+            ask("change_state", "r", json!({"landed": "yes"})),
+            digest,
+        ] {
+            let text = of(other);
+            assert!(step(&text).get("landing").is_none(), "{text}");
+            assert!(page(&text).contains("does not say whether it was done."));
+        }
+        let late = run(
+            "r",
+            &[
+                ("", "load", json!({})),
+                ("t-1", "turn.started", json!({"request": "q"})),
+                ("t-1", record.0, record.1.clone()),
+                ("t-1", "turn.closed", clean()),
+                ("t-1", "loop.ask", ask("change_state", "r", landed())),
+            ],
+        );
+        assert!(step(&late).get("landing").is_none());
+    }
+}
+
+/// **An ask that left no record is told too**, and not as a change: refused
+/// before anything was recorded, or not answered. One whose record is not in
+/// the copy says that.
+///
+/// Perturbation: pass such an ask by, or say of it what is said of one whose
+/// record stands, and this fails.
+#[test]
+fn an_ask_that_changed_nothing_is_told() {
+    let ask = |more: Value| {
+        let mut ask = json!({"ask": "change_state",
+            "arguments": {"name": "change_note", "values": {"id": 9, "note": "x"}}});
+        ask.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let close = json!({"close": "clean", "reply": null});
+        page(&turn("q", &[("loop.ask", ask)], close))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let asked = "The agent's program asked for a change of its tables, \"change_note\".";
+    let gave = "It gave: | id: 9 | note: x";
+    for (more, said) in [
+        (
+            json!({"value": {"refused": "no-row"}}),
+            "It was refused (no-row). Nothing was changed.",
+        ),
+        (
+            json!({"value": null}),
+            "No answer came back. The record holds no change made by it.",
+        ),
+        (
+            json!({"value": {"landed": true}, "written": {"run": "r", "sequence": 77}}),
+            "It was done. The record of the change itself is not in this exchange as given here.",
+        ),
+        (
+            json!({"value_sha256": "x"}),
+            "The record does not keep what came back. The record holds no change made by it.",
+        ),
+    ] {
+        let page = ask(more);
+        assert!(page.contains(&format!("{asked} {said} {gave}")), "{page}");
+    }
+}
+
 /// **A turn's digest is over its own lines, start to close**, one in the
 /// turn's bracket that names no turn among them, and nothing before or after
 /// moves it. A changed byte does, and a line lost, a close not landed or a

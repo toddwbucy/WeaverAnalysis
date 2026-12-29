@@ -955,6 +955,69 @@ fn the_hold_refuses_what_its_state_table_cannot_hold() {
     );
 }
 
+/// **A loop's change stands where it landed, with what its ask says came of
+/// it**, and the ask is no line. One with no ask, its worker having died,
+/// says nothing of it, and an action's append is its match's as before.
+///
+/// Perturbation: leave either kind out, or out of the known kinds, drop
+/// `before`, or read `landing` off the record alone, and this fails.
+#[test]
+fn a_loops_change_is_shown_with_what_came_of_it() {
+    let row = |write: &str| {
+        format!(
+            r#"{{"table":"notes","write":"{write}","values":{{"id":7,"n":1.0}},"before":{{"id":7,"n":null}},"origin":"loop","derived_from":[{{"run":"r","sequence":"1"}}],"more":1}}"#
+        )
+    };
+    let ask = |of: u64, value: &str| {
+        format!(
+            r#"{{"ask":"change_state","tag":1,"arguments":{{}},"value":{value},"written":{{"run":"r","sequence":{of}}}}}"#
+        )
+    };
+    let add = r#"{"table":"notes","append":"add","values":{"n":2},"origin":"loop"}"#;
+    let line =
+        |at: u64, kind: &str, payload: &str| full("r", at, kind, Some("t-1"), None, "1", payload);
+    let text = [
+        full("r", 0, "load", None, None, "0", "{}"),
+        line(1, "turn.started", "{}"),
+        line(2, "state.append", add),
+        line(3, "loop.ask", &ask(2, r#"{"landed":true}"#)),
+        line(4, "state.change", &row("change")),
+        line(5, "loop.ask", &ask(4, r#"{"refused":"landing-refused"}"#)),
+        line(6, "state.remove", &row("drop")),
+        line(7, "loop.ask", &ask(6, "null")),
+        line(8, "state.remove", &row("drop")),
+    ]
+    .concat();
+    let out = verb(&["transcript", "-", "--run", "r"], &text);
+    let unread = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        !unread.contains("state."),
+        "no kind is named unread: {unread}"
+    );
+    let (list, _) = lines(&out);
+    let told: Vec<String> = list[1..]
+        .iter()
+        .map(|l| {
+            let of = |name: &str| l[name].as_str().unwrap_or("-").to_owned();
+            [of("kind"), of("sequence"), of("landing"), of("refused")].join(" ")
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "state.append 2 landed -",
+            "state.change 4 refused landing-refused",
+            "state.remove 6 unknown -",
+            "state.remove 8 - -",
+        ]
+    );
+    let held: serde_json::Value = serde_json::from_str(&row("change")).unwrap();
+    for (name, value) in list[2]["record"].as_object().unwrap() {
+        assert_eq!(value, &held[name]);
+    }
+    assert_eq!(list[2]["record"].as_object().unwrap().len(), 6);
+}
+
 /// **Each match is a line with its members, its `causal_parent` and VB-TIME's
 /// figure, and each save or append it names stands directly under it**, per
 /// `weaver-analysis-Spec` sections 8.2, 8.4 and 8.5 as of WeaverAgent #810.
