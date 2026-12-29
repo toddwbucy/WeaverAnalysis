@@ -1480,7 +1480,7 @@ fn the_loop_v6_records_read_as_written() {
 /// `channel`, `conversation` and `uid`, a `null` (a cleared conversation)
 /// included, and a turn's start carries `conversation` beside `source` and
 /// `loop`, a `null` included. **A `conversation.set` inside a hold reads
-/// clean and is shown**: `weaver-admin-harness-contract` section 3 has the
+/// clean and is shown**: `weaver-admin-coordinator-contract` section 3 has the
 /// harness author one when it takes a change with a turn in flight, a held
 /// turn included. The kind is turnless, so one that names a turn, the held
 /// turn or another, is refused there. The hold stays enforced around it:
