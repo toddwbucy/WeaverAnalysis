@@ -6072,8 +6072,8 @@ holds a replay.
 
 ## 13. A conversation, read exchange by exchange
 
-**`chat <record>... [--text]` reads what was said and what the agent was shown**, as of
-2026-12-28, in `src/chat.rs`. It is what a person reads before they judge a turn, on the
+**`chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text]` reads what was said and
+what the agent was shown**, as of 2026-12-28, in `src/chat.rs`. It is what a person reads before they judge a turn, on the
 operator's goal of that day. `transcript` is one run's lines in landing order and does
 not change. `chat` takes every run of every input, a run after the run that landed before
 it, and gives a turn as one line. A line's `line` says which it is:
@@ -6158,6 +6158,18 @@ digest. **A close whose next line breaks the chain loses the digest**, since a `
 break says the line before it may be altered. In a run's file still being written, the
 last line has no next one to vouch for it, so a digest taken at a close that is the
 copy's last line is taken again before it is relied on.
+
+**An exchange says why it takes no mark, and where it shows by itself that it cannot be
+replayed**, as of 2026-12-29. `no_mark` stands exactly where `turn_sha256` does not, with
+the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
+`model_asked` is `false`, as `not_asked`. Each has the `words` for a person beside its
+reason. An absent `no_replay` is no promise: section 15 judges a replay.
+
+**`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves
+out what a list does not show**, as of 2026-12-29: an exchange's `steps` and its answer's
+`text`. Every input is read whole all the same, since a prompt's text may stand in another
+run, and what is given is as the whole reading gives it. A run or a turn that the records
+do not hold is refused.
 
 **`--text` writes the page instead**, in `src/page.rs`: the typed line, what else the
 agent was shown apart from it, the searches and what each came back with, what the agent

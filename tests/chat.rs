@@ -1630,3 +1630,378 @@ fn the_page_says_what_stood_before_the_agent() {
          1 for which it cannot be told.",
     );
 }
+
+/// A run's file of one run: its `run` line, then each event chained to the
+/// line before, with a `gap` after the event at `gap`.
+fn feed(record: &str, gap: Option<usize>) -> String {
+    let mut bodies = vec![(
+        "run",
+        r#"{"started":"2026-12-20T12:13:36Z","on_full":"mark_gap","buffer":33554432}"#,
+    )];
+    for (at, event) in record.lines().enumerate() {
+        bodies.push(("event", event));
+        if gap == Some(at) {
+            bodies.push(("gap", r#"{"lines":1,"bytes":4}"#));
+        }
+    }
+    bodies.push(("end", r#"{"reason":"closed"}"#));
+    let mut prev = sha("line 1");
+    let mut file = String::new();
+    for (at, (name, body)) in bodies.iter().enumerate() {
+        let line = format!(r#"{{"n":{},"prev":"{prev}","{name}":{body}}}"#, at + 2);
+        prev = sha(&line);
+        file.push_str(&line);
+        file.push('\n');
+    }
+    file
+}
+
+/// Inputs written each to a file of its own, removed when the test ends.
+struct Files(std::path::PathBuf, Vec<String>);
+
+impl Files {
+    fn of(name: &str, texts: &[&str]) -> Self {
+        let dir = std::env::temp_dir().join(format!("weaver-chat-{}-{name}", std::process::id()));
+        std::fs::create_dir(&dir).expect("a scratch directory");
+        let paths = texts
+            .iter()
+            .enumerate()
+            .map(|(at, text)| {
+                let path = dir.join(at.to_string());
+                std::fs::write(&path, text).expect("a file");
+                path.to_str().expect("UTF-8").to_owned()
+            })
+            .collect();
+        Self(dir, paths)
+    }
+
+    fn paths(&self) -> Vec<&str> {
+        self.1.iter().map(String::as_str).collect()
+    }
+}
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn not_ended() -> Value {
+    json!({"reason": "not_ended", "words": "This turn has not ended."})
+}
+
+fn not_whole() -> Value {
+    json!({"reason": "not_whole", "words": "Part of this turn is missing from the record."})
+}
+
+fn not_asked() -> Value {
+    json!({"reason": "not_asked", "words": "The model was not asked anything here."})
+}
+
+/// The digest and the two reasons of a reading's one exchange.
+fn why(lines: &[Value]) -> (bool, Option<Value>, Option<Value>) {
+    let held = exchanges(lines)[0];
+    (
+        held.get("turn_sha256").is_some(),
+        held.get("no_mark").cloned(),
+        held.get("no_replay").cloned(),
+    )
+}
+
+/// **A turn that takes no mark says why**, and in the same words why it
+/// cannot be replayed: it has not ended, or the copy lost a line of it, a
+/// break of a run's file among the losses.
+///
+/// Perturbation: say `not_whole` of a turn still open, say `not_ended` of every
+/// turn with no digest or of every one with no close, or give either member beside a digest, and this
+/// fails.
+#[test]
+fn a_turn_that_takes_no_mark_says_why() {
+    let record = turn(
+        "q",
+        &[("model.output", json!({"emission": "a"}))],
+        json!({"close": "clean"}),
+    );
+    assert_eq!(why(&read(&record)), (true, None, None));
+    let held: Vec<&str> = record.lines().collect();
+    let without = |lost: usize| {
+        let mut held = held.clone();
+        held.remove(lost);
+        why(&read(&(held.join("\n") + "\n")))
+    };
+    let both = |said: Value| (false, Some(said.clone()), Some(said));
+    // The close, then a line in the middle, then the start.
+    assert_eq!(without(3), both(not_ended()));
+    assert_eq!(without(2), both(not_whole()));
+    assert_eq!(without(1), both(not_whole()));
+    assert_eq!(why(&read(&feed(&record, None))), (true, None, None));
+    assert_eq!(why(&read(&feed(&record, Some(2)))), both(not_whole()));
+    // A close that was lost is no turn that goes on: the run went past it.
+    let on = run(
+        "r",
+        &[
+            ("t-1", "turn.started", json!({"request": "q"})),
+            ("t-1", "turn.closed", json!({"close": "clean"})),
+            ("", "unload", json!({})),
+        ],
+    );
+    let lost: Vec<&str> = on.lines().filter(|l| !l.contains("turn.closed")).collect();
+    assert_eq!(why(&read(&(lost.join("\n") + "\n"))), both(not_whole()));
+    // A later turn that is still open says nothing of an earlier one.
+    let then = json!({"session": "s", "run": "r", "turn": "t-2", "sequence": "3",
+        "kind": "turn.started", "wall_ms": 9, "payload": {"request": "p"}});
+    let two = read(&format!("{}\n{then}\n", lost.join("\n")));
+    let said: Vec<&Value> = exchanges(&two).iter().map(|l| &l["no_mark"]).collect();
+    assert_eq!(said, [&not_whole(), &not_ended()]);
+    // A line after the close that does not follow it may mean the close was
+    // altered, which is told after the turn was read.
+    let after = format!("{record}{}", run("r", &[("", "unload", json!({}))]));
+    let altered = feed(&after, None).replacen(r#""close":"clean""#, r#""close":"clear""#, 1);
+    assert_eq!(why(&read(&altered)), both(not_whole()));
+}
+
+/// **A run given in two inputs says of its turn what one reading says**: given
+/// twice the turn is not whole, and cut between the two it is.
+///
+/// Perturbation: say why from what one input held, and this fails.
+#[test]
+fn a_run_given_in_two_inputs_says_why() {
+    let record = turn(
+        "q",
+        &[("model.output", json!({"emission": "a"}))],
+        json!({"close": "clean"}),
+    );
+    let (first, rest) = record.split_at(record.match_indices('\n').nth(1).unwrap().0 + 1);
+    let cut = Files::of("cut", &[first, rest]);
+    assert_eq!(why(&lines(&chat(&cut.paths(), ""))), (true, None, None));
+    let twice = Files::of("twice", &[&record, &record]);
+    assert_eq!(
+        why(&lines(&chat(&twice.paths(), ""))),
+        (false, Some(not_whole()), Some(not_whole()))
+    );
+}
+
+/// **A whole turn the model was not asked in takes a mark and no replay.** A
+/// turn that did not close clean does not settle that it was not asked, and
+/// says nothing of a replay.
+///
+/// Perturbation: give `not_asked` where `model_asked` is absent, or give it as
+/// `no_mark` too, and this fails.
+#[test]
+fn a_turn_the_model_was_not_asked_in_takes_no_replay() {
+    let flush = [("flush", json!({}))];
+    let lines = read(&turn("q", &flush, json!({"close": "clean"})));
+    assert_eq!(exchanges(&lines)[0]["model_asked"], false);
+    assert_eq!(why(&lines), (true, None, Some(not_asked())));
+    let lines = read(&turn("q", &flush, json!({"close": "stopped"})));
+    assert!(exchanges(&lines)[0].get("model_asked").is_none());
+    assert_eq!(why(&lines), (true, None, None));
+}
+
+/// **A turn read at its close says why of what it then holds**, as `marks`
+/// gives it: a request that names it after the close is not the turn's.
+///
+/// Perturbation: keep the full reading's `no_replay` on a turn cut to its
+/// close, and this fails.
+#[test]
+fn a_turn_at_its_close_says_why_anew() {
+    let record = run(
+        "r",
+        &[
+            ("", "load", json!({})),
+            ("t-1", "turn.started", json!({"request": "q"})),
+            ("t-1", "turn.closed", json!({"close": "clean"})),
+            ("t-1", "model.request", json!({"rendered": "late"})),
+        ],
+    );
+    let lines = read(&record);
+    assert_eq!(why(&lines), (true, None, None));
+    let mark = json!({
+        "session": "s", "run": "r", "turn": "t-1",
+        "turn_sha256": exchanges(&lines)[0]["turn_sha256"],
+        "mark": "correct", "by": "a", "at_wall_ms": 1,
+    });
+    let files = Files::of("at-close", &[&format!("{mark}\n"), &record]);
+    let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("marks")
+        .args(files.paths())
+        .output()
+        .expect("the binary runs");
+    let held = &self::lines(&out)[0]["exchange"];
+    assert_eq!(held["model_asked"], false);
+    assert_eq!(held["no_replay"], not_asked());
+    assert!(held.get("no_mark").is_none());
+}
+
+/// Each line less the header, which names what the answer covers.
+fn unheaded(lines: &[Value]) -> Vec<Value> {
+    let mut lines = lines.to_vec();
+    if let Some(first) = lines.first_mut() {
+        first.as_object_mut().expect("an object").remove("header");
+    }
+    lines
+}
+
+/// The lines of one run in a reading of all, less the header.
+fn of_run(all: &[Value], name: &Value) -> Vec<Value> {
+    let own = unheaded(all).into_iter().filter(|l| l["run"] == *name);
+    own.collect()
+}
+
+/// **One run is given alone, with every line of it in its order**, and the
+/// words of a prompt that only another run's input holds. The header names
+/// that run and no other.
+///
+/// Perturbation: read that run's lines alone from the inputs, drop its
+/// `between` lines or its breaks, or leave the header's `runs` or `facts`
+/// naming every run, and this fails.
+#[test]
+fn one_run_is_given_alone() {
+    let fixture = fixture();
+    let all = read(&fixture);
+    let names: Vec<Value> = all
+        .iter()
+        .filter(|l| l["line"] == "run")
+        .map(|l| l["run"].clone())
+        .collect();
+    assert_eq!(names.len(), 2);
+    let split: Vec<String> = names
+        .iter()
+        .map(|name| {
+            let named = format!(r#""run":{name}"#);
+            let own = fixture.lines().filter(|line| line.contains(&named));
+            own.map(|line| format!("{line}\n")).collect()
+        })
+        .collect();
+    let apart = Files::of("apart", &[&split[0], &split[1]]);
+    for name in &names {
+        let run = name.as_str().expect("a name");
+        for inputs in [vec!["-"], apart.paths()] {
+            let arguments = [inputs, vec!["--run", run]].concat();
+            let one = lines(&chat(&arguments, &fixture));
+            assert_eq!(one[0]["header"]["runs"], json!([name]));
+            let facts = one[0]["header"]["facts"].as_array().expect("facts");
+            assert_eq!(facts.len(), 1);
+            assert_eq!(facts[0]["run"], *name);
+            assert_eq!(unheaded(&one), of_run(&all, name));
+            assert!(one[0]["prompt"][0]["text"].is_string());
+        }
+    }
+    let record = turn("q", &[], json!({"close": "clean"}));
+    let flush = json!({"session": "s", "run": "r", "turn": null, "sequence": "3",
+        "kind": "flush", "wall_ms": 9, "payload": {}});
+    let file = feed(&format!("{record}{flush}\n"), Some(0));
+    let one = lines(&chat(&["-", "--run", "r"], &file));
+    let kinds: Vec<&Value> = one.iter().map(|l| &l["line"]).collect();
+    assert_eq!(kinds, ["run", "break", "exchange", "between"]);
+    assert_eq!(unheaded(&one), unheaded(&read(&file)));
+}
+
+/// **One turn is given as its `run` line and its exchange**, the same line a
+/// reading of all gives, and on the page too.
+///
+/// Perturbation: keep the run's `between` lines or its other turns, or judge
+/// the turn anew from its own lines, and this fails.
+#[test]
+fn one_turn_is_given_alone() {
+    let fixture = fixture();
+    let all = read(&fixture);
+    let every = exchanges(&all);
+    assert!(every.len() > 1);
+    for held in &every {
+        let (run, turn) = (
+            held["run"].as_str().unwrap(),
+            held["turn"].as_str().unwrap(),
+        );
+        let one = lines(&chat(&["-", "--run", run, "--turn", turn], &fixture));
+        assert_eq!(one.len(), 2, "{one:?}");
+        assert_eq!(unheaded(&one)[0], of_run(&all, &held["run"])[0]);
+        assert_eq!(one[1], **held);
+    }
+    let record = run(
+        "r",
+        &[
+            ("t-1", "turn.started", json!({"request": "alpha words"})),
+            ("t-1", "turn.closed", json!({"close": "clean"})),
+            ("t-2", "turn.started", json!({"request": "omega words"})),
+            ("t-2", "turn.closed", json!({"close": "clean"})),
+        ],
+    );
+    for (turn, shown, left) in [("t-1", "alpha", "omega"), ("t-2", "omega", "alpha")] {
+        let out = chat(&["-", "--run", "r", "--turn", turn, "--text"], &record);
+        let page = String::from_utf8(out.stdout).expect("UTF-8");
+        assert!(page.contains(shown) && !page.contains(left), "{page}");
+    }
+}
+
+/// **A brief reading leaves out each exchange's steps and its answer's words,
+/// and nothing else.** A turn with no step says `[]` in full and nothing in
+/// brief.
+///
+/// Perturbation: write an empty list for the steps, keep the answer's text,
+/// or lose any other member or line, and this fails.
+#[test]
+fn a_brief_reading_leaves_out_steps_and_answer_words() {
+    let fixture = fixture();
+    let empty = turn("q", &[], json!({"close": "clean"}));
+    for record in [fixture.as_str(), empty.as_str()] {
+        let mut full = read(record);
+        for line in &mut full {
+            if line["line"] != "exchange" {
+                continue;
+            }
+            let held = line.as_object_mut().expect("an object");
+            assert!(held.remove("steps").is_some());
+            if let Some(answer) = held.get_mut("answer") {
+                answer.as_object_mut().expect("an object").remove("text");
+            }
+        }
+        assert_eq!(lines(&chat(&["-", "--brief"], record)), full);
+    }
+    assert!(
+        read(&fixture)
+            .iter()
+            .any(|l| l["answer"]["text"].is_string())
+    );
+    assert_eq!(exchanges(&read(&empty))[0]["steps"], json!([]));
+}
+
+/// **A run or a turn the records do not hold is refused**, and so is an option
+/// with no value, given twice, or given where it means nothing.
+///
+/// Perturbation: answer an unknown run with no line, take `--turn` without
+/// `--run`, take `--brief` beside `--text`, or take the word after an option
+/// as its value where it begins another, and this fails.
+#[test]
+fn what_is_not_held_and_what_is_misasked_are_refused() {
+    let record = turn("q", &[], json!({"close": "clean"}));
+    let usage = "chat takes";
+    for (arguments, why) in [
+        (vec!["--run", "x"], "the records hold no run x"),
+        (
+            vec!["--run", "x", "--turn", "t-1"],
+            "the records hold no run x",
+        ),
+        (
+            vec!["--run", "r", "--turn", "t-9"],
+            "run r holds no turn t-9",
+        ),
+        (vec!["--turn", "t-1"], usage),
+        (vec!["--run"], usage),
+        (vec!["--run", "--brief"], usage),
+        (vec!["--run", "r", "--turn"], usage),
+        (vec!["--run", "r", "--turn", "--text"], usage),
+        (vec!["--run", "r", "--run", "r"], usage),
+        (vec!["--run", "r", "--turn", "t-1", "--turn", "t-1"], usage),
+        (vec!["--brief", "--brief"], usage),
+        (vec!["--brief", "--text"], usage),
+        (vec!["--short"], usage),
+    ] {
+        let arguments = [vec!["-"], arguments].concat();
+        let out = chat(&arguments, &record);
+        assert_eq!(out.status.code(), Some(1), "{arguments:?}");
+        assert!(out.stdout.is_empty(), "{arguments:?}");
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(said.contains(why), "{arguments:?}: {said}");
+    }
+}
