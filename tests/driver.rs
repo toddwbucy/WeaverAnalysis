@@ -1966,6 +1966,39 @@ fn a_state_clear_and_a_state_append_cross_whole_under_every_election() {
     }
 }
 
+/// **A `state.change` and a `state.remove` cross whole under every election**,
+/// as the tee distills them (`weaver-trace-Spec` section 11 as of WeaverAgent
+/// #953, `weaver-analysis-Spec` section 8.9), and a diagnostic preload carries
+/// neither.
+///
+/// Perturbation: drop either kind from the whole-line rule and this fails.
+#[test]
+fn a_changed_and_a_removed_row_cross_whole_under_every_election() {
+    let row = r#"{"table":"notes","write":"w","values":{"id":7,"n":1.0},"before":{"id":7,"n":null},"origin":"operator","derived_from":[{"run":"r-one","sequence":"0"}]}"#;
+    let whole: serde_json::Value = serde_json::from_str(row).unwrap();
+    for rule in [r#"{"all_kinds":false,"keys":[]}"#, EVERY_KIND] {
+        let record = [
+            line("r-one", 0, "load", None, &load_with(rule, None)),
+            line("r-one", 1, "state.change", Some("t-1"), row),
+            line("r-one", 2, "state.remove", Some("t-1"), row),
+            line("r-one", 3, "turn.closed", Some("t-1"), "{}"),
+        ]
+        .concat();
+        let (wire, _) = Door::loaded(&record, &[]);
+        let (fed, _) = Door::loaded(&record, &["--diagnostic", "--as", "diagnostic"]);
+        for kind in ["state.change", "state.remove"] {
+            let frames = frames_of(&wire, kind);
+            assert_eq!(frames.len(), 1, "{rule}");
+            assert_eq!(frames[0]["pairs"], whole, "{rule}");
+            assert!(frames_of(&fed, kind).is_empty(), "{rule}");
+        }
+        assert!(
+            wire.iter()
+                .any(|frame| frame.contains(r#""values":{"id":7,"n":1.0}"#))
+        );
+    }
+}
+
 /// **A chain through a tables-form install lands the save point it restored,
 /// then its clear and its writes**, per `weaver-analysis-Spec` section 8.3 and
 /// `weaver-state-Spec` section 3: the install's `load` names its `lineage`, so

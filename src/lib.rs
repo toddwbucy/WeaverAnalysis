@@ -43,6 +43,7 @@ pub mod acts;
 pub mod bar;
 pub mod capture;
 pub mod cells;
+pub mod changes;
 pub mod chat;
 pub mod clear;
 pub mod declare;

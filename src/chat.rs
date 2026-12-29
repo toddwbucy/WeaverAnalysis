@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
+use crate::changes::{self, Came};
 use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
 use crate::lost::{Loss, Losses, Short};
@@ -52,8 +53,24 @@ const SHOWN: &[(&str, &[&str])] = &[
         "elision",
         &["from", "to", "resident_before", "resident_after"],
     ),
+    (
+        "state.append",
+        &["table", "append", "values", "origin", "derived_from"],
+    ),
+    ("state.change", ROW),
+    ("state.remove", ROW),
     ("fault", &["case"]),
     ("refusal", &["seam", "asked", "refusal"]),
+];
+
+/// The members of a changed or a removed row's record.
+const ROW: &[&str] = &[
+    "table",
+    "write",
+    "values",
+    "before",
+    "origin",
+    "derived_from",
 ];
 
 /// The members of a `loop.ask`, each of which may stand as its digest.
@@ -65,6 +82,7 @@ const ASK: &[&str] = &[
     "value",
     "value_sha256",
     "value_bytes",
+    "written",
 ];
 
 /// One thing that happened, in the order it landed: its kind, its sequence,
@@ -86,6 +104,8 @@ pub struct Step {
     /// On a `query` in a turn that brought rows: what the record proves of
     /// each, in their order (`shown.rs`).
     pub rows_shown: Option<Vec<Row>>,
+    /// On the record of a loop's change: what its ask says came of it.
+    pub came: Option<Came>,
 }
 
 impl Serialize for Step {
@@ -107,6 +127,12 @@ impl Serialize for Step {
         }
         if let Some(rows) = &self.rows_shown {
             map.serialize_entry("rows_shown", rows)?;
+        }
+        if let Some(came) = &self.came {
+            map.serialize_entry("landing", came.landing)?;
+            if let Some(refused) = &came.refused {
+                map.serialize_entry("refused", refused)?;
+            }
         }
         map.end()
     }
@@ -474,6 +500,7 @@ impl Run {
             // turn keeps the limit it names. One past the close is not in the
             // turn's digest, so nothing of the turn rests on it.
             "loop.ask" => {
+                let came = changes::came(payload, &line.run);
                 let ask = spliced("ask").and_then(|ask| serde_json::from_str(ask.get()).ok());
                 let ask: Option<String> = ask;
                 let held = at.map(|at| self.exchange(at));
@@ -487,8 +514,11 @@ impl Run {
                     }
                     return;
                 }
-                if let (None, Some(held)) = (ask, held) {
-                    held.uncounted = true;
+                if let Some(held) = held {
+                    held.uncounted |= ask.is_none();
+                    if let Some(came) = came {
+                        held.changed(came);
+                    }
                 }
                 ASK
             }
@@ -509,6 +539,7 @@ impl Run {
             part: Vec::new(),
             late: false,
             rows_shown: None,
+            came: None,
         };
         let Some(at) = at else {
             self.lines.push(Line::Between {
@@ -550,6 +581,16 @@ impl Run {
 }
 
 impl Exchange {
+    /// An ask says what came of a change of this turn.
+    fn changed(&mut self, came: Came) {
+        let own = |step: &&mut Step| {
+            changes::KINDS.contains(&step.kind.as_str()) && step.sequence == came.sequence
+        };
+        if let Some(step) = self.steps.iter_mut().rfind(own) {
+            step.came = Some(came);
+        }
+    }
+
     /// A decode the loop asked for has answered. **Its ask stands after all it
     /// drew**, one output for each round of its tools, and what it gave the
     /// loop is the last.
