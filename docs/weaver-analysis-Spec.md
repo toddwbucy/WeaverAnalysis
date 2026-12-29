@@ -79,6 +79,7 @@ diagnostic load, below.
     src/marks.rs      what a person says of a turn, tied to its record, section 14
     src/replay.rs     what a replay of one turn is fed and whether it can work, section 15
     src/lost.rs       where a run's state stopped receiving its events, section 16
+    src/unsure.rs     how unsure the model was in one turn, section 13.2
 
 Thirty-six rows for the thirty-six files the tree holds: `src/lib.rs` and the
 thirty-four modules it declares beside itself, thirty-five library files in all, and
@@ -4244,6 +4245,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs`, `tests/a_page.rs` |
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
+| `analysis-one-turn-says-how-unsure` | perturbation: `src/unsure.rs`, `src/chat.rs`, `src/main.rs`, `tests/unsure.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -6246,6 +6248,39 @@ the same, is found all the same: the claim is that it stood there and not why.
 or a `refusal`, and absent otherwise.
 
 **No member says that a row was used**, since no record can.
+
+### 13.2 How unsure the model was in one turn
+
+**`chat --run <run> --turn <turn> --unsure` says how unsure the model was as it wrote that
+turn**, as of 2026-12-29, in `src/unsure.rs`. It needs no replay: each `model.measurement`
+holds the `entropies`, one for each token drawn. The exchange then holds `unsure`, or
+`no_unsure` with a `reason` and `words`: `not_asked` where the turn shows that the model was
+not asked, else `not_measured`. It is given for one turn, and not with `--text`.
+
+- **The number is the entropy in bits** of what the model held possible for the next token,
+  before the settings of the draw changed it (`weaver-spu-Spec` section 6). 0 is one
+  possibility alone. A choice between two equal ones is 1, between four 2, between eight 3.
+  More is more unsure.
+- **The limit is 1 bit, and rests on that definition and on no measurement.** A token drawn at
+  it or past it counts as unsure. `limit_bits` names it.
+- **`generations`** holds one entry for each measurement of the turn, in order: the
+  sequence of its `output` in `steps`, its `pieces`, how many were `unsure`, and `bits`, the
+  entropies as the record spelled them. Where the record does not hold one number for each
+  token, that entry has neither of the last two, and the counts and the sentence leave it out
+  and say that a part was not measured. A measurement after the turn's close is not read.
+- **The surprisal is not read here.** It says how unlikely the token drawn was, and stands only
+  where a run elected it. `signals` gives both.
+- **It says nothing of right or wrong**, and `note` says that.
+
+```graph
+node: analysis-one-turn-says-how-unsure
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-one-turn-says-how-unsure
+```
 
 ## 14. A mark on a turn
 
