@@ -785,13 +785,29 @@ as they stand, together**, and holds no limit and no sentence of its own.
   unsure.** The limit is 1, by that meaning.
 - **`generations`** holds each time the model wrote, with `output`, the `sequence` of its step
   in `steps`, absent where the record does not hold that step.
-- **A page can mark** an answer as a whole, and draw the numbers of a generation in their
-  order, those at the limit or past it apart from the others. **It cannot mark words in the
-  answer.** The record holds no text for a single piece, and some pieces may be a call of a
-  tool or a mark that the answer does not show, so a place in the row is no place in the
-  text. A page does not guess one, by proportion or otherwise.
+- **A page can mark** an answer as a whole, draw the numbers of a generation in their order,
+  and, where `written` stands, the words.
+- **`written`, added 2026-12-29, is the text of a generation in parts**, each with its `text`,
+  its first `token`, how many `tokens` it is of, and `unsure`, `true` where the model was
+  unsure there and absent otherwise. **Joined, the parts are the `emission` of the step that
+  `output` names, letter for letter**, so a page draws them one after the other and marks
+  those with `unsure`. It cuts and joins nothing itself. A part is a piece and not always a
+  word. One of several tokens holds a character that they share. A `text` may be empty.
+- **The text is what the model wrote, and not always what the answer shows.** It may hold the
+  call of a tool. Where `answer` names the same `output` and its `text` is the joined parts, a
+  page may mark the answer itself. Else it marks the step.
+- **`no_written`, added 2026-12-29, says why no word is named**, where `bits` stands and
+  `written` does not. **A page then guesses no place, by proportion or otherwise.** Both
+  absent beside `bits`, the emitter is older than the members.
+
+| `reason` in `no_written` | `words` |
+| --- | --- |
+| `no_lengths` | The record does not say which words these pieces are. |
+| `not_fitting` | The lengths in the record do not fit the text, so no word is named. |
+| `no_text` | The record does not hold the text that these pieces wrote. |
+
 - **The `token` that `replay-result` gives for a difference in an `output`** counts in the same
-  row, from 0.
+  row, from 0, as `token` in `written` does.
 - **Where the record holds none**, `no_unsure` has a `reason` and the `words` to show:
 
 | `reason` | `words` |

@@ -721,10 +721,13 @@ impl Exchange {
         }
         let output = self.steps[self.measured..]
             .iter()
-            .rfind(|step| step.kind == "model.output")
-            .map(|step| step.sequence.clone());
+            .rfind(|step| step.kind == "model.output");
+        let text = output
+            .and_then(|step| step.member("emission"))
+            .and_then(|text| serde_json::from_str::<String>(text.get()).ok());
+        let output = output.map(|step| step.sequence.clone());
         self.measured = self.steps.len();
-        self.drawn.push(Drawn::of(payload, output));
+        self.drawn.push(Drawn::of(payload, output, text.as_deref()));
     }
 
     /// An ask says what came of a change of this turn.

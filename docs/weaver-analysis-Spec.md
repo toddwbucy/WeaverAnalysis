@@ -6328,6 +6328,17 @@ not asked, else `not_measured`. It is given for one turn, and not with `--text`.
   entropies as the record spelled them. Where the record does not hold one number for each
   token, that entry has neither of the last two, and the counts and the sentence leave it out
   and say that a part was not measured. A measurement after the turn's close is not read.
+- **`written` on an entry names the words**, as of 2026-12-29: the `emission` of its output in
+  the parts that its tokens wrote, by `output_token_bytes`, the length in bytes of each
+  token's text (`weaver-spu-Spec` section 6). A part has its `text`, its first `token`,
+  counted from 0 in `bits`, how many `tokens` it is of, and `unsure`, `true` where one of them
+  counts as unsure and absent otherwise. **The parts joined are the whole text.** A part is one
+  token's, but where a character is split across several: then they are one part, and no text
+  is cut inside a character. A token that wrote nothing has an empty `text`.
+- **No word is named by a guess.** Where `bits` stands and `written` cannot, `no_written` has a
+  `reason` and `words`: `no_lengths` where the record holds no such member, `no_text` where it
+  holds no output or no text for the measurement, and `not_fitting` where the lengths do not
+  read, are not one for each token, or do not add up to the text.
 - **The surprisal is not read here.** It says how unlikely the token drawn was, and stands only
   where a run elected it. `signals` gives both.
 - **It says nothing of right or wrong**, and `note` says that.

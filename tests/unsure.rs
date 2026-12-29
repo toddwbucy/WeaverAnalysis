@@ -245,3 +245,213 @@ fn a_measurement_goes_with_its_own_output() {
     assert!(each[1].get("output").is_none());
     assert_eq!(each[1]["pieces"], 2);
 }
+
+/// A turn of one generation, with the text it wrote as the record spells it.
+fn wrote(emission: &str, measurement: &str) -> Value {
+    let output = format!(r#"{{"emission":{emission},"finish":"completed"}}"#);
+    let line = unsure(&run(&[
+        ("turn.started", "t-1", r#"{"request":"Hello?"}"#),
+        ("model.output", "t-1", &output),
+        ("model.measurement", "t-1", measurement),
+        ("turn.closed", "t-1", r#"{"close":"clean"}"#),
+    ]));
+    line["unsure"]["generations"][0].clone()
+}
+
+/// A measurement of tokens by their lengths and entropies.
+fn lengths(lengths: &str, bits: &[f64]) -> String {
+    let tokens = vec![7; bits.len()];
+    format!(r#"{{"output_tokens":{tokens:?},"entropies":{bits:?},"output_token_bytes":{lengths}}}"#)
+}
+
+/// The parts of a text, each its text, first token, tokens and whether it was
+/// unsure.
+fn parts(said: &Value) -> Vec<(&str, u64, u64, bool)> {
+    assert!(said.get("no_written").is_none(), "{said}");
+    let of = |part: &'_ Value| {
+        part.get("unsure")
+            .is_some_and(|unsure| *unsure == json!(true))
+    };
+    said["written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| {
+            assert_ne!(part.get("unsure"), Some(&json!(false)));
+            let number = |name: &str| part[name].as_u64().unwrap();
+            let text = part["text"].as_str().unwrap();
+            (text, number("token"), number("tokens"), of(part))
+        })
+        .collect()
+}
+
+/// **The words where the model was unsure are named, and joined the parts are
+/// the text.** Tokens that split a character are one part, unsure where any of
+/// them was, a token that wrote nothing among them. One that wrote nothing
+/// between characters is a part of its own with no text. The lengths are of
+/// the text and not of its spelling in the record.
+///
+/// Perturbation: cut at each token, take the first token's number alone, drop
+/// the empty part, or count the record's spelling, and this fails.
+#[test]
+fn the_words_where_the_model_was_unsure_are_named() {
+    let said = wrote(r#""Hi you.""#, &lengths("[2,4,1,0]", &[0.1, 1.0, 0.0, 3.0]));
+    assert_eq!(
+        parts(&said),
+        [
+            ("Hi", 0, 1, false),
+            (" you", 1, 1, true),
+            (".", 2, 1, false),
+            ("", 3, 1, true)
+        ]
+    );
+    // Four bytes of one character over three tokens, one of them empty, then a
+    // token that ends a character and holds a letter more.
+    let said = wrote(
+        r#""a\ud83d\ude00\u00e9b""#,
+        &lengths("[1,2,0,2,1,2]", &[0.0, 0.0, 2.0, 0.0, 0.5, 0.5]),
+    );
+    assert_eq!(
+        parts(&said),
+        [
+            ("a", 0, 1, false),
+            ("\u{1f600}", 1, 3, true),
+            ("\u{e9}b", 4, 2, false)
+        ]
+    );
+    // A bad sequence of bytes is one replacement character, at its first token.
+    let said = wrote(
+        r#""a\ufffdb""#,
+        &lengths("[1,3,0,1]", &[0.0, 1.5, 0.0, 0.0]),
+    );
+    assert_eq!(
+        parts(&said),
+        [
+            ("a", 0, 1, false),
+            ("\u{fffd}", 1, 1, true),
+            ("", 2, 1, false),
+            ("b", 3, 1, false)
+        ]
+    );
+    assert_eq!(
+        parts(&wrote(r#""""#, &lengths("[0]", &[0.0]))),
+        [("", 0, 1, false)]
+    );
+}
+
+/// **The lengths that WeaverAgent's own test expects are read as it means
+/// them** (`every_token_counts_the_bytes_it_wrote_of_the_recorded_text`, its
+/// `weaver-spu`): a character over two tokens with an empty one between, a
+/// call, an answer cut inside a character, and bytes that are not UTF-8.
+///
+/// Perturbation: cut at each token, or drop the empty part, and this fails.
+#[test]
+fn the_lengths_the_agent_counts_are_read_as_it_means_them() {
+    let cases: [(&str, &str, &[&str]); 6] = [
+        ("Hello there.", "[3,2,6,1]", &["Hel", "lo", " there", "."]),
+        (
+            "caf\u{e9} \u{1f600}!",
+            "[5,3,0,3]",
+            &["caf\u{e9}", " \u{1f600}!"],
+        ),
+        (
+            r#"<tool_call>{"name":"sh"}</tool_call>"#,
+            "[11,8,5,12]",
+            &["<tool_call>", r#"{"name":"#, r#""sh"}"#, "</tool_call>"],
+        ),
+        ("so \u{fffd}", "[3,3]", &["so ", "\u{fffd}"]),
+        ("so \u{fffd}", "[6,0]", &["so \u{fffd}", ""]),
+        (
+            "Perfect! \u{fffd}(\u{fffd}89",
+            "[9,3,4,2]",
+            &["Perfect! ", "\u{fffd}", "(\u{fffd}", "89"],
+        ),
+    ];
+    for (text, counts, expected) in cases {
+        let bits = vec![0.0; counts.split(',').count()];
+        let said = wrote(&json!(text).to_string(), &lengths(counts, &bits));
+        let read: Vec<&str> = parts(&said).iter().map(|part| part.0).collect();
+        assert_eq!(read, expected, "{counts}");
+    }
+}
+
+/// **Where the lengths are not the text's, no word is named and the reading
+/// says why**, and the numbers stand as before. A record with no such member
+/// is every older one.
+///
+/// Perturbation: name what fits of the text, or give one reason for all, and
+/// this fails.
+#[test]
+fn no_word_is_named_where_the_lengths_do_not_fit() {
+    let fitting = |bits: &str| lengths(bits, &[0.0, 2.0]);
+    let not_fitting = "The lengths in the record do not fit the text, so no word is named.";
+    let bare = r#"{"output_tokens":[7,7],"entropies":[0.0,2.0]}"#.to_owned();
+    for (emission, measurement, reason, words) in [
+        (
+            r#""Hello.""#,
+            bare,
+            "no_lengths",
+            "The record does not say which words these pieces are.",
+        ),
+        (
+            "null",
+            fitting("[5,1]"),
+            "no_text",
+            "The record does not hold the text that these pieces wrote.",
+        ),
+        (r#""Hello.""#, fitting("[4,1]"), "not_fitting", not_fitting),
+        (r#""Hello.""#, fitting("[5,2]"), "not_fitting", not_fitting),
+        (r#""Hello.""#, fitting("[6]"), "not_fitting", not_fitting),
+        (
+            r#""Hello.""#,
+            fitting("[5,1,0]"),
+            "not_fitting",
+            not_fitting,
+        ),
+        (r#""Hello.""#, fitting("[7,-1]"), "not_fitting", not_fitting),
+        (r#""Hello.""#, fitting("null"), "not_fitting", not_fitting),
+        (
+            r#""Hello.""#,
+            fitting("[1,18446744073709551615]"),
+            "not_fitting",
+            not_fitting,
+        ),
+        // The last token ends inside a character.
+        (r#""a\u00e9""#, fitting("[1,1]"), "not_fitting", not_fitting),
+    ] {
+        let said = wrote(emission, &measurement);
+        assert!(said.get("written").is_none(), "{measurement}: {said}");
+        assert_eq!(
+            said["no_written"],
+            json!({"reason": reason, "words": words}),
+            "{measurement}"
+        );
+        assert_eq!((&said["unsure"], &said["pieces"]), (&json!(1), &json!(2)));
+    }
+    // One that was not measured names nothing, and says that already.
+    let said = wrote(
+        r#""Hello.""#,
+        r#"{"output_tokens":[7,7],"output_token_bytes":[5,1]}"#,
+    );
+    assert!(said.is_null(), "{said}");
+    let both = two(
+        r#"{"output_tokens":[7,7],"output_token_bytes":[5,1]}"#,
+        SECOND,
+    );
+    let first = unsure(&both)["unsure"]["generations"][0].clone();
+    assert!(first.get("written").is_none() && first.get("no_written").is_none());
+    // The member is known, so nothing says that it was dropped.
+    let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["chat", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            child.stdin.take().unwrap().write_all(both.as_bytes())?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(!said.contains("output_token_bytes"), "{said}");
+}

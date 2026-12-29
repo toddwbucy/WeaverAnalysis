@@ -202,6 +202,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "entropies",
             "input_tokens",
             "model",
+            "output_token_bytes",
             "output_tokens",
             "perplexity",
             "surprisals",
