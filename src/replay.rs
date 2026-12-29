@@ -189,11 +189,6 @@ fn is_tokens(value: &Value) -> bool {
     value.as_array().is_some_and(|all| all.iter().all(is_u32))
 }
 
-/// A generation that drew nothing is one the replay refuses.
-fn is_drawn(value: &Value) -> bool {
-    is_tokens(value) && value != &Value::Array(Vec::new())
-}
-
 /// How many generations each turn holds, or the first thing in the run that
 /// the replay's own grouping refuses (`replay.rs` of WeaverAgent's harness).
 fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
@@ -255,7 +250,9 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
                     return Err(format!("turn {turn} is measured with no ask before it"));
                 }
                 needs(&["input_tokens"], is_tokens)?;
-                needs(&["output_tokens"], is_drawn)?;
+                // **An empty list is a generation that drew nothing**, which
+                // the replay feeds again as it ran, with no draw.
+                needs(&["output_tokens"], is_tokens)?;
                 needs(&["model", "weights_hash"], Value::is_string)?;
                 *paired.entry(turn.to_string()).or_default() += 1;
             }

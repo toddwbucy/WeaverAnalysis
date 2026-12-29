@@ -469,6 +469,29 @@ fn the_fault_of_a_lost_state_is_fed_with_the_turn_it_follows() {
     }
 }
 
+/// **A generation that drew nothing is planned like any other**, in the marked
+/// turn or an earlier one, and crosses with its empty list.
+///
+/// Perturbation: refuse an empty `output_tokens` and this fails.
+#[test]
+fn a_generation_that_drew_nothing_is_replayed() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    for (empty, turn) in [("t-2", "t-2"), ("t-1", "t-3")] {
+        let mut events = chat();
+        let at = place(&events, "model.measurement", Some(empty));
+        events[at].2["output_tokens"] = json!([]);
+        let record = scratch.write("chat", &lines(CHAT, &events));
+        let marks = scratch.write("marks", &marks(&[&record], &[(turn, "replay", "Robin")]));
+        let line = &plan(&marks, &[&seed, &record]).0[0];
+        assert_eq!(line["state"], "ready", "{line}");
+        let sent = verb(&arguments(&line["preload"]));
+        assert!(sent.status.success(), "{sent:?}");
+        let stream = String::from_utf8(sent.stdout).unwrap();
+        assert_eq!(stream.matches(r#""output_tokens":[]"#).count(), 1);
+    }
+}
+
 /// Where a turn's first event of a kind stands.
 fn place(events: &[Said], kind: &str, turn: Option<&str>) -> usize {
     let is = |event: &Said| event.0 == kind && event.1 == turn;
@@ -651,7 +674,7 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
             "holds no output_tokens",
             Box::new(|events| {
                 let at = place(events, "model.measurement", Some("t-1"));
-                events[at].2["output_tokens"] = json!([]);
+                events[at].2["output_tokens"] = json!(null);
             }),
         ),
         (
