@@ -730,6 +730,11 @@ of the four where a `layer` did. `recorded` or `recomputed` is absent where that
 `reason` and `why` say why one stopped, and `turn_sha256` is the turn's, as its mark holds
 it. Nothing is added to the marks file. The members are in `weaver-analysis-Spec` section 17.
 
+**Any record may be given as a pipe**, held for every verb as of 2026-12-29, such as a run
+that is unpacked as it is read. Each has a writer of its own, since all the records are opened
+before the first is read. The calls that `replay-plan` answers with name the paths it was
+given, so a pipe must stand there anew when they are made.
+
 **No `no_replay` is no promise.** `replay-plan` alone says that a replay can work, and gives
 its reason under `why`. Its absence, and `no_mark`'s beside an absent `turn_sha256`, also
 mean an emitter older than the member.

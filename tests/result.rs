@@ -174,6 +174,12 @@ fn a_replay_of_something_else_is_refused() {
             "{why}"
         );
     }
+    // The run's own measurement may be the one that does not read.
+    let mut unread = record.clone();
+    measured(&mut unread, "t-1")["output_tokens"] = json!("many");
+    let why = result(&replay, &unread, "t-2").unwrap_err();
+    assert!(why.contains("holds no output_tokens that reads"), "{why}");
+    assert!(why.contains(RUN), "{why}");
     let renamed = |replay: &mut Vec<Value>| {
         for line in replay.iter_mut().filter(|line| line["turn"] == "t-2") {
             line["turn"] = "t-7".into();

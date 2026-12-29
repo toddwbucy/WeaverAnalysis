@@ -140,6 +140,9 @@ pub struct Recorded {
     turn: String,
     closed: bool,
     generations: Vec<Generation>,
+    /// The first of them that does not read. It is said by [`held`], since
+    /// this reader stands beside another whose refusals come first.
+    unread: Option<String>,
 }
 
 impl Recorded {
@@ -149,6 +152,7 @@ impl Recorded {
             turn: turn.to_owned(),
             closed: false,
             generations: Vec::new(),
+            unread: None,
         }
     }
 }
@@ -162,7 +166,10 @@ impl Reader for Recorded {
         if envelope.kind == "turn.closed" {
             self.closed = envelope.turn.as_ref() == Some(&self.turn);
         }
-        measured(event, &mut self.generations)
+        if let Step::Refuse(why) = measured(event, &mut self.generations) {
+            self.unread.get_or_insert(why);
+        }
+        Step::Continue
     }
 }
 
@@ -244,6 +251,9 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
         Some(outcome) => outcome,
         None => None,
     };
+    if let Some(why) = recorded.unread {
+        return Err(why);
+    }
     let replayed = replay.generations;
     let Recorded {
         run,

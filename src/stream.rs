@@ -81,6 +81,40 @@ pub trait Reader {
     }
 }
 
+/// Two readers over one drain, so an input is read once. **The first one's
+/// answer is the drain's**, and the second only gathers: it keeps to itself
+/// what it would refuse.
+pub struct Beside<'a> {
+    pub reader: &'a mut dyn Reader,
+    pub gathers: &'a mut dyn Reader,
+}
+
+impl Reader for Beside<'_> {
+    fn event(&mut self, event: &Event) -> Step {
+        self.gathers.event(event);
+        self.reader.event(event)
+    }
+
+    fn line(&mut self, line: &str) -> Step {
+        self.gathers.line(line);
+        self.reader.line(line)
+    }
+
+    fn end(&mut self) -> Step {
+        self.gathers.end();
+        self.reader.end()
+    }
+
+    fn asks_session(&self) -> bool {
+        self.reader.asks_session()
+    }
+
+    fn said(&mut self, run: Option<&str>, said: &crate::feed::Break) -> Step {
+        self.gathers.said(run, said);
+        self.reader.said(run, said)
+    }
+}
+
 /// Why a drain ended.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Drained {

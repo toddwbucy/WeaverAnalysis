@@ -5,7 +5,8 @@
 //! this file for each verb the usage line names.
 
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 struct Scratch(std::path::PathBuf);
 impl Scratch {
@@ -126,8 +127,23 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         .to_string(),
     );
     let failures = scratch.file("failures.jsonl", "");
-    let none = scratch.file("marks.jsonl", "");
-    let run = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046".to_string();
+    let run_name = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046".to_string();
+    let mark = [
+        "mark",
+        &fixture("serving-source.ndjson"),
+        "--run",
+        &run_name,
+        "--turn",
+        "t-2",
+        "--as",
+        "replay",
+        "--by",
+        "Robin",
+    ];
+    let mark = run(&mark.map(str::to_string), Stdio::piped());
+    assert!(mark.status.success());
+    let marks = scratch.file("marks.jsonl", mark.stdout);
+    let run = run_name;
 
     let (serving, loads) = (
         fixture("serving-source.ndjson"),
@@ -150,6 +166,9 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
             "0",
             "--min-top5",
             "0",
+            // A lens over a pipe asks to be told them.
+            "--positions",
+            "3,4",
         ],
         vec!["field", &capture, "--position", "t-1:3"],
         vec!["compare-runs", &loads],
@@ -160,10 +179,10 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
             "mark", &serving, "--run", &run, "--turn", "t-1", "--as", "correct", "--by", "Robin",
         ],
         vec!["mark-kinds"],
-        vec!["marks", &none, &serving],
+        vec!["marks", &marks, &serving],
         vec![
             "replay-plan",
-            &none,
+            &marks,
             &serving,
             "--as",
             "again",
@@ -236,5 +255,100 @@ fn a_reader_that_closed_early_ends_every_verb_quietly() {
         let stderr = String::from_utf8_lossy(&closed.stderr);
         assert_eq!(closed.status.code(), Some(141), "{}: {stderr}", call[0]);
         assert!(stderr.is_empty(), "{}: {stderr}", call[0]);
+    }
+}
+
+/// Each file of a call in a named pipe of its own, with the program that
+/// writes it, and the call that names the pipes.
+fn over_pipes(call: &[String], scratch: &Scratch) -> (Vec<String>, Vec<Child>) {
+    let mut writers = Vec::new();
+    let mut before = "";
+    let mut piped = Vec::new();
+    for argument in call {
+        // A cell names its file after its own name.
+        let (name, path) = match argument.split_once('=') {
+            Some((name, path)) => (format!("{name}="), path),
+            None => (String::new(), argument.as_str()),
+        };
+        // The lens and the weights are no records: each is read by its place in
+        // the file, beside a manifest found by its path.
+        let record = Path::new(path).is_file() && !["--lens", "--weights"].contains(&before);
+        before = argument;
+        if !record {
+            piped.push(argument.clone());
+            continue;
+        }
+        let fifo = scratch.0.join(format!("{}-{}", call[0], piped.len()));
+        let made = Command::new("mkfifo").arg(&fifo).status();
+        assert!(made.expect("mkfifo runs").success());
+        // One process, so ending it ends a writer whose pipe nobody opened.
+        let writer = Command::new("tee")
+            .arg(&fifo)
+            .stdin(std::fs::File::open(path).expect("the file opens"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        writers.push(writer.expect("tee runs"));
+        piped.push(format!("{name}{}", fifo.to_str().expect("UTF-8")));
+    }
+    (piped, writers)
+}
+
+/// **Every verb reads a named pipe as it reads a file, and none waits for
+/// ever**: a pipe gives its bytes once, so a verb that opens an input again
+/// would wait for a writer that is gone. Each call has 30 seconds. The verbs
+/// are the ones the test above holds to the usage line.
+///
+/// Perturbation: let any verb open one of its inputs twice, and it is stopped at
+/// the bound and named. `replay-plan` and `replay-result` did so until
+/// 2026-12-29.
+#[test]
+fn every_verb_reads_a_pipe_as_it_reads_a_file() {
+    let scratch = Scratch::new("named-pipe");
+    for call in calls(&scratch) {
+        let verb = &call[0];
+        let file = run(&call, Stdio::piped());
+        let (piped, writers) = over_pipes(&call, &scratch);
+        assert!(!writers.is_empty() || verb == "mark-kinds", "{verb}");
+        let out = scratch.0.join("out");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+            .args(&piped)
+            .stdin(Stdio::null())
+            .stdout(std::fs::File::create(&out).expect("a file"))
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the binary runs");
+        let begun = Instant::now();
+        let mut ended = None;
+        while ended.is_none() && begun.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(5));
+            ended = child.try_wait().expect("the child is asked");
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        for mut writer in writers {
+            let _ = writer.kill();
+            let _ = writer.wait();
+        }
+        let ended = ended.unwrap_or_else(|| panic!("{verb} waits on a pipe: {piped:?}"));
+        assert_eq!(ended.code(), file.status.code(), "{verb}");
+        // The two differ in the paths alone, and in the time a mark is made.
+        let mut said = std::fs::read_to_string(&out).expect("UTF-8");
+        for (pipe, path) in piped.iter().zip(&call).filter(|(pipe, path)| pipe != path) {
+            said = said.replace(pipe.as_str(), path);
+        }
+        let same = |text: &str| -> Vec<serde_json::Value> {
+            let lines = text.lines().map(|line| match serde_json::from_str(line) {
+                Ok(value) => value,
+                Err(_) => serde_json::Value::from(line),
+            });
+            let mut lines: Vec<serde_json::Value> = lines.collect();
+            if verb == "mark" {
+                lines[0]["at_wall_ms"].take();
+            }
+            lines
+        };
+        let file = String::from_utf8(file.stdout).expect("UTF-8");
+        assert_eq!(same(&said), same(&file), "{verb}");
     }
 }

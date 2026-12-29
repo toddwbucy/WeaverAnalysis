@@ -492,7 +492,7 @@ pub fn drain(paths: &[&str], reader: &mut dyn Reader) -> (Drained, Inputs) {
 /// one let go.
 pub fn drain_opened(
     paths: &[&str],
-    sources: Vec<Box<dyn BufRead>>,
+    sources: Vec<Box<dyn BufRead + '_>>,
     reader: &mut dyn Reader,
 ) -> (Drained, Inputs) {
     let mut inputs = Inputs::default();
@@ -761,14 +761,25 @@ pub fn read_all_uncounted(paths: &[&str]) -> Result<Vec<Whole>, String> {
 
 fn read_each(paths: &[&str], counted: bool) -> Result<Vec<Whole>, String> {
     let mut wholes = Vec::new();
-    for (path, mut source) in paths.iter().zip(open_all(paths)?) {
-        let mut bytes = Vec::new();
-        source
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("the input {} does not read: {error}", shown(path)))?;
-        wholes.push(unwrapped(path, bytes, counted)?);
+    for (path, source) in paths.iter().zip(open_all(paths)?) {
+        wholes.push(unwrapped(path, bytes_of(path, source)?, counted)?);
     }
     Ok(wholes)
+}
+
+/// An opened input's bytes to its end, **for a verb that reads one input in two
+/// ways**: a pipe gives its bytes once.
+pub fn bytes_of(path: &str, mut source: Box<dyn BufRead>) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    source
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("the input {} does not read: {error}", shown(path)))?;
+    Ok(bytes)
+}
+
+/// [`unwrap`] with no line counted, as [`read_all_uncounted`] reads.
+pub fn unwrap_uncounted(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
+    unwrapped(path, bytes, false)
 }
 
 /// One input's bytes unwrapped by form: a bare record's text as it stands,
