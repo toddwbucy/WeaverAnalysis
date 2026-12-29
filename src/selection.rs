@@ -53,7 +53,39 @@ impl Election {
         }
         (self.all_kinds, keys)
     }
+
+    /// Whether the rule carries a turn's close.
+    fn closes(&self) -> bool {
+        self.all_kinds || self.keys.iter().any(|entry| entry.kind == CLOSED)
+    }
+
+    /// Whether two runs of one chain were kept under one rule. **One
+    /// difference is allowed**, as of 2026-12-29: a `turn.closed` named with
+    /// no paths, which an agent that keeps its state's changes on the drive
+    /// adds to every rule and an older one did not.
+    fn agrees(&self, other: &Self) -> bool {
+        let bare = |rule: &Self| {
+            let entry = rule.keys.iter().find(|entry| entry.kind == CLOSED);
+            entry.is_none_or(|entry| entry.paths.is_empty())
+        };
+        let but_closed = |rule: &Self| {
+            let (all, keys) = rule.effective();
+            let owned = |(kind, paths): (&str, BTreeSet<&str>)| {
+                let paths: BTreeSet<String> = paths.into_iter().map(str::to_owned).collect();
+                (kind.to_owned(), paths)
+            };
+            let keys = keys.into_iter().filter(|(kind, _)| *kind != CLOSED);
+            (all, keys.map(owned).collect::<BTreeMap<_, _>>())
+        };
+        self.effective() == other.effective()
+            || (!self.all_kinds
+                && bare(self)
+                && bare(other)
+                && but_closed(self) == but_closed(other))
+    }
 }
+
+const CLOSED: &str = "turn.closed";
 
 /// Which preload the command selected, per Spec section 4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +155,14 @@ pub fn preflight<'a>(
     } else {
         let chain = crate::lineage::chain(events)?;
         crate::clear::check(events, &chain)?;
-        let election = recorded(&chain)?;
+        let (election, without) = recorded(&chain)?;
+        // A run whose own rule carried no close had none in its state.
+        let chain = chain
+            .into_iter()
+            .filter(|event| {
+                event.envelope.kind != CLOSED || !without.contains(event.envelope.run.as_str())
+            })
+            .collect();
         (chain, election, Mode::Recorded)
     };
     Ok(Prepared {
@@ -135,7 +174,9 @@ pub fn preflight<'a>(
     })
 }
 
-fn recorded(events: &[&Event]) -> Result<Election, String> {
+/// The one rule of the chain's runs, and those of them whose own rule carried
+/// no close of a turn.
+fn recorded<'a>(events: &[&'a Event]) -> Result<(Election, BTreeSet<&'a str>), String> {
     let mut runs: BTreeMap<&str, Election> = BTreeMap::new();
     let mut held: Option<Election> = None;
     for event in events {
@@ -156,13 +197,16 @@ fn recorded(events: &[&Event]) -> Result<Election, String> {
                 ));
             }
             if let Some(previous) = &held
-                && previous.effective() != rule.effective()
+                && !previous.agrees(&rule)
             {
                 return Err(format!(
                     "run {run:?} has a different effective election in the selected prefix"
                 ));
             }
-            if held.is_none() {
+            if held
+                .as_ref()
+                .is_none_or(|held| rule.closes() && !held.closes())
+            {
                 held = Some(rule.clone());
             }
             runs.insert(run, rule);
@@ -170,5 +214,7 @@ fn recorded(events: &[&Event]) -> Result<Election, String> {
             return Err(format!("run {run:?} event precedes its governing load.tee"));
         }
     }
-    held.ok_or_else(|| "the selected prefix lacks load.tee election evidence".into())
+    let held = held.ok_or("the selected prefix lacks load.tee election evidence")?;
+    let without = runs.iter().filter(|(_, rule)| !rule.closes());
+    Ok((held, without.map(|(run, _)| *run).collect()))
 }

@@ -827,6 +827,14 @@ report on standard error; `state_short` on a `transcript` line, and as a sentenc
 `compare-runs` verdict. A `transcript` line of the kind `state_lost` is added too. Their
 absence means that the record says of no loss, or an emitter older than that date.
 
+**So is `changes`, as of 2026-12-29** (`weaver-analysis-Spec` section 4), on a `runs` entry
+and on `chat`'s `run` line: `run`, `count` and `sequence` as the run's `load` spelled them.
+**It means that the run began with the finished turns of a crashed one, which `run` names**,
+and that no save point held them. A page should say so where the run begins. Its absence
+means that nothing was landed, or an emitter older than that date. An ordinary `preload`
+takes such a crashed run's file without its `end`, where the file of the later run is given
+after it.
+
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction
 of the ask in section 3, which is why it is named there rather than

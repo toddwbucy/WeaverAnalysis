@@ -43,6 +43,10 @@ pub struct Entry {
     /// point, as the record spelled it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lineage: Option<Box<RawValue>>,
+    /// The `load` event's `changes`, present where the run began with turns of
+    /// a crashed run, as the record spelled it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Box<RawValue>>,
     pub loaded: bool,
     pub unloaded: bool,
     pub whole: bool,
@@ -142,6 +146,7 @@ impl Inventory {
                 entry.composer = spliced("composer");
                 entry.declaration = spliced("declaration");
                 entry.lineage = spliced("lineage");
+                entry.changes = spliced("changes");
             }
             "unload" => entry.unloaded = true,
             "model.measurement" => {

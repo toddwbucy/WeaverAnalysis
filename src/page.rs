@@ -743,6 +743,16 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     &mut page,
                     &format!("Its name in the record: {}", words(&line["run"])),
                 );
+                if line["changes"]["run"].is_string() {
+                    say(
+                        &mut page,
+                        &format!(
+                            "The agent had stopped without saving. It began this conversation \
+                             with the finished turns of the one named {}.",
+                            words(&line["changes"]["run"])
+                        ),
+                    );
+                }
                 given.clear();
                 since = line["state_lost"]["first_missing"].is_string();
                 said = false;

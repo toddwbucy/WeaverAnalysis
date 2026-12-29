@@ -367,6 +367,10 @@ pub enum Line {
         /// Absent where the record says of no loss.
         #[serde(skip_serializing_if = "Option::is_none")]
         state_lost: Option<Loss>,
+        /// The `load`'s own, where the run began with turns of a crashed run
+        /// that no save point held.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        changes: Option<Box<RawValue>>,
     },
     Exchange(Box<Exchange>),
     /// What landed in no turn.
@@ -414,6 +418,7 @@ struct Run {
     /// The digests a `recall` says the open seated.
     seated: Option<Vec<String>>,
     losses: Losses,
+    changes: Option<Box<RawValue>>,
 }
 
 /// The conversation, gathered on the drain.
@@ -474,6 +479,9 @@ impl Run {
                 .and_then(|p| value_at(p, key))
                 .map(RawValue::to_owned)
         };
+        if line.kind == "load" && self.changes.is_none() {
+            self.changes = spliced("changes").filter(|value| value.get() != "null");
+        }
         self.closed = None;
         if !follows || line.kind == "turn.started" {
             self.open = None;
@@ -886,8 +894,12 @@ impl Chat {
             for (at, line) in run.lines.iter_mut().enumerate() {
                 match line {
                     Line::Run {
-                        prompt, state_lost, ..
+                        prompt,
+                        state_lost,
+                        changes,
+                        ..
                     } => {
+                        *changes = run.changes.take();
                         *state_lost = run.losses.loss();
                         *prompt = seated.as_ref().map(|seated| {
                             let of = |sha: &String| Prompt {
@@ -937,6 +949,7 @@ impl Reader for Chat {
                 wall_ms: line.wall_ms.clone(),
                 prompt: None,
                 state_lost: None,
+                changes: None,
             };
             let mut lines = vec![opened];
             for said in self.early.remove(&line.run).into_iter().flatten() {

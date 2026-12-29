@@ -438,7 +438,13 @@ impl Transcript {
         {
             let mut line = Line::new("load", None, envelope.sequence);
             line.run = Some(envelope.run);
-            line.record = Some(BTreeMap::from([("reset".to_string(), reset.to_owned())]));
+            let mut record = BTreeMap::from([("reset".to_string(), reset.to_owned())]);
+            // What of the died run lives on, where the `load` says so.
+            let changes = envelope.payload.as_deref();
+            if let Some(changes) = changes.and_then(|p| value_at(p, "changes")) {
+                record.insert("changes".to_string(), changes.to_owned());
+            }
+            line.record = Some(record);
             self.lines.push(line);
             return Step::Continue;
         }
