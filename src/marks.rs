@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-use crate::chat::{Exchange, Line as Chat};
+use crate::chat::{Exchange, Line as Chat, NOT_ENDED};
 
 /// What a mark says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -416,7 +416,7 @@ impl<'a> Turns<'a> {
         let (held, session) = self.turn_of(run, turn)?;
         match &held.turn_sha256 {
             Some(sha) => Ok((held, session, sha)),
-            None if held.closed.is_none() => Err(Ground {
+            None if held.no_mark == Some(NOT_ENDED) => Err(Ground {
                 reason: "not_ended",
                 why: format!("turn {turn} of run {run} has not ended"),
             }),

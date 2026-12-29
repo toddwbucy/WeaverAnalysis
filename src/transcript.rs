@@ -791,7 +791,7 @@ impl Transcript {
         if let Some((turn, held)) = &self.open_hold {
             let ends_it = end && envelope.turn.as_deref() == Some(turn.as_str());
             // **A `conversation.set` may stand inside a hold** too, as of
-            // WeaverAgent #819 and Spec section 8.8: the admin-harness
+            // WeaverAgent #819 and Spec section 8.8: the admin-coordinator
             // contract's section 3 has the harness author one when it takes a
             // change "at rest or a turn in flight", and a held turn is in
             // flight. It is the channel's, not the held turn's own, and the

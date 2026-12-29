@@ -66,6 +66,7 @@ pub mod project;
 pub mod reading;
 pub mod record;
 pub mod replay;
+pub mod result;
 pub mod runs;
 pub mod selection;
 pub mod shown;

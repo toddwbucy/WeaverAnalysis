@@ -159,6 +159,7 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         vec![
             "mark", &serving, "--run", &run, "--turn", "t-1", "--as", "correct", "--by", "Robin",
         ],
+        vec!["mark-kinds"],
         vec!["marks", &none, &serving],
         vec![
             "replay-plan",
@@ -168,6 +169,15 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
             "again",
             "--devices",
             "0",
+        ],
+        vec![
+            "replay-result",
+            &fixture("diagnostic-certified.ndjson"),
+            &serving,
+            "--run",
+            &run,
+            "--turn",
+            "t-2",
         ],
         vec!["acts", &fixture("admin-acts.ndjson")],
         vec!["bar", &manifest],
