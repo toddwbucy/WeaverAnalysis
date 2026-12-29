@@ -27,7 +27,7 @@
 //! **A diagnostic preload does not come here.** It is the replay's input, and
 //! the replay reads the record as recorded.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::record::{Event, value_at};
 
@@ -87,6 +87,56 @@ pub fn is_over(events: &[Event], run: &str) -> bool {
         .filter(|event| event.envelope.kind == "load")
         .filter_map(|load| named(load).ok())
         .any(|(lineage, changes)| [lineage, changes].iter().flatten().any(|by| by.run == run))
+}
+
+/// Whether a `load` that stands after all of `run` says, in its `reset`, that
+/// `run` ended with no clean unload (`weaver-trace-Spec` section 3). So it is
+/// over though nothing of it was taken over: it left no finished turn, or lost
+/// them. **No clock is asked**: admin names the run from a mark of its own.
+pub fn is_reset(events: &[Event], run: &str) -> bool {
+    let last = events.iter().rposition(|event| event.envelope.run == run);
+    events[last.unwrap_or(events.len())..]
+        .iter()
+        .filter(|event| event.envelope.kind == "load")
+        .filter_map(|load| value_at(load.payload.as_deref()?, "reset.prior_run"))
+        .any(|prior| serde_json::from_str::<String>(prior.get()).is_ok_and(|prior| prior == run))
+}
+
+/// A finished turn of a crashed run that no later `load` names, so the agent
+/// went on without it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LostTurn {
+    pub run: String,
+    pub turn: String,
+    /// Its close's.
+    pub sequence: String,
+}
+
+/// The finished turns of `run` past what every later `load` names of it.
+pub fn lost_turns(events: &[Event], run: &str) -> Vec<LostTurn> {
+    let last = events.iter().rposition(|event| event.envelope.run == run);
+    let kept = events[last.unwrap_or(events.len())..]
+        .iter()
+        .filter(|event| event.envelope.kind == "load")
+        .filter_map(|load| named(load).ok())
+        .flat_map(|(lineage, changes)| [lineage, changes])
+        .flatten()
+        .filter(|by| by.run == run)
+        .map(|by| by.sequence)
+        .max();
+    let closes = events
+        .iter()
+        .filter(|event| event.envelope.run == run && event.envelope.kind == "turn.closed")
+        .filter(|event| event.ordinal() > kept);
+    closes
+        .filter_map(|event| {
+            Some(LostTurn {
+                run: run.to_owned(),
+                turn: event.envelope.turn.clone()?,
+                sequence: event.envelope.sequence.clone(),
+            })
+        })
+        .collect()
 }
 
 /// The events on the chain of the selected prefix's last event, in the

@@ -383,3 +383,117 @@ fn a_run_that_began_with_anothers_turns_says_so() {
     let (_, said, _) = ask(&["runs", &file]);
     assert!(!said.contains("changes"), "{said}");
 }
+
+/// What a rebuild says of the turns that a crash lost, each as its run and
+/// turn.
+fn lost(files: &[&str], more: &[&str]) -> Vec<(String, String)> {
+    let (_, said, well) = ask(&[&["preload"], files, &["-"], more].concat());
+    assert!(well, "{said}");
+    let report: Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+    let Some(turns) = report.get("turns_lost") else {
+        return Vec::new();
+    };
+    let of = |line: &Value, name: &str| line[name].as_str().unwrap().to_owned();
+    let turns = turns.as_array().unwrap().iter().map(|line| {
+        let (run, turn) = (of(line, "run"), of(line, "turn"));
+        assert!(of(line, "note").contains(&format!("run {run} finished turn {turn}")));
+        (run, turn)
+    });
+    turns.collect()
+}
+
+/// **A crashed run that no later `load` took anything of is over where one says
+/// so in its `reset`**, and nothing of it is applied. A turn that it finished
+/// was lost in the crash, which the report says. One that a `load` names stays
+/// as it was, and a run named in part has the rest of its turns said.
+///
+/// Perturbation: refuse the open file, apply it, or leave the lost turn unsaid,
+/// and this fails.
+#[test]
+fn a_crash_that_left_nothing_is_passed_over_and_its_turns_are_said() {
+    let scratch = Scratch::new();
+    let every = every_kind();
+    let file = |name: &str, record: String, end| scratch.write(name, &run_file(&record, end));
+    let after = |prior: &str, run: &str, last| {
+        json!({"changes": changes(run, last, last),
+            "reset": {"prior_run": prior, "reason": "no-clean-unload"}})
+    };
+    let b = load("b", &every, &json!({})) + &turns("b", 2) + &half("b", 7);
+    let b = file("b", b, false);
+    let c = |many: u64| {
+        let record = load("c", &every, &after("b", "b", 6)) + &turns("c", many);
+        record + &half("c", many * 3 + 1)
+    };
+    let none = file("c0", c(0), false);
+    let one = file("c1", c(1), false);
+    let two = file("c2", c(2), false);
+    let d = |name, by: &Value| file(name, load("d", &every, by) + &turns("d", 1), true);
+    let over_b = d("d-b", &after("c", "b", 6));
+    let over_c = d("d-c", &after("c", "c", 3));
+    let turn = |run: &str, turn: &str| (run.to_owned(), turn.to_owned());
+
+    let held = [through("b", 6), through("d", 3)].concat();
+    assert_eq!(rebuilt(&[&b, &none, &over_b], &[]).unwrap(), held);
+    assert_eq!(lost(&[&b, &none, &over_b], &[]), []);
+    assert_eq!(rebuilt(&[&b, &one, &over_b], &[]).unwrap(), held);
+    assert_eq!(lost(&[&b, &one, &over_b], &[]), [turn("c", "t-1")]);
+
+    let held = [through("b", 6), through("c", 3), through("d", 3)].concat();
+    for (file, turns) in [(&one, vec![]), (&two, vec![turn("c", "t-2")])] {
+        assert_eq!(rebuilt(&[&b, file, &over_c], &[]).unwrap(), held);
+        assert_eq!(lost(&[&b, file, &over_c], &[]), turns);
+    }
+    // A rebuild to an earlier turn, or to the lost one, passes nothing over.
+    for cut in ["b:1", "c:1", "c:2"] {
+        let cut = ["--through", cut, "--as", "other"];
+        assert_eq!(lost(&[&b, &two, &over_b], &cut), [], "{cut:?}");
+    }
+    // A turn that a run began with is not lost, though the last run left it.
+    let e = file("e", load("e", &every, &json!({})) + &turns("e", 1), true);
+    assert_eq!(
+        rebuilt(&[&b, &one, &over_c, &e], &[]).unwrap(),
+        through("e", 3)
+    );
+    assert_eq!(lost(&[&b, &one, &over_c, &e], &[]), []);
+    // Nor is one of a run that ended well.
+    let ended = file("ended", c(1), true);
+    assert_eq!(lost(&[&b, &ended, &over_b], &[]), []);
+}
+
+/// **An open file that no later `load` says is over is refused**, whatever the
+/// order and the times of the files: a run still being written that is given
+/// before an older one, one whose next run is not among the inputs, and one
+/// that a `load` before it names. The name is read as the string it holds.
+///
+/// Perturbation: take any later `load`, or one before the run, and this fails.
+#[test]
+fn an_open_file_that_no_later_load_says_is_over_is_refused() {
+    let scratch = Scratch::new();
+    let every = every_kind();
+    let b = load("b", &every, &json!({})) + &turns("b", 1);
+    let open = scratch.write("open", &run_file(&b, false));
+    let next = |reset: &str| {
+        let record = load("d", &every, &json!({"reset": "here"})) + &turns("d", 1);
+        run_file(&record.replace(r#""here""#, reset), true)
+    };
+    for (reset, over) in [
+        (r#"{"prior_run":"b"}"#, true),
+        (r#"{"prior_run":"\u0062"}"#, true),
+        (r#"{"prior_run":"b","reason":"forced-unload"}"#, true),
+        (r#"{"prior_run":"c"}"#, false),
+        (r#"{"prior_run":7}"#, false),
+        (r#"{"reason":"no-clean-unload"}"#, false),
+        ("null", false),
+    ] {
+        let after = scratch.write("after", &next(reset));
+        match rebuilt(&[&open, &after], &[]) {
+            Ok(held) => assert!(over && held == through("d", 3), "{reset}: {held:?}"),
+            Err(why) => assert!(!over && why.contains("holds no `end`"), "{reset}: {why}"),
+        }
+        let why = rebuilt(&[&after, &open], &[]).unwrap_err();
+        assert!(why.contains("holds no `end`"), "{reset}: {why}");
+        let replay = ["--diagnostic", "--as", "other"];
+        let why = rebuilt(&[&open, &after], &replay).unwrap_err();
+        assert!(why.contains("holds no `end`"), "{reset}: {why}");
+    }
+}

@@ -1420,7 +1420,7 @@ cut it carries one run and its prompt (section 15).
 
 **A `load` after a crash names the changes it landed over its save point, and the rebuild
 follows them**, as of 2026-12-29 (`weaver-state-Spec` section 3.1 of WeaverAgent, whose
-code for it is not merged). Such a `load` holds `changes`, an object of `run`, `count` and
+code for it is WeaverAgent #971). Such a `load` holds `changes`, an object of `run`, `count` and
 `sequence`: the run of the last change landed, how many landed of the whole file, and the
 number of the last. It stands beside the `lineage`, or alone where no save point stood.
 
@@ -1438,6 +1438,12 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   that does not name the kind. The rule that names it is the opener's, and a run whose own
   rule carried no close has none of its closes cross, since its state held none.
 - **A crashed run's file may lack its `end`** (section 5).
+- **A crashed run counts only as far as a later `load` names it.** Where none does, nothing
+  of it is applied: it finished no turn, or the crash lost them, which can happen to a turn
+  that ended within milliseconds of it. **Each such finished turn is said**, in the
+  report's `turns_lost`: `run`, `turn`, the `sequence` of its close and a `note`. A turn past
+  the last change that a later `load` names is said the same way. It is said of a run whose
+  file holds no `end`, where the rebuild reaches past the turn, and not of a cut before it.
 
 **No real record holds `changes` yet**: every test of it reads a made-up one.
 
@@ -3119,7 +3125,13 @@ run's name, since two inputs may carry runs of one name. A copy without its
 `end` may be a run still being written, and closed runs are what these verbs read. **An
 ordinary `preload` takes a file with no `end` where a later `load` in its inputs names the
 run**, as of 2026-12-29, by its `changes` or its `lineage`: the run is over then, and the
-machine that went down with it wrote no `end`. A break in it is refused as before. A replay
+machine that went down with it wrote no `end`. **It is over too where a later `load` says so
+in its `reset`**, whose `prior_run` names the run that ended with no clean unload
+(`weaver-trace-Spec` section 3), and section 4 says what then counts. Neither the order of
+the files nor their `started` is taken for proof, since a run still being written looks the
+same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
+keeps on its own drive, so no clock decides it. Where the next run's file is not among the
+inputs, the open file is refused. A break in it is refused as before. A replay
 asks for the `end` still. A
 bare record has no `end` line, so the missing-end refusal is the feed form's alone.
 `compare-runs` answers incomparable over the same. Each would otherwise be correct to a
