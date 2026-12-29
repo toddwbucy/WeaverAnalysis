@@ -1,10 +1,12 @@
 //! `mark` and `marks`, per `weaver-analysis-Spec` section 14: what a person
 //! says of a turn, tied to it by its digest.
 
+use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use weaver_analysis::marks::{Says, kinds};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -548,4 +550,531 @@ fn a_line_that_is_no_mark_refuses_the_file() {
     let (lines, status) = judged(&[&scratch.write("none", "\n"), FIXTURE]);
     assert_eq!((lines.len(), status), (1, Some(0)));
     assert_eq!(lines[0]["marks"], 0);
+}
+
+const ROBIN: &str = "pe-0123456789abcdef";
+
+/// `mark` of the second run's first turn, with `input` on its standard input.
+fn told(says: &str, more: &[&str], input: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["mark", FIXTURE, "--run", SECOND, "--turn", "t-1"])
+        .args(["--as", says, "--by", "Robin"])
+        .args(more)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A verb that refuses before it reads closes the pipe under this.
+    let _ = child.stdin.take().unwrap().write_all(input);
+    child.wait_with_output().unwrap()
+}
+
+/// The line `mark` made of what was told it.
+fn made(says: &str, more: &[&str], input: &str) -> Value {
+    let mut all = vec!["--texts", "-"];
+    all.extend(more);
+    let out = told(says, &all, input.as_bytes());
+    assert!(out.status.success(), "{out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// **The table says each mark's button, whose place it takes and the words it
+/// takes**, in the order a page shows them, and each name is the one a line
+/// holds and `--as` takes.
+///
+/// Perturbation: change a word, a text or a rule of replacing, or reorder the
+/// rows, and this fails.
+#[test]
+fn the_table_of_marks_is_what_a_page_is_told() {
+    let text = |member: &str, words: &str| -> Value { json!({"member": member, "words": words}) };
+    let note = text("note", "Note");
+    let judgements = ["correct", "incorrect"];
+    assert_eq!(
+        serde_json::to_value(kinds()).unwrap(),
+        json!([
+            {"mark": "correct", "words": "Right", "replaces": judgements, "texts": [note]},
+            {"mark": "incorrect", "words": "Wrong", "replaces": judgements,
+             "texts": [note, text("right_answer", "The right answer")]},
+            {"mark": "should_have_looked", "words": "Should have looked",
+             "replaces": ["should_have_looked"],
+             "texts": [note, text("look_for", "What it should have looked for")]},
+            {"mark": "replay", "words": "Replay", "replaces": ["replay"], "texts": [note]},
+        ])
+    );
+    for kind in kinds() {
+        assert_eq!(json!(kind.mark), kind.mark.name());
+        assert_eq!(Says::named(kind.mark.name()), Some(kind.mark));
+    }
+}
+
+/// **A person's words and id are written as given and read back**, a word that
+/// begins with `--` among them.
+///
+/// Perturbation: drop one of the three members, trim a text, or put a text
+/// under another's member, and this fails.
+#[test]
+fn the_words_and_the_id_are_written_and_read_back() {
+    let wrong = made(
+        "incorrect",
+        &["--by-id", ROBIN],
+        "{\"note\": \"--not so\", \"right_answer\": \" Friday.\\n\"}\n",
+    );
+    assert_eq!(wrong["note"], "--not so");
+    assert_eq!(wrong["right_answer"], " Friday.\n");
+    assert_eq!(wrong["by_id"], ROBIN);
+    assert!(wrong.get("look_for").is_none());
+    let looked = made("should_have_looked", &[], r#"{"look_for": "the date"}"#);
+    assert_eq!(looked["look_for"], "the date");
+    for absent in ["note", "right_answer", "by_id"] {
+        assert!(looked.get(absent).is_none(), "{looked}");
+    }
+    let scratch = Scratch::new();
+    let file = scratch.write("marks", &format!("{wrong}\n{looked}\n"));
+    let (lines, status) = judged(&[&file, FIXTURE]);
+    assert_eq!((states(&lines), status), (vec!["standing"; 2], Some(0)));
+    assert_eq!((&lines[0]["mark"], &lines[1]["mark"]), (&wrong, &looked));
+    let out = told("correct", &["--note", "--not so"], b"");
+    assert!(refusal(&out).contains("mark takes"));
+}
+
+/// **An empty text, or one of white space, is as one not given**, and so is an
+/// object with none.
+///
+/// Perturbation: keep an empty text, or judge its size before its emptiness,
+/// and this fails.
+#[test]
+fn an_empty_text_is_as_one_not_given() {
+    let blank = " ".repeat(20_000);
+    for input in [
+        "{}".to_owned(),
+        r#"{"note": "", "right_answer": " \n\t "}"#.to_owned(),
+        json!({"note": blank, "right_answer": ""}).to_string(),
+    ] {
+        let line = made("incorrect", &[], &input);
+        assert!(line.get("note").is_none() && line.get("right_answer").is_none());
+    }
+}
+
+/// **`--texts` reads one object of the mark's texts and nothing else**, and no
+/// refusal repeats what the person typed. A mark taken back takes a note
+/// alone.
+///
+/// Perturbation: keep a repeated member's last value, stop at the object's
+/// end, pass over a member, or carry the parser's sentence, and this fails.
+#[test]
+fn what_is_not_one_object_of_the_mark_s_texts_is_refused() {
+    let dash = &["--texts", "-"][..];
+    let back = &["--texts", "-", "--withdraw"][..];
+    for (says, more, input, why) in [
+        (
+            "correct",
+            dash,
+            r#"{"right_answer": "SECRET"}"#,
+            "the mark correct does not take: it takes note",
+        ),
+        (
+            "incorrect",
+            dash,
+            r#"{"look_for": ""}"#,
+            "it takes note and right_answer",
+        ),
+        ("correct", dash, r#"{"SECRET": "x"}"#, "does not take"),
+        (
+            "correct",
+            dash,
+            r#"{"note": 7}"#,
+            "note in --texts is no string",
+        ),
+        ("correct", dash, r#"{"note": null}"#, "is no string"),
+        ("correct", dash, r#"{"note": ["SECRET"]}"#, "is no string"),
+        (
+            "correct",
+            dash,
+            r#"{"note": "SECRET", "note": "SECRET"}"#,
+            "holds note twice",
+        ),
+        (
+            "correct",
+            dash,
+            r#"{"note": "SECRET"} {}"#,
+            "not one JSON object",
+        ),
+        (
+            "correct",
+            dash,
+            r#"{"note": "SECRET"}x"#,
+            "not one JSON object",
+        ),
+        ("correct", dash, r#""SECRET""#, "not one JSON object"),
+        ("correct", dash, r#"["SECRET"]"#, "not one JSON object"),
+        ("correct", dash, "SECRET", "not one JSON object"),
+        ("correct", dash, "", "not one JSON object"),
+        (
+            "incorrect",
+            back,
+            r#"{"right_answer": "SECRET"}"#,
+            "a mark taken back does not take: it takes note",
+        ),
+        (
+            "correct",
+            &["--texts", "SECRET"],
+            "{}",
+            "--texts takes - alone",
+        ),
+        (
+            "correct",
+            &["--texts", "-", "--note", "SECRET"],
+            "{}",
+            "--note is not given beside --texts",
+        ),
+        ("correct", &["--texts", "-", "-"], "{}", "no record is -"),
+        ("correct", &["--texts"], "{}", "mark takes"),
+        (
+            "correct",
+            &["--texts", "-", "--texts", "-"],
+            "{}",
+            "mark takes",
+        ),
+        ("correct", &["--texts", "--withdraw"], "{}", "mark takes"),
+    ] {
+        let said = refusal(&told(says, more, input.as_bytes()));
+        assert!(said.contains(why), "{input} {more:?}: {said}");
+        assert!(!said.contains("SECRET"), "{said}");
+    }
+    let said = refusal(&told("correct", dash, b"{\"note\": \"\xff\"}"));
+    assert!(said.contains("not one JSON object"), "{said}");
+    let line = made("incorrect", &["--withdraw"], r#"{"note": "I misread"}"#);
+    assert_eq!(
+        (&line["note"], &line["withdrawn"]),
+        (&json!("I misread"), &json!(true))
+    );
+}
+
+/// **Each bound holds at its size and refuses one byte past it**: a text by
+/// either way in, all that is read, and a name. A text's size is its bytes.
+///
+/// Perturbation: move a bound by one, count characters, or judge the name
+/// before it is trimmed, and this fails.
+#[test]
+fn each_bound_holds_at_its_size_and_one_byte_past() {
+    let at = "\u{e9}".repeat(8192);
+    let past = format!("{at}x");
+    for member in ["note", "right_answer"] {
+        let line = made("incorrect", &[], &json!({member: at}).to_string());
+        assert_eq!(line[member], at.as_str());
+        let input = json!({member: past}).to_string();
+        let said = refusal(&told("incorrect", &["--texts", "-"], input.as_bytes()));
+        let why = format!("{member} is 16385 bytes, past the 16384");
+        assert!(said.contains(&why) && !said.contains('\u{e9}'), "{said}");
+    }
+    assert!(told("correct", &["--note", &at], b"").status.success());
+    let said = refusal(&told("correct", &["--note", &past], b""));
+    assert!(said.contains("note is 16385 bytes"), "{said}");
+
+    let padded = |bytes: usize| format!("{{}}{}", " ".repeat(bytes - 2));
+    made("correct", &[], &padded(262_144));
+    let input = padded(262_145);
+    let said = refusal(&told("correct", &["--texts", "-"], input.as_bytes()));
+    assert!(said.contains("past 262144 bytes"), "{said}");
+
+    let named = |by: &str| {
+        verb(&[
+            "mark", FIXTURE, "--run", SECOND, "--turn", "t-1", "--as", "correct", "--by", by,
+        ])
+    };
+    let name = "n".repeat(256);
+    assert!(named(&format!("  {name}  ")).status.success());
+    let said = refusal(&named(&format!("{name}n")));
+    assert!(said.contains("--by is 257 bytes, past the 256"), "{said}");
+    assert!(!said.contains("nnn"), "{said}");
+}
+
+/// **An endless input is not read to its end**: the verb takes one byte past
+/// the bound and refuses.
+///
+/// Perturbation: read the whole input before its size is judged, and this
+/// fails.
+#[test]
+fn an_endless_input_is_not_read_whole() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["mark", FIXTURE, "--run", SECOND, "--turn", "t-1"])
+        .args(["--as", "correct", "--by", "Robin", "--texts", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    let block = [b' '; 4096];
+    // Far past the bound and what a pipe holds, and still an end, so a verb
+    // that reads it all fails this and does not hang it.
+    let taken = (0..2048)
+        .take_while(|_| pipe.write_all(&block).is_ok())
+        .count();
+    drop(pipe);
+    let said = refusal(&child.wait_with_output().unwrap());
+    assert!(said.contains("past 262144 bytes"), "{said}");
+    assert!(taken < 2048, "all {taken} blocks were read");
+}
+
+/// **A `by_id` is `pe-` and sixteen lower-case hex digits**, and `mark` writes
+/// none of another form.
+///
+/// Perturbation: take any id, or one of upper case, and this fails.
+#[test]
+fn a_by_id_of_another_form_is_refused() {
+    let good = mark(
+        FIXTURE,
+        SECOND,
+        "t-1",
+        "correct",
+        "Robin",
+        &["--by-id", ROBIN],
+    );
+    let scratch = Scratch::new();
+    for odd in [
+        "pe-0123456789abcde",
+        "pe-0123456789abcdef0",
+        "pe-0123456789ABCDEF",
+        "pe-0123456789abcdeg",
+        "0123456789abcdef",
+        "pf-0123456789abcdef",
+        "",
+    ] {
+        let said = refusal(&told("correct", &["--by-id", odd], b""));
+        assert!(said.contains("--by-id is pe- and sixteen"), "{odd}: {said}");
+        let file = scratch.write("marks", &good.replace(ROBIN, odd));
+        let said = refusal(&verb(&["marks", &file, FIXTURE]));
+        assert!(said.contains("line 1 of the marks is no mark"), "{said}");
+        assert!(said.contains("its by_id is not pe-"), "{said}");
+    }
+    for usage in [&["--by-id"][..], &["--by-id", ROBIN, "--by-id", ROBIN]] {
+        assert!(refusal(&told("correct", usage, b"")).contains("mark takes"));
+    }
+}
+
+/// **A line with a text its mark does not take, or more than a note on a mark
+/// taken back, refuses the file**, and a member or a mark this program does
+/// not know says that a newer one may have written it. No size is judged.
+///
+/// Perturbation: read such a line, say "newer" of every refusal or of none, or
+/// hold a file to the bounds, and this fails.
+#[test]
+fn a_line_that_could_not_be_made_refuses_the_file() {
+    let scratch = Scratch::new();
+    let good: Value =
+        serde_json::from_str(&mark(FIXTURE, SECOND, "t-1", "correct", "Robin", &[])).unwrap();
+    let of = |members: Value| {
+        let mut line = good.clone();
+        for (name, value) in members.as_object().unwrap() {
+            line[name] = value.clone();
+        }
+        let file = scratch.write("marks", &format!("{good}\n{line}\n"));
+        verb(&["marks", &file, FIXTURE])
+    };
+    for (members, why, newer) in [
+        (
+            json!({"right_answer": "x"}),
+            "correct takes no right_answer",
+            false,
+        ),
+        (json!({"look_for": "x"}), "correct takes no look_for", false),
+        (
+            json!({"mark": "incorrect", "look_for": ""}),
+            "incorrect takes no look_for",
+            false,
+        ),
+        (
+            json!({"mark": "incorrect", "withdrawn": true, "right_answer": "x"}),
+            "takes a mark back holds a note alone",
+            false,
+        ),
+        (
+            json!({"mark": "should_have_looked", "withdrawn": true, "look_for": "x"}),
+            "holds a note alone",
+            false,
+        ),
+        (json!({"by_id": "pe-1"}), "its by_id is not", false),
+        (json!({"note": 7}), "invalid type", false),
+        (json!({"seen_by": "x"}), "unknown field `seen_by`", true),
+        (json!({"mark": "unsure"}), "unknown variant `unsure`", true),
+    ] {
+        let said = refusal(&of(members.clone()));
+        assert!(
+            said.contains("line 2 of the marks is no mark") && said.contains(why),
+            "{members}: {said}"
+        );
+        assert_eq!(
+            said.contains("a newer version of this program"),
+            newer,
+            "{said}"
+        );
+    }
+    let big = "x".repeat(20_000);
+    let out = of(json!({"note": big, "by": big, "withdrawn": false}));
+    assert!(out.status.success(), "{out:?}");
+    let out = of(json!({"mark": "correct", "withdrawn": true, "note": "no"}));
+    assert!(out.status.success(), "{out:?}");
+}
+
+/// **A file of the older form is answered as it was**: its lines as spelled,
+/// and no member a later form added.
+///
+/// Perturbation: write an absent member as null, or `elsewhere` where no run
+/// is asked, and this fails.
+#[test]
+fn an_older_file_is_answered_as_it_was() {
+    let made: Value =
+        serde_json::from_str(&mark(FIXTURE, SECOND, "t-1", "correct", "Robin", &[])).unwrap();
+    let sha = made["turn_sha256"].as_str().unwrap();
+    let old = format!(
+        r#"{{"session":"garden","run":"{SECOND}","turn":"t-1","turn_sha256":"{sha}","mark":"correct","note":"n","by":"Robin","at_wall_ms":5}}"#
+    );
+    let scratch = Scratch::new();
+    let file = scratch.write("marks", &format!("{old}\n"));
+    let out = verb(&["marks", &file, FIXTURE]);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains(&format!(r#""mark":{old},"exchange""#)),
+        "{text}"
+    );
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let keys =
+        |line: &Value| -> Vec<String> { line.as_object().unwrap().keys().cloned().collect() };
+    assert_eq!(
+        keys(&lines[0]),
+        ["at", "exchange", "header", "line", "mark", "state"]
+    );
+    assert_eq!(
+        keys(&lines[1]),
+        [
+            "file",
+            "line",
+            "marks",
+            "refused",
+            "replaced",
+            "standing",
+            "withdrawn"
+        ]
+    );
+}
+
+/// **A mark with an id is that person's under any name**, and one without is
+/// its name's: the two are never one person, however a name is spelled.
+///
+/// Perturbation: judge a person by name where there is an id, or join an id
+/// and a name spelled alike, and this fails.
+#[test]
+fn an_id_is_a_person_under_any_name() {
+    let of = |says: &str, by: &str, more: &[&str]| mark(FIXTURE, SECOND, "t-1", says, by, more);
+    let id = &["--by-id", ROBIN][..];
+    let text = [
+        of("correct", "Robin", id),
+        of("incorrect", "Rob", id),
+        of("incorrect", "Robin Q", &["--by-id", ROBIN, "--withdraw"]),
+        of("correct", "Robin", id),
+        of("correct", "Robin", &[]),
+        of("correct", ROBIN, &[]),
+        of("incorrect", "Robin", &["--by-id", "pe-fedcba9876543210"]),
+        of("correct", "Robin", &["--withdraw"]),
+    ]
+    .concat();
+    let scratch = Scratch::new();
+    let (lines, status) = judged(&[&scratch.write("marks", &text), FIXTURE]);
+    assert_eq!(status, Some(0), "{lines:?}");
+    assert_eq!(
+        states(&lines),
+        [
+            "replaced",
+            "replaced",
+            "withdrawn",
+            "standing",
+            "replaced",
+            "standing",
+            "standing",
+            "withdrawn",
+        ]
+    );
+}
+
+/// **`--run` keeps the answer to one run's marks**: the others are counted and
+/// neither judged nor refused, and a line keeps its place in the file. The
+/// file is still read whole.
+///
+/// Perturbation: judge the other run's marks, count them in `marks`, number
+/// the lines anew, or pass over a bad line of another run, and this fails.
+#[test]
+fn an_ask_of_one_run_passes_over_the_others() {
+    let scratch = Scratch::new();
+    let other = mark(FIXTURE, FIRST, "t-1", "correct", "Robin", &[]);
+    let mut stale: Value = serde_json::from_str(&other).unwrap();
+    stale["turn_sha256"] = "00".into();
+    stale["by"] = "Alex".into();
+    let own = mark(FIXTURE, SECOND, "t-1", "correct", "Robin", &[]);
+    let file = scratch.write("marks", &format!("{stale}\n{other}{own}"));
+    assert_eq!(judged(&[&file, FIXTURE]).1, Some(1));
+    let (lines, status) = judged(&[&file, FIXTURE, "--run", SECOND]);
+    assert_eq!(status, Some(0), "{lines:?}");
+    assert_eq!(states(&lines), ["standing"]);
+    assert_eq!(lines[0]["at"], 3);
+    assert_eq!(lines[0]["header"]["runs"], json!([SECOND]));
+    assert_eq!(lines[0]["header"]["facts"].as_array().unwrap().len(), 1);
+    let total = &lines[1];
+    assert_eq!(
+        [
+            &total["marks"],
+            &total["standing"],
+            &total["refused"],
+            &total["elsewhere"]
+        ],
+        [&json!(1), &json!(1), &json!(0), &json!(2)]
+    );
+    let (lines, status) = judged(&["--run", FIRST, &file, FIXTURE]);
+    assert_eq!(status, Some(1));
+    assert_eq!(states(&lines), ["refused", "standing"]);
+    assert_eq!(lines[2]["elsewhere"], 1);
+
+    let none = scratch.write("none", "");
+    let (lines, _) = judged(&[&none, FIXTURE, "--run", FIRST]);
+    assert_eq!(lines[0]["elsewhere"], 0);
+    let said = refusal(&verb(&["marks", &file, FIXTURE, "--run", "gone"]));
+    assert!(said.contains("the records hold no run gone"), "{said}");
+    let bad = scratch.write("bad", &format!("{own}{}", other.replace("correct", "x")));
+    let said = refusal(&verb(&["marks", &bad, FIXTURE, "--run", SECOND]));
+    assert!(said.contains("line 2 of the marks"), "{said}");
+    for usage in [
+        &["--run"][..],
+        &["--run", "--brief"],
+        &["--run", FIRST, "--run", FIRST],
+        &["--brief", "--brief"],
+        &["--turn", "t-1"],
+    ] {
+        let mut all = vec!["marks", file.as_str(), FIXTURE];
+        all.extend(usage);
+        assert!(refusal(&verb(&all)).contains("marks takes"), "{usage:?}");
+    }
+}
+
+/// **`--brief` leaves the turn out of every line**, and nothing else.
+///
+/// Perturbation: keep `exchange` on a line, or drop another member, and this
+/// fails.
+#[test]
+fn a_brief_answer_holds_no_turn() {
+    let scratch = Scratch::new();
+    let text = mark(FIXTURE, FIRST, "t-2", "correct", "Robin", &[])
+        + &mark(FIXTURE, SECOND, "t-2", "replay", "Robin", &[]);
+    let file = scratch.write("marks", &text);
+    let (mut whole, _) = judged(&[&file, FIXTURE]);
+    let (brief, status) = judged(&[&file, FIXTURE, "--brief"]);
+    assert_eq!(status, Some(0));
+    for line in &mut whole[..2] {
+        assert!(line.as_object_mut().unwrap().remove("exchange").is_some());
+    }
+    assert_eq!(whole, brief);
 }

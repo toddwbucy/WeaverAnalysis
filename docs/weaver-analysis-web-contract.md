@@ -612,7 +612,15 @@ added and never changed.
 - **Its status is 1 where a mark is refused**, with its lines written, so a reader reads
   the lines and not the status alone. Where nothing is on the standard output the verb
   itself refused.
-- **`by` is the name the page gives.** The emitter takes none from its machine.
+- **`by` is the name the page gives.** The emitter takes none from its machine. **`by_id`,
+  added 2026-12-29, is the person's number**, `pe-` and sixteen of `0` to `9` and `a` to
+  `f`, given with `--by-id`. Where a mark has one it is that person's under any name. One
+  without is its name's, and the two are never taken for one person.
+- **`right_answer` on `incorrect` and `look_for` on `should_have_looked`, added
+  2026-12-29**, hold the person's words apart from the `note`. `mark --texts -` takes all
+  three from standard input, as one JSON object, and no refusal repeats them.
+- **`marks --run <run>`, added 2026-12-29, judges one run's marks** and counts the others as
+  `elsewhere` on the `total` line, which is there only then. `--brief` leaves out `exchange`.
 
 ### 2.7 A replay, planned
 
@@ -625,6 +633,9 @@ is a sentence for a person. Its status is 1 where one is refused, with its lines
 - **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
   opened under from an earlier run. Its election names `recall`'s `seated` too.
 - **`derive` takes `--through <run>:<turn>`**, added.
+- **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
+  marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
+  one replay of a `--turn` has the `--as` session as its own.
 
 ### 2.8 What a page asks, and what it is told
 
