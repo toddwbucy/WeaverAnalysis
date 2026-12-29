@@ -12,7 +12,7 @@
 //! `loop.ask` of `query` that names the docs search, whose name the caller
 //! gives. The shapes are WeaverAgent's at `3d54fb6d`: `ToolOutcome` in
 //! `crates/weaver-types/src/wire.rs`, `weaver-gate-runner-contract` section
-//! 3 and `weaver-harness-loop-contract` section 2.2.
+//! 3 and `weaver-coordinator-loop-contract` section 2.2.
 //!
 //! **A `false` is written only where the record can say no.** A stage a
 //! line of the turn shows is `true`. One no line shows is `false` only where

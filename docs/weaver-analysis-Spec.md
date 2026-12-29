@@ -83,7 +83,7 @@ diagnostic load, below.
 Thirty-six rows for the thirty-six files the tree holds: `src/lib.rs` and the
 thirty-four modules it declares beside itself, thirty-five library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
-`weaver-harness-Spec` section 1 states. Sections 3 and 4 argue the selection and
+`weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
 
 **The diagnostic half drives a diagnostic load.** Diagnostic mode is a mode of the same
@@ -205,7 +205,7 @@ hand-written text. Its tests take the parser to read a derived declaration back.
 manifest.** This crate stands outside the agent, per the charter's section 1, and
 both of its seams draw their whole vocabulary from documents rather than from
 types: `weaver-analysis-state-contract` draws the election and the distillate from
-`weaver-harness-state-contract` and the event names from `weaver-trace`, and every
+`weaver-coordinator-state-contract` and the event names from `weaver-trace`, and every
 one of those crosses this crate's wire as JSON the record already spells.
 `weaver-analysis-web-contract` draws the same way from papers of its own, one of
 them `weaver-types-Spec` section 4.4 for the resident count, and **a draw from a
@@ -1133,7 +1133,7 @@ destination, and declaration derivation uses that same explicit name. Source run
 turn, and sequence remain recorded facts.
 
 **The election names what the harness's open reads as well, as of 2026-09-06**, per
-`weaver-state-PRD` section 4 and `weaver-harness-Spec` section 2: a session standing
+`weaver-state-PRD` section 4 and `weaver-coordinator-Spec` section 2: a session standing
 from a preloaded record asks the store for its seated prefix and its conversation, the
 `identity` and `recall` asks, and rebuilds each
 message from
@@ -1166,7 +1166,7 @@ to: analysis-election-declares-what-follows
 ```
 
 **A distillate is the envelope whole and the elected pairs beside it, each value as
-the record spelled it.** The shape is `weaver-harness-state-contract`'s, drawn by
+the record spelled it.** The shape is `weaver-coordinator-state-contract`'s, drawn by
 this crate's own contract rather than restated, and the projection reaches it by
 splicing raw payload text rather than re-encoding a parsed value. **That is what
 makes the preload's indistinguishability claim true rather than approximate**: a
@@ -2546,7 +2546,7 @@ two composers do. This is the laid-loop rule.
 - `loops` stands on the `load` after `composer`: an array in name order, each loop an
   object of `name`, `file`, `sha256` and `max_decodes` (`weaver-trace-Spec` section 3;
   `LaidLoopIdentity` in `crates/weaver-trace/src/event.rs`). The harness copies each from
-  the enter, in the enter's order (`crates/weaver-harness/src/lifecycle.rs`).
+  the enter, in the enter's order (`crates/weaver-coordinator/src/lifecycle.rs`).
 - The harness refuses an enter whose loops are more than 8, are out of name order, name
   one twice, or hold a name or a cap out of its grammar, a `sha256` that is not 64
   lower-case hexadecimal characters, or an empty `file` (`loops_admitted` in
@@ -2559,7 +2559,7 @@ two composers do. This is the laid-loop rule.
   first by name otherwise. From the loop seam's version 6 a turn's loop is its route's,
   which names it by name, and the harness counts a loop's `decode` and `translate` asks
   against that loop's `max_decodes`. Before that version the harness writes every laid
-  loop and launches the composer's alone (`weaver-harness-Spec` section 2.5).
+  loop and launches the composer's alone (`weaver-coordinator-Spec` section 2.5).
 - Two records of the agent's held here carry the member: each of the two socket
   recordings (`tests/fixtures/recording-*.ndjson`) decodes to a run whose `load` lays
   one loop, of those four members and no other. Until this date the line of section 2
@@ -2845,7 +2845,7 @@ as of 2026-12-22**, for the bare harness baseline: `input_count`, the number of
 identifiers in the measurement's `input_tokens`, and `prefill_ns` and `decode_ns`, its
 `timings` spliced as the record spelled them, decimal strings. `input_tokens` is what the
 generation prefilled, the turn's delta: the seam is append-only, and `model.request`'s
-`rendered` is that delta (`weaver-harness-trace-contract`). So `input_count` is not the
+`rendered` is that delta (`weaver-coordinator-trace-contract`). So `input_count` is not the
 context's size. The members ride the transcript and not the `signals` summary, because
 the transcript line already carries `finish` and `output_count` and names its turn, and
 the summary's members are the ones Weaver Web keys its rows on (web contract section
@@ -4089,7 +4089,7 @@ trace dependency, rather than through a new link from this crate.
   not in this repository, and each table is written in the test.
 - A turn's stages are counted from the trace (`tests/stages.rs`, section 12), as of
   2026-12-26, over records built in the test to `weaver-trace-Spec` section 3,
-  `weaver-harness-loop-contract` section 2.2 and `weaver-gate-runner-contract` section 3.
+  `weaver-coordinator-loop-contract` section 2.2 and `weaver-gate-runner-contract` section 3.
   No real trace that holds a query or a tool call is read:
   - the three stages are read for each turn and totalled for the run, each by itself,
     and every such line says each stage's road, watched to fail when an answer with no
@@ -4372,7 +4372,7 @@ in `src/clear.rs`, `src/project.rs` and `src/transcript.rs`, and 8.7 names its
 instruments.
 
 **WeaverAgent #814, merged 2026-12-16, moves these records to the loop contract's
-version 6**, the loops by source (`weaver-harness-loop-contract` section 2.5 and
+version 6**, the loops by source (`weaver-coordinator-loop-contract` section 2.5 and
 `weaver-trace-Spec` section 3). A turn's loop is the one its source's route names, and
 the record changes in five places. 8.1 and 8.3 state the changed shapes. The code that
 reads them was written on 2026-12-16 in `src/clear.rs` and `src/transcript.rs`.
@@ -4427,7 +4427,7 @@ an unload drops the answer. It stands before the run's `save_point` and `unload`
 the person to rephrase does so in its reply. The transcript no longer names its
 `in_a_row`, and it ignores a member it does not name, so a record that held one would
 not show it. **A `tripwire` or `hold` ask's own `loop.ask` stands after the hold's end**
-(`weaver-harness-loop-contract` section 2.5, rows 14 and 15), so the hold's rule below
+(`weaver-coordinator-loop-contract` section 2.5, rows 14 and 15), so the hold's rule below
 needs no change.
 
 **What `transcript` shows.** One line per record, in landing order beside the run's
@@ -4759,7 +4759,7 @@ text answers it, and this section was revised to the answer.
 
 Two findings of this seat's review of WeaverAgent #810 were also met before it merged: a
 replay sets aside `match`'s `translate_ns` with the other clock values
-(`weaver-harness-loop-contract` section 6, step 1), and VB-TIME's figure subtracts
+(`weaver-coordinator-loop-contract` section 6, step 1), and VB-TIME's figure subtracts
 `translate_ns`, with `started_ns` taken before the adapter's decode.
 
 ### 8.7 What the code act here must catch
@@ -4887,7 +4887,7 @@ the preloaded `turn.started` pairs.
 of its own at its run's level, carrying `channel`, `conversation` and `uid`, a `null`
 included. **A turnless `conversation.set` may stand between a `held` and its end**,
 and 8.1's rule reads it clean. One that names a turn is refused there, since the kind is
-turnless. `weaver-admin-harness-contract` section 3 has the harness author one when it
+turnless. `weaver-admin-coordinator-contract` section 3 has the harness author one when it
 takes a change "at rest or a turn in flight", and a held turn is in flight. It is the
 channel's record, not the held turn's own, so "the turn authors nothing of its own"
 stands. **The question is settled by WeaverAgent #822** (2026-12-16): its
@@ -4982,7 +4982,7 @@ to: analysis-turn-keys-cross
 
 **A loop adds, changes or removes one row of the agent's declared tables** by the ask
 `change_state`, as of WeaverAgent #953 (`weaver-trace-Spec` section 3 and
-`weaver-harness-loop-contract` section 2.2). An add is recorded as a `state.append`, the
+`weaver-coordinator-loop-contract` section 2.2). An add is recorded as a `state.append`, the
 first that is written. The other two have a kind each, `state.change` and
 `state.remove`, with one payload: `table`, `write`, the prepared write's name, `values`,
 `before`, which is the whole old row, `origin`, and `derived_from`.
@@ -5866,7 +5866,7 @@ The shapes are read from `toddwbucy/WeaverAgent` at commit
 - `weaver-trace-Spec` section 3: a `loop.ask`'s payload holds `ask`, the ask's name,
   `tag`, and the ask's `arguments` and `value`, each whole or, where the line would pass
   1 MiB, as a digest and a length. The recorder refuses one with no turn;
-- `weaver-harness-loop-contract` section 2.2, row 10: a `query` ask's `arguments` are
+- `weaver-coordinator-loop-contract` section 2.2, row 10: a `query` ask's `arguments` are
   `name`, the name of a query the agent's laid schema declares, and `params`. Its `value`
   is `null` where the member did not answer or the pass had halted, `{"refused": r}`
   where the member refused, an unknown name among its grounds, and otherwise

@@ -385,7 +385,7 @@ fn paired<'a>(
 ///
 /// **Every laid loop has to agree, matched by its name and compared by its
 /// sha256**, on the planning seat's ruling of that date. A route names the
-/// loop a turn runs under by its name (`weaver-harness-Spec` section 2.5 at
+/// loop a turn runs under by its name (`weaver-coordinator-Spec` section 2.5 at
 /// the commit [`Laid::of`] names), so a name laid on one side alone parts the
 /// two, though its bytes stand under another name on the other.
 ///
