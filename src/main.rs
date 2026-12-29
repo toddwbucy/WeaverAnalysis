@@ -649,9 +649,24 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         marks.push(marked);
     }
     // **A crashed run's file may lack its `end`**, as of 2026-12-29: a later
-    // `load` that names the run proves it over. A replay asks for the `end`.
+    // `load` that names the run proves it over, and so does one of a run whose
+    // file began later. A replay asks for the `end`.
+    let began = |run: &str| {
+        let held = |whole: &&weaver_analysis::input::Whole| {
+            whole.entry.runs.iter().any(|name| name == run)
+        };
+        let report = wholes.iter().find(held)?.entry.report.as_ref()?;
+        report.run.as_ref().map(|run| run.started.as_str())
+    };
     let open = wholes.iter().map(|whole| &whole.entry).filter(|entry| {
-        let over = |run: &String| weaver_analysis::lineage::is_over(&events, run);
+        let over = |run: &String| {
+            let later = |by: &str| match (began(run), began(by)) {
+                (Some(run), Some(by)) => weaver_analysis::lineage::began_before(run, by),
+                _ => false,
+            };
+            weaver_analysis::lineage::is_over(&events, run)
+                || weaver_analysis::lineage::is_followed(&events, run, later)
+        };
         diagnostic || entry.runs.is_empty() || !entry.runs.iter().all(over)
     });
     if let Some(why) = weaver_analysis::input::refusal(open, "preload", true) {
@@ -720,6 +735,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             let lost = lost_in(&events, &plan);
             if !lost.is_empty() {
                 report["state_lost"] = lost.into();
+            }
+            let turns = turns_lost_in(&events, &plan, &wholes);
+            if !turns.is_empty() {
+                report["turns_lost"] = turns.into();
             }
             eprintln!("{report}");
             // **Each line is counted beside what its own event carried**, per
@@ -1731,6 +1750,48 @@ fn lost_in(
         })
     };
     carried.into_iter().filter_map(said).collect()
+}
+
+/// The finished turns that a crash lost, of each run whose file holds no
+/// `end`, where the rebuild reaches past them and carries nothing of them.
+fn turns_lost_in(
+    events: &[weaver_analysis::Event],
+    plan: &weaver_analysis::selection::Prepared,
+    wholes: &[weaver_analysis::input::Whole],
+) -> Vec<serde_json::Value> {
+    let Some(last) = plan.events.last() else {
+        return Vec::new();
+    };
+    let reached = events
+        .iter()
+        .take_while(|event| !std::ptr::eq(*event, *last));
+    let passed: std::collections::BTreeSet<(&str, &str)> = reached
+        .map(|event| (&*event.envelope.run, &*event.envelope.sequence))
+        .collect();
+    let open = wholes.iter().filter(|whole| {
+        let report = whole.entry.report.as_ref();
+        report.is_some_and(|report| report.end.is_none())
+    });
+    open.flat_map(|whole| &whole.entry.runs)
+        .flat_map(|run| weaver_analysis::lineage::lost_turns(events, run))
+        .filter(|lost| passed.contains(&(&*lost.run, &*lost.sequence)))
+        .filter(|lost| {
+            let same = |event: &&weaver_analysis::Event| {
+                event.envelope.run == lost.run && event.envelope.turn.as_ref() == Some(&lost.turn)
+            };
+            !plan.events.iter().any(same)
+        })
+        .map(|lost| {
+            let mut line = serde_json::json!(lost);
+            line["note"] = format!(
+                "run {} finished turn {}, and no later run began with it, so the agent went on \
+                 without it and this rebuild leaves it out",
+                lost.run, lost.turn
+            )
+            .into();
+            line
+        })
+        .collect()
 }
 
 /// The records a plan is made over: the events as one record, and for each

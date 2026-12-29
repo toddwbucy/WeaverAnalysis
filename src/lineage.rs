@@ -27,7 +27,7 @@
 //! **A diagnostic preload does not come here.** It is the replay's input, and
 //! the replay reads the record as recorded.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::record::{Event, value_at};
 
@@ -87,6 +87,72 @@ pub fn is_over(events: &[Event], run: &str) -> bool {
         .filter(|event| event.envelope.kind == "load")
         .filter_map(|load| named(load).ok())
         .any(|(lineage, changes)| [lineage, changes].iter().flatten().any(|by| by.run == run))
+}
+
+/// Whether another run of the same session loaded after all of `run`, so it is
+/// over though no later `load` names it: it left no finished turn, or lost
+/// them. **`started_later` says whether the files prove that order**, since a
+/// run still being written, given before an older one, would look the same.
+pub fn is_followed(events: &[Event], run: &str, started_later: impl Fn(&str) -> bool) -> bool {
+    let Some(last) = events.iter().rposition(|event| event.envelope.run == run) else {
+        return false;
+    };
+    let session = &events[last].envelope.session;
+    events[last..]
+        .iter()
+        .map(|event| &event.envelope)
+        .any(|by| {
+            by.kind == "load" && by.run != run && by.session == *session && started_later(&by.run)
+        })
+}
+
+/// Whether the first of two files began before the second, by the time each
+/// says of itself. `false` where the two cannot be told apart.
+pub fn began_before(first: &str, second: &str) -> bool {
+    // To the second first, since a fraction may be spelled at any length.
+    match (first.get(..19), second.get(..19)) {
+        (Some(one), Some(other)) if first.ends_with('Z') && second.ends_with('Z') => {
+            one < other || (one == other && first.len() == second.len() && first < second)
+        }
+        _ => false,
+    }
+}
+
+/// A finished turn of a crashed run that no later `load` names, so the agent
+/// went on without it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LostTurn {
+    pub run: String,
+    pub turn: String,
+    /// Its close's.
+    pub sequence: String,
+}
+
+/// The finished turns of `run` past what every later `load` names of it.
+pub fn lost_turns(events: &[Event], run: &str) -> Vec<LostTurn> {
+    let last = events.iter().rposition(|event| event.envelope.run == run);
+    let kept = events[last.unwrap_or(events.len())..]
+        .iter()
+        .filter(|event| event.envelope.kind == "load")
+        .filter_map(|load| named(load).ok())
+        .flat_map(|(lineage, changes)| [lineage, changes])
+        .flatten()
+        .filter(|by| by.run == run)
+        .map(|by| by.sequence)
+        .max();
+    let closes = events
+        .iter()
+        .filter(|event| event.envelope.run == run && event.envelope.kind == "turn.closed")
+        .filter(|event| event.ordinal() > kept);
+    closes
+        .filter_map(|event| {
+            Some(LostTurn {
+                run: run.to_owned(),
+                turn: event.envelope.turn.clone()?,
+                sequence: event.envelope.sequence.clone(),
+            })
+        })
+        .collect()
 }
 
 /// The events on the chain of the selected prefix's last event, in the

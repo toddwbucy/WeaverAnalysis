@@ -1065,6 +1065,12 @@ means that nothing was landed, or an emitter older than that date. An ordinary `
 takes such a crashed run's file without its `end`, where the file of the later run is given
 after it.
 
+**So is `turns_lost`, as of 2026-12-29** (`weaver-analysis-Spec` section 4), a list in the
+report that an ordinary `preload` writes to standard error: each finished turn of a crashed
+run that no later run began with, by `run`, `turn` and `sequence`, with a `note`. The rebuild
+leaves it out, since the agent went on without it. Its absence means that no such turn was
+passed over, or an emitter older than that date.
+
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction
 of the ask in section 3, which is why it is named there rather than
