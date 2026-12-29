@@ -22,11 +22,93 @@ pub enum Says {
     Replay,
 }
 
+/// A person's words that a mark may carry: its member, in a line of the file
+/// and in `--texts`, and what to call its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Text {
+    pub member: &'static str,
+    pub words: &'static str,
+}
+
+const NOTE: Text = Text {
+    member: "note",
+    words: "Note",
+};
+const RIGHT_ANSWER: Text = Text {
+    member: "right_answer",
+    words: "The right answer",
+};
+const LOOK_FOR: Text = Text {
+    member: "look_for",
+    words: "What it should have looked for",
+};
+
+/// One row of the table of marks, as a page is told of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Kind {
+    pub mark: Says,
+    /// What its button says.
+    pub words: &'static str,
+    /// The marks whose place it takes, its own among them.
+    pub replaces: Vec<Says>,
+    pub texts: &'static [Text],
+}
+
+/// The table of marks, in the order a page shows them.
+pub fn kinds() -> Vec<Kind> {
+    Says::ALL
+        .into_iter()
+        .map(|mark| Kind {
+            mark,
+            words: mark.words(),
+            replaces: Says::ALL
+                .into_iter()
+                .filter(|other| other.question() == mark.question())
+                .collect(),
+            texts: mark.texts(),
+        })
+        .collect()
+}
+
 impl Says {
+    pub const ALL: [Says; 4] = [
+        Says::Correct,
+        Says::Incorrect,
+        Says::ShouldHaveLooked,
+        Says::Replay,
+    ];
+
     pub const NAMES: &str = "correct, incorrect, should_have_looked or replay";
 
     pub fn named(name: &str) -> Option<Self> {
         serde_json::from_value(name.into()).ok()
+    }
+
+    /// The name a line holds, as serialized.
+    pub fn name(self) -> &'static str {
+        match self {
+            Says::Correct => "correct",
+            Says::Incorrect => "incorrect",
+            Says::ShouldHaveLooked => "should_have_looked",
+            Says::Replay => "replay",
+        }
+    }
+
+    fn words(self) -> &'static str {
+        match self {
+            Says::Correct => "Right",
+            Says::Incorrect => "Wrong",
+            Says::ShouldHaveLooked => "Should have looked",
+            Says::Replay => "Replay",
+        }
+    }
+
+    pub fn texts(self) -> &'static [Text] {
+        match self {
+            Says::Correct | Says::Replay => &[NOTE],
+            Says::Incorrect => &[NOTE, RIGHT_ANSWER],
+            Says::ShouldHaveLooked => &[NOTE, LOOK_FOR],
+        }
     }
 
     /// The question it answers: one person's later answer to one question of
@@ -59,11 +141,175 @@ pub struct Mark {
     pub withdrawn: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What the person says the answer should have been.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_answer: Option<String>,
+    /// What the person says should have been looked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look_for: Option<String>,
     /// A name the caller gave.
     pub by: String,
+    /// The person, where the caller knows them past their name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_id: Option<String>,
     pub at_wall_ms: u64,
 }
 crate::record::object_only!(Mark, serialize);
+
+/// Who made a mark. **An id and a name are never one person**, however a name
+/// is spelled, and a person with an id is that one under any name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Person<'a> {
+    Id(&'a str),
+    Name(&'a str),
+}
+
+impl Mark {
+    fn person(&self) -> Person<'_> {
+        match &self.by_id {
+            Some(id) => Person::Id(id),
+            None => Person::Name(self.by.trim()),
+        }
+    }
+
+    /// Why a line that reads is still no mark. **Sizes are not judged here**:
+    /// a bound binds what is made, and a file made is read.
+    fn unfit(&self) -> Option<String> {
+        for (text, given) in [
+            (RIGHT_ANSWER, &self.right_answer),
+            (LOOK_FOR, &self.look_for),
+        ] {
+            if given.is_none() {
+                continue;
+            }
+            if !self.mark.texts().contains(&text) {
+                return Some(format!(
+                    "the mark {} takes no {}",
+                    self.mark.name(),
+                    text.member
+                ));
+            }
+            if self.withdrawn {
+                return Some("a line that takes a mark back holds a note alone".into());
+            }
+        }
+        match &self.by_id {
+            Some(id) if !is_person_id(id) => Some(format!("its by_id is not {PERSON_ID}")),
+            _ => None,
+        }
+    }
+}
+
+/// The form of a `by_id`, for a refusal.
+pub const PERSON_ID: &str = "pe- and sixteen of 0-9 a-f";
+
+pub fn is_person_id(id: &str) -> bool {
+    id.strip_prefix("pe-").is_some_and(|rest| {
+        rest.len() == 16 && rest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// The bounds on what a mark is made of, in bytes: one text, all that
+/// `--texts -` reads, and a name.
+pub const TEXT_BOUND: usize = 16 * 1024;
+pub const INPUT_BOUND: usize = 256 * 1024;
+pub const BY_BOUND: usize = 256;
+
+/// The words a person gives with a mark.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Words {
+    pub note: Option<String>,
+    pub right_answer: Option<String>,
+    pub look_for: Option<String>,
+}
+
+/// A text as a mark holds it: none where it is empty or only white space, and
+/// refused past its bound. The refusal never repeats the text.
+pub fn text_of(member: &str, text: &str) -> Result<Option<String>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    if text.len() > TEXT_BOUND {
+        return Err(format!(
+            "{member} is {} bytes, past the {TEXT_BOUND} that one text may be",
+            text.len()
+        ));
+    }
+    Ok(Some(text.to_owned()))
+}
+
+/// The members of an object in their order, a repeated one among them, which
+/// a map would silently keep once.
+struct Members(Vec<(String, serde_json::Value)>);
+
+impl<'de> Deserialize<'de> for Members {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Object;
+        impl<'de> serde::de::Visitor<'de> for Object {
+            type Value = Members;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Members, A::Error> {
+                let mut members = Vec::new();
+                while let Some(member) = map.next_entry()? {
+                    members.push(member);
+                }
+                Ok(Members(members))
+            }
+        }
+        from.deserialize_map(Object)
+    }
+}
+
+/// The words of what `--texts -` read, for a mark or for taking one back,
+/// which takes a `note` alone. **No refusal repeats what was read**, so none
+/// carries the parser's own sentence or a member's name the mark has not.
+pub fn words(input: &[u8], mark: Says, withdrawn: bool) -> Result<Words, String> {
+    if input.len() > INPUT_BOUND {
+        return Err(format!(
+            "the standard input of --texts is past {INPUT_BOUND} bytes"
+        ));
+    }
+    let Members(members) = serde_json::from_slice(input)
+        .map_err(|_| "the standard input of --texts is not one JSON object".to_owned())?;
+    let taken: &[Text] = if withdrawn { &[NOTE] } else { mark.texts() };
+    let mut seen: Vec<&str> = Vec::new();
+    let mut words = Words::default();
+    for (name, value) in &members {
+        let Some(text) = taken.iter().find(|text| text.member == name) else {
+            let takes: Vec<&str> = taken.iter().map(|text| text.member).collect();
+            let of = if withdrawn {
+                "a mark taken back".to_owned()
+            } else {
+                format!("the mark {}", mark.name())
+            };
+            return Err(format!(
+                "--texts holds a member that {of} does not take: it takes {}",
+                takes.join(" and ")
+            ));
+        };
+        if seen.contains(&text.member) {
+            return Err(format!("--texts holds {} twice", text.member));
+        }
+        seen.push(text.member);
+        let value = value
+            .as_str()
+            .ok_or_else(|| format!("{} in --texts is no string", text.member))?;
+        let given = text_of(text.member, value)?;
+        if *text == NOTE {
+            words.note = given;
+        } else if *text == RIGHT_ANSWER {
+            words.right_answer = given;
+        } else {
+            words.look_for = given;
+        }
+    }
+    Ok(words)
+}
 
 /// What became of a mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -121,6 +367,30 @@ impl<'a> Turns<'a> {
         held
     }
 
+    /// Why the records do not hold the run, or the turn of it.
+    pub fn named(&self, run: &str, turn: Option<&str>) -> Result<(), String> {
+        match turn {
+            Some(turn) => self.turn_of(run, turn).map(drop),
+            None => self.session_of(run).map(drop),
+        }
+    }
+
+    fn session_of(&self, run: &str) -> Result<Option<&'a str>, String> {
+        self.runs
+            .get(run)
+            .copied()
+            .ok_or_else(|| format!("the records hold no run {run}"))
+    }
+
+    fn turn_of(&self, run: &str, turn: &str) -> Result<(&'a Exchange, Option<&'a str>), String> {
+        let session = self.session_of(run)?;
+        let held = self
+            .turns
+            .get(&(run, turn))
+            .ok_or_else(|| format!("run {run} holds no turn {turn}"))?;
+        Ok((held, session))
+    }
+
     /// The turn, with its run's session and its digest, or why it can hold no
     /// mark.
     pub fn held(
@@ -128,16 +398,9 @@ impl<'a> Turns<'a> {
         run: &str,
         turn: &str,
     ) -> Result<(&'a Exchange, Option<&'a str>, &'a str), String> {
-        let session = self
-            .runs
-            .get(run)
-            .ok_or_else(|| format!("the records hold no run {run}"))?;
-        let held = self
-            .turns
-            .get(&(run, turn))
-            .ok_or_else(|| format!("run {run} holds no turn {turn}"))?;
+        let (held, session) = self.turn_of(run, turn)?;
         match &held.turn_sha256 {
-            Some(sha) => Ok((held, *session, sha)),
+            Some(sha) => Ok((held, session, sha)),
             None if held.closed.is_none() => Err(format!("turn {turn} of run {run} has not ended")),
             None => Err(format!(
                 "turn {turn} of run {run} is not whole in the records, or stands there twice, so \
@@ -181,8 +444,22 @@ pub fn read(text: &str) -> Result<Vec<(usize, Mark, &str)>, String> {
         if line.trim().is_empty() {
             continue;
         }
-        let mark: Mark = serde_json::from_str(line)
-            .map_err(|why| format!("line {} of the marks is no mark: {why}", at + 1))?;
+        let no_mark = |why: String| format!("line {} of the marks is no mark: {why}", at + 1);
+        let mark: Mark = serde_json::from_str(line).map_err(|why| {
+            let why = why.to_string();
+            // What a later version may add is a member or a mark.
+            let newer = ["unknown field ", "unknown variant "];
+            if newer.iter().any(|start| why.starts_with(start)) {
+                no_mark(format!(
+                    "{why}; a newer version of this program may have written it"
+                ))
+            } else {
+                no_mark(why)
+            }
+        })?;
+        if let Some(why) = mark.unfit() {
+            return Err(no_mark(why));
+        }
         if mark.by.trim().is_empty() {
             return Err(format!("line {} of the marks names nobody", at + 1));
         }
@@ -200,12 +477,12 @@ pub fn judge(marks: &[(usize, Mark, &str)], turns: &Turns) -> Vec<Judged> {
     let mut judged: Vec<Judged> = Vec::new();
     // The lines still in force for one question, by their place: the one that
     // stands, and any refused before it.
-    let mut open: HashMap<(&str, &str, &str, u8), Vec<usize>> = HashMap::new();
+    let mut open: HashMap<(&str, &str, Person, u8), Vec<usize>> = HashMap::new();
     for (place, (at, mark, line)) in marks.iter().enumerate() {
         let question = (
             mark.run.as_str(),
             mark.turn.as_str(),
-            mark.by.trim(),
+            mark.person(),
             mark.mark.question(),
         );
         let open = open.entry(question).or_default();
