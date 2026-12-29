@@ -542,7 +542,8 @@ fn a_line_that_is_no_mark_refuses_the_file() {
     assert!(refusal(&verb(&["marks", gone, FIXTURE])).contains("do not read"));
     for usage in [
         &["marks"][..],
-        &["marks", FIXTURE],
+        &["marks", "--brief"],
+        &["marks", "-"],
         &["marks", "-", FIXTURE],
     ] {
         assert!(refusal(&verb(usage)).contains("marks takes"), "{usage:?}");
@@ -783,10 +784,10 @@ fn each_bound_holds_at_its_size_and_one_byte_past() {
             "mark", FIXTURE, "--run", SECOND, "--turn", "t-1", "--as", "correct", "--by", by,
         ])
     };
-    let name = "n".repeat(256);
+    let name = "n".repeat(1024);
     assert!(named(&format!("  {name}  ")).status.success());
     let said = refusal(&named(&format!("{name}n")));
-    assert!(said.contains("--by is 257 bytes, past the 256"), "{said}");
+    assert!(said.contains("--by is 1025 bytes, past the 1024"), "{said}");
     assert!(!said.contains("nnn"), "{said}");
 }
 
@@ -1077,4 +1078,136 @@ fn a_brief_answer_holds_no_turn() {
         assert!(line.as_object_mut().unwrap().remove("exchange").is_some());
     }
     assert_eq!(whole, brief);
+}
+
+/// **Each ground of a refusal has its own fixed word**, so a page tells a run
+/// it did not hand over, which is no fault, from a turn that changed.
+///
+/// Perturbation: give two grounds one word, leave the word out, or keep it on
+/// a mark that a later line replaced, and this fails.
+#[test]
+fn a_refused_mark_says_its_ground_in_a_word() {
+    let scratch = Scratch::new();
+    let good: Value =
+        serde_json::from_str(&mark(FIXTURE, SECOND, "t-1", "correct", "Robin", &[])).unwrap();
+    let with = |name: &str, value: Value| {
+        let mut line = good.clone();
+        line[name] = value;
+        line
+    };
+    let record = std::fs::read_to_string(FIXTURE).unwrap();
+    let of_first = |line: &&str| line.contains(SECOND) && line.contains(r#""t-1""#);
+    let own: Vec<&str> = record.lines().filter(of_first).collect();
+    let less = |lost: &str| -> String {
+        let kept = record.lines().filter(|line| *line != lost);
+        kept.map(|line| format!("{line}\n")).collect()
+    };
+    let holed = scratch.write("holed", &less(own[1]));
+    let close = record.lines().position(|line| line == own[own.len() - 1]);
+    let open: Vec<&str> = record.lines().take(close.unwrap()).collect();
+    let open = scratch.write("open", &format!("{}\n", open.join("\n")));
+    for (line, record, reason) in [
+        (with("run", json!("gone")), FIXTURE, "run_not_held"),
+        (with("turn", json!("t-99")), FIXTURE, "turn_not_held"),
+        (with("turn_sha256", json!("00")), FIXTURE, "turn_changed"),
+        (with("session", json!("other")), FIXTURE, "other_session"),
+        (with("withdrawn", json!(true)), FIXTURE, "not_in_force"),
+        (good.clone(), holed.as_str(), "not_whole"),
+        (good.clone(), open.as_str(), "not_ended"),
+    ] {
+        let file = scratch.write("marks", &format!("{line}\n"));
+        let (lines, status) = judged(&[&file, record]);
+        assert_eq!(status, Some(1), "{reason}");
+        assert_eq!(lines[0]["reason"], reason);
+        assert!(lines[0]["why"].is_string());
+    }
+    let changed = with("turn_sha256", json!("00"));
+    let file = scratch.write("marks", &format!("{changed}\n{good}\n"));
+    let (lines, _) = judged(&[&file, FIXTURE]);
+    assert_eq!(states(&lines), ["replaced", "standing"]);
+    assert!(lines.iter().all(|line| line.get("reason").is_none()));
+}
+
+/// **With no record the file speaks alone**: the marks in force are
+/// `unchecked` and never `standing`, with every word the person gave, and what
+/// the file itself settles is said as ever.
+///
+/// Perturbation: call such a mark standing, judge it by a record that was not
+/// given, or leave it out, and this fails.
+#[test]
+fn a_file_with_no_record_says_what_is_in_force() {
+    let scratch = Scratch::new();
+    let own = mark(
+        FIXTURE,
+        SECOND,
+        "t-1",
+        "incorrect",
+        "Robin",
+        &["--note", "n"],
+    );
+    let mut stale: Value =
+        serde_json::from_str(&mark(FIXTURE, FIRST, "t-1", "correct", "Robin", &[])).unwrap();
+    stale["turn_sha256"] = "00".into();
+    let again = mark(FIXTURE, SECOND, "t-1", "correct", "Robin", &["--note", "m"]);
+    let looked = mark(FIXTURE, SECOND, "t-1", "should_have_looked", "Robin", &[]);
+    let back = |says: &str| mark(FIXTURE, SECOND, "t-1", says, "Robin", &["--withdraw"]);
+    let text = format!(
+        "{own}{stale}\n{again}{looked}{}",
+        back("should_have_looked")
+    );
+    let file = scratch.write("marks", &text);
+    let (lines, status) = judged(&[&file]);
+    assert_eq!(status, Some(0), "{lines:?}");
+    assert_eq!(
+        states(&lines),
+        [
+            "replaced",
+            "unchecked",
+            "unchecked",
+            "replaced",
+            "withdrawn"
+        ]
+    );
+    assert_eq!(lines[1]["mark"], stale);
+    assert_eq!(lines[2]["mark"]["note"], "m");
+    assert!(lines.iter().all(|line| line.get("exchange").is_none()));
+    assert_eq!(lines[0]["header"]["verb"], "marks");
+    assert!(lines[0]["header"].get("records").is_none());
+    let total = &lines[5];
+    assert_eq!(
+        (&total["unchecked"], &total["standing"]),
+        (&json!(2), &json!(0))
+    );
+    let (lines, _) = judged(&[&file, "--run", FIRST]);
+    assert_eq!((lines.len(), &lines[1]["elsewhere"]), (2, &json!(4)));
+    // A run the file does not name is no fault: it has no marks.
+    let (lines, status) = judged(&[&file, "--run", "gone", "--brief"]);
+    assert_eq!((lines.len(), status), (1, Some(0)));
+    // What the file alone settles is still refused.
+    let (lines, status) = judged(&[&scratch.write("odd", &back("replay"))]);
+    assert_eq!(
+        (&lines[0]["reason"], status),
+        (&json!("not_in_force"), Some(1))
+    );
+    // A record in the place of the marks is no file of marks.
+    assert!(refusal(&verb(&["marks", FIXTURE])).contains("line 1 of the marks is no mark"));
+    let (lines, _) = judged(&[&file, FIXTURE]);
+    assert!(lines.last().unwrap().get("unchecked").is_none());
+}
+
+/// **A mark taken back leaves nothing in its place**: Wrong, then Right, then
+/// Right taken back, and Wrong does not come back.
+///
+/// Perturbation: let a withdrawal restore the mark before, and this fails.
+#[test]
+fn a_mark_taken_back_brings_no_earlier_one_back() {
+    let of = |says: &str, more: &[&str]| mark(FIXTURE, SECOND, "t-1", says, "Robin", more);
+    let text = of("incorrect", &[]) + &of("correct", &[]) + &of("correct", &["--withdraw"]);
+    let scratch = Scratch::new();
+    let file = scratch.write("marks", &text);
+    for ask in [&[file.as_str()][..], &[file.as_str(), FIXTURE]] {
+        let (lines, status) = judged(ask);
+        assert_eq!(status, Some(0));
+        assert_eq!(states(&lines), ["replaced", "replaced", "withdrawn"]);
+    }
 }

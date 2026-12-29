@@ -6290,7 +6290,7 @@ the records do not hold whole, has no digest and takes no mark.
 **`--texts -` takes the person's words from standard input**, as of 2026-12-29, as one JSON
 object of the mark's texts by their names. An argument can be read by other accounts of a
 machine, and one that begins with `--` is taken for an option. Each text is at most 16,384
-bytes, the input 262,144 and the name 256, and a refusal repeats none of the words. The
+bytes, the input 262,144 and the name 1,024, and a refusal repeats none of the words. The
 bounds are of a mark made and not of a file read.
 
 **`mark-kinds` says which marks there are**, as of 2026-12-29, one line each: the name, the
@@ -6300,7 +6300,7 @@ without a change here. `weaver-analysis-web-contract` section 2.8 is what the tw
 and `tests/a_page.rs` goes its whole way through the program alone. A mark never leaves the
 list, since old files hold it.
 
-**`marks <marks> <record>...` holds a file of marks to the records.** The digest of each
+**`marks <marks> [<record>...]` holds a file of marks to the records.** The digest of each
 turn is taken again from the records given. Each mark is one line, `line` being `mark`,
 with `at` its line in the file, the `mark` as the file spelled it, and its `state`:
 
@@ -6312,7 +6312,9 @@ with `at` its line in the file, the `mark` as the file spelled it, and its `stat
 - **`refused`**: the records hold no such run or turn, or do not hold it whole, or hold
   it with another digest or in another session, or the line takes back a mark that is
   not in force. A run given in two inputs is not whole. `why` says which, with both
-  digests where they differ. A mark is never moved to a turn it was not made on.
+  digests where they differ, and `reason` beside it is the ground's fixed word, as of
+  2026-12-29: `run_not_held`, `turn_not_held`, `not_ended`, `not_whole`, `turn_changed`,
+  `other_session` or `not_in_force`. A mark is never moved to a turn it was not made on.
 - **`replaced`**: a later line of the same person, one that is not refused, answers the
   same question of the turn or takes this mark back.
   `correct` and `incorrect` answer one question, `should_have_looked` one of its own and
@@ -6320,7 +6322,15 @@ with `at` its line in the file, the `mark` as the file spelled it, and its `stat
   Later is by the file's order and not by a clock. Two persons' marks stand side by
   side, and two spellings of a name are two persons.
 - **`withdrawn`**: it took back the same person's earlier mark of the same name on that
-  turn, one refused because its record changed among them.
+  turn, one refused because its record changed among them. **It brings no earlier mark
+  back**: after Wrong, then Right, then Right taken back, none is in force.
+- **`unchecked`**: the mark is in force by the file, and no record was given.
+
+**`marks <marks>` with no record says what the file alone says**, as of 2026-12-29, so the
+marks on a conversation can be listed when its record is gone. No line is `standing` or
+carries a turn, and `total` counts the `unchecked`. Which marks are in force may differ
+from an ask with the record: there a later mark that is refused takes no mark's place, and
+the file alone cannot tell that it would be.
 
 **`--run <run>` judges the marks of one run alone**, as of 2026-12-29. A file holds all the
 marks of an agent, and a caller may hand over a part of its runs, so the others are counted

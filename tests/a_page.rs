@@ -99,6 +99,8 @@ fn the_whole_way_needs_no_page() {
     std::fs::write(&scratch, &file).unwrap();
     let marks = scratch.to_str().unwrap();
     let (held, status, _) = ask(&["marks", marks, RECORD, "--run", run], "");
+    // The list of marks needs no trace, and says that none was asked.
+    let (alone, unasked, _) = ask(&["marks", marks], "");
     let (brief, _, _) = ask(&["marks", marks, RECORD, "--run", run, "--brief"], "");
     let session = "a-replay";
     let mut all = vec!["replay-plan", marks, RECORD, "--as", session];
@@ -138,6 +140,12 @@ fn the_whole_way_needs_no_page() {
         wrong["exchange"] == turn_alone,
         "another turn, or another reading"
     );
+    assert_eq!(unasked, Some(0));
+    for (alone, held) in of(&alone, "mark").iter().zip(of(&held, "mark")) {
+        assert_eq!(alone["mark"], held["mark"]);
+        let state = held["state"].as_str().unwrap();
+        assert_eq!(alone["state"], state.replace("standing", "unchecked"));
+    }
     // A page reads a standing mark's texts here to send them again, so each is
     // given as it was typed, in the list without the turns too.
     for (at, kind) in kinds.iter().enumerate() {

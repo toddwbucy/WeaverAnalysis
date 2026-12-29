@@ -622,6 +622,14 @@ added and never changed.
   three from standard input, as one JSON object, and no refusal repeats them.
 - **`marks --run <run>`, added 2026-12-29, judges one run's marks** and counts the others as
   `elsewhere` on the `total` line, which is there only then. `--brief` leaves out `exchange`.
+- **`marks` with no record, added 2026-12-29, says what the file alone says.** A mark in
+  force is `unchecked`, a state of its own and never `standing`, and `total` counts them in a
+  member that is there only then.
+- **`reason` on a refused mark, added 2026-12-29, is a fixed word beside `why`**:
+  `run_not_held`, `turn_not_held`, `not_ended`, `not_whole`, `turn_changed`, `other_session`
+  or `not_in_force`. Absent on a refused mark, the emitter is older than the member.
+- **A mark taken back brings no earlier one back.** After Wrong, then Right, then Right taken
+  back, nothing is in force.
 
 ### 2.7 A replay, planned
 
@@ -653,7 +661,7 @@ is. An "ask" here is such a start, and section 1 stands.
 | `mark-kinds` | the marks there are, one line each |
 | `chat <record>... [--run <run>] [--turn <turn>] [--brief]` | the conversation, or one run or turn of it |
 | `mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--texts -] [--withdraw]` | one line for the marks file |
-| `marks <marks> <record>... [--run <run>] [--brief]` | what became of each mark |
+| `marks <marks> [<record>...] [--run <run>] [--brief]` | what became of each mark, or with no record what the file alone says |
 | `replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn <turn>]` | whether a replay can work, and its calls |
 
 - **Each ask names one agent's conversation**, and nothing in an answer speaks of another's.
@@ -721,6 +729,27 @@ file as it was made, every text in it, with `--brief` as without. A mark that `r
 another kind, as Right does Wrong, takes over the texts that the new one takes, and a page
 asks the person before it drops the others.
 
+**A mark taken back leaves nothing in its place.** After Wrong, then Right, then Right taken
+back with `--withdraw`, no mark is in force, and Wrong does not come back.
+
+**The marks of a conversation can be listed when its trace is gone, or before it is opened.**
+`marks <marks>` with no record gives each line of the file with its run, turn, texts and
+person. One in force is `unchecked`, which says that no record was asked, and none is
+`standing`. A page shows such a mark as not checked. It finds how many marks a conversation
+has by counting them by their `run`, in one ask for all. With the record, a mark whose turn
+has changed is refused and takes no other's place, so what is in force may differ there.
+
+**A refused mark carries a `reason`, a fixed word, beside `why`, the sentence:**
+
+| `reason` | What it means for a page |
+| --- | --- |
+| `run_not_held` | the run was not handed over, which is no fault: with `--run` it does not arise |
+| `turn_not_held` | the run was handed over and has no such turn |
+| `not_ended`, `not_whole` | as `no_mark` on the turn |
+| `turn_changed` | the turn's lines are not the ones that were marked: a warning |
+| `other_session` | the run names another session than the mark: a warning |
+| `not_in_force` | the line takes back a mark that was not there |
+
 **Who marked is `by`, the name to show, and `by_id`, the person.** `by_id` is `pe-` and
 sixteen of `0` to `9` and `a` to `f`, and another form is refused. The program trusts the
 caller that the person is that one. **Where a mark has a `by_id` it is that person's under
@@ -731,8 +760,8 @@ another reader.**
 
 - **Answers are read by a page, and only grow** (section 7). A page passes over a line whose
   `line` it does not know and a member it does not know. It shows a `reason` it does not know
-  by its `words`, and a mark it does not know by the `words` of `mark-kinds`. So a new kind of
-  mark, a new text and a new reason need no new page.
+  by its `words`, or by `why` on a mark, and a mark it does not know by the `words` of
+  `mark-kinds`. So a new kind of mark, a new text and a new reason need no new page.
 - **The marks file is read by this program alone.** A page keeps it, adds the line that `mark`
   gave as it stands, and takes every fact about marks from `marks`. It never writes a line of
   its own. Section 2.6 let it until this date, and no page did.
@@ -756,7 +785,7 @@ last two, by ending the program, which has written nothing that must be undone.
 | --- | --- |
 | Each text of a mark | 16,384 bytes of UTF-8 |
 | What `--texts -` reads | 262,144 bytes |
-| `by` | 256 bytes |
+| `by` | 1,024 bytes |
 | One line of `mark` | follows from the three |
 | Time | 30 seconds |
 | An answer | 64 MiB |
@@ -962,8 +991,8 @@ or no loop is laid, or an emitter older than that date.** `loop_file` is as it w
 stands beside it.
 
 **So is all that section 2.8 names, as of 2026-12-29**: `mark-kinds`, the options `--run`,
-`--turn` and `--brief`, `no_mark` and `no_replay` on an exchange, `elsewhere` on a `total`
-line, and `right_answer`, `look_for` and `by_id` in a line of a marks file. Section 2.8 says
+`--turn` and `--brief`, `no_mark` and `no_replay` on an exchange, `marks` with no record and
+its `unchecked`, `reason` on a refused mark, `elsewhere` on a `total` line, and `right_answer`, `look_for` and `by_id` in a line of a marks file. Section 2.8 says
 what the absence of each means. The marks file alone is strict, since only the emitter reads
 it.
 
