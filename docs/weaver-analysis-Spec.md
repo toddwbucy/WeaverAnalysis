@@ -3743,7 +3743,13 @@ trace dependency, rather than through a new link from this crate.
   `compare-runs`, which opens both inputs before reading either, watched to fail when
   it opens them one by one. Each input is opened once, so a FIFO is read as a file is,
   watched for `field` over a FIFO to fail when it is opened twice, and to fail rather
-  than wait when the verb exits before it opens the FIFO.
+  than wait when the verb exits before it opens the FIFO. **Every verb of the usage line is
+  held to it as of 2026-12-29** (`tests/closed_pipe.rs`): each file of a call is given as a
+  FIFO with a writer of its own, and the answer must be the file's within 30 seconds. The
+  lens and the weights stay files. Until that date `replay-plan` and `replay-result` read
+  their records twice and waited on a pipe for ever. `replay-plan` now reads each once and
+  holds it, as it held it before, and `replay-result` gathers in one reading and holds
+  neither record.
 - Each input's lines are its own (`tests/store.rs`), as of 2026-12-21: `preload` over
   `two-loads`'s two runs as two bare files, the first with no newline after its last
   line, writes the stream and the report of the record read whole, watched to fail

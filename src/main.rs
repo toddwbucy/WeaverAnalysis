@@ -1066,13 +1066,36 @@ struct Conversation {
 }
 
 fn conversation(paths: &[&str], verb: &str) -> Result<Conversation, String> {
+    let sources = weaver_analysis::input::open_all(paths)?;
+    conversation_of(paths, sources, verb, None)
+}
+
+/// [`conversation`] over inputs already opened, with what else gathers from
+/// them in the same reading.
+fn conversation_of(
+    paths: &[&str],
+    sources: Vec<Box<dyn std::io::BufRead + '_>>,
+    verb: &str,
+    gathers: Option<&mut dyn weaver_analysis::Reader>,
+) -> Result<Conversation, String> {
     let mut chat = weaver_analysis::chat::Chat::default();
     let mut facts = weaver_analysis::header::Facts::default();
+    let mut beside;
+    let reader: &mut dyn weaver_analysis::Reader = match gathers {
+        Some(gathers) => {
+            beside = weaver_analysis::stream::Beside {
+                reader: &mut chat,
+                gathers,
+            };
+            &mut beside
+        }
+        None => &mut chat,
+    };
     let mut both = weaver_analysis::header::Both {
         facts: &mut facts,
-        reader: &mut chat,
+        reader,
     };
-    let (drained, inputs) = weaver_analysis::input::drain(paths, &mut both);
+    let (drained, inputs) = weaver_analysis::input::drain_opened(paths, sources, &mut both);
     if let weaver_analysis::Drained::Refused(why) = drained {
         return Err(why);
     }
@@ -1399,7 +1422,15 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
     let (Some(run), Some(turn), true) = (run, turn, files.len() > 1) else {
         return refuse(REPLAY_RESULT.into());
     };
-    let mut read = match conversation(&files[1..], "replay-result") {
+    // **Each input is opened and read once**, so one may be a pipe.
+    let mut sources = match weaver_analysis::input::open_all(&files) {
+        Ok(sources) => sources,
+        Err(why) => return refuse(why),
+    };
+    let records = sources.split_off(1);
+    let mut recorded = weaver_analysis::result::Recorded::of(run, turn);
+    let gathers = Some(&mut recorded as &mut dyn weaver_analysis::Reader);
+    let mut read = match conversation_of(&files[1..], records, "replay-result", gathers) {
         Ok(read) => read,
         Err(why) => return refuse(why),
     };
@@ -1430,17 +1461,13 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
         facts: &mut read.facts,
         reader: &mut replay,
     };
-    let (drained, mut inputs) = weaver_analysis::input::drain(&files[..1], &mut both);
+    let (drained, mut inputs) =
+        weaver_analysis::input::drain_opened(&files[..1], sources, &mut both);
     if let weaver_analysis::Drained::Refused(why) = drained {
         return refuse(why);
     }
     // A replay with no end is an answer and no refusal, so only a break is.
     if let Some(why) = inputs.refusal("replay-result", false) {
-        return refuse(why);
-    }
-    let mut recorded = weaver_analysis::result::Recorded::of(run, turn);
-    let (drained, _) = weaver_analysis::input::drain(&files[1..], &mut recorded);
-    if let weaver_analysis::Drained::Refused(why) = drained {
         return refuse(why);
     }
     let held = match weaver_analysis::result::held(replay, recorded) {
@@ -1518,7 +1545,19 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
         Ok(marks) => marks,
         Err(why) => return refuse(why),
     };
-    let read = match conversation(paths, "replay-plan") {
+    // **Each record is read once and held**, so one may be a pipe: the plan is
+    // made on the record whole, as `preload` reads it.
+    let held = weaver_analysis::input::open_all(paths).and_then(|sources| {
+        let each = paths.iter().zip(sources);
+        each.map(|(path, source)| weaver_analysis::input::bytes_of(path, source))
+            .collect::<Result<Vec<Vec<u8>>, String>>()
+    });
+    let held = match held {
+        Ok(held) => held,
+        Err(why) => return refuse(why),
+    };
+    let sources = held.iter().map(|bytes| Box::new(&bytes[..]) as _).collect();
+    let read = match conversation_of(paths, sources, "replay-plan", None) {
         Ok(read) => read,
         Err(why) => return refuse(why),
     };
@@ -1530,7 +1569,11 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
         }
         elsewhere = Some(pass_over(&mut marks, run, only_turn));
     }
-    let mut records = match weaver_analysis::input::read_all_uncounted(paths) {
+    let wholes = paths.iter().zip(held);
+    let wholes: Result<Vec<_>, String> = wholes
+        .map(|(path, bytes)| weaver_analysis::input::unwrap_uncounted(path, bytes))
+        .collect();
+    let mut records = match wholes {
         Ok(wholes) => Records::of(wholes),
         Err(why) => return refuse(why),
     };
