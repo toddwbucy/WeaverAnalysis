@@ -586,6 +586,15 @@ record are spliced as the record spelled them.
   `reason` is `capped` where it then gave no reply, and its `close` is `clean` where it
   gave one. Absent, nothing says that the limit was met.
 
+- **`no_mark` and `no_replay` on an exchange, added 2026-12-29**, say why a turn takes no
+  mark, and where the turn itself shows that it cannot be replayed. Each holds a `reason`
+  (`not_ended`, `not_whole` or, for a replay alone, `not_asked`) and the `words` for a
+  person. `no_mark` stands exactly where `turn_sha256` does not. Both absent, nothing on the
+  turn speaks against either, or the emitter is older than the members.
+- **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
+  and for a list: with `--brief` an exchange carries no `steps` and its `answer` no `text`.
+  `steps` stands on every other exchange, so its absence means `--brief`.
+
 It is a new reading, and no line, member or status of an earlier one moves with it.
 `--text` writes a page for a person at a terminal, with no header. Its wording is not
 this contract's and may change.

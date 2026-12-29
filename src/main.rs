@@ -119,7 +119,7 @@ fn main() -> std::process::ExitCode {
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] \
-             | chat <record>... [--text] \
+             | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
              | marks <marks> [<record>...] [--run <run>] [--brief] \
@@ -1680,25 +1680,47 @@ impl Records {
     }
 }
 
+const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brief] [--text], \
+                    --turn with --run, and --brief without --text";
+
 /// **A conversation read**, per `weaver-analysis-Spec` section 13: one JSON
 /// line per run, exchange and thing between them, or with `--text` the page a
-/// person reads.
+/// person reads. `--run`, `--turn` and `--brief` keep an answer small, per
+/// `weaver-analysis-web-contract` section 2.8.
 fn run_chat(rest: &[String]) -> std::process::ExitCode {
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
     };
     let mut paths: Vec<&str> = Vec::new();
-    let mut text = false;
-    for argument in rest {
-        match argument.as_str() {
-            "--text" if !text => text = true,
-            other if other == "-" || !other.starts_with("--") => paths.push(other),
-            _ => return refuse("chat takes <record>... [--text]".into()),
+    let [mut run, mut turn] = [const { None::<&str> }; 2];
+    let [mut brief, mut text] = [false; 2];
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        let place = match argument {
+            "--run" => &mut run,
+            "--turn" => &mut turn,
+            "--brief" if !brief => {
+                brief = true;
+                continue;
+            }
+            "--text" if !text => {
+                text = true;
+                continue;
+            }
+            other if other == "-" || !other.starts_with("--") => {
+                paths.push(other);
+                continue;
+            }
+            _ => return refuse(CHAT.into()),
+        };
+        match (place.is_none(), arguments.next()) {
+            (true, Some(value)) if !value.starts_with("--") => *place = Some(value),
+            _ => return refuse(CHAT.into()),
         }
     }
-    if paths.is_empty() {
-        return refuse("chat takes <record>... [--text]".into());
+    if paths.is_empty() || (turn.is_some() && run.is_none()) || (brief && text) {
+        return refuse(CHAT.into());
     }
     let Conversation {
         lines,
@@ -1709,6 +1731,18 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
         Ok(read) => read,
         Err(why) => return refuse(why),
     };
+    let (mut lines, runs) = match run {
+        Some(run) => match weaver_analysis::chat::only(lines, run, turn) {
+            Ok(lines) => (lines, vec![run.to_owned()]),
+            Err(why) => return refuse(why),
+        },
+        None => (lines, runs),
+    };
+    if brief {
+        lines
+            .iter_mut()
+            .for_each(weaver_analysis::chat::Line::brief);
+    }
     if text {
         outln!("{}", weaver_analysis::page::page(&lines).trim_end());
     } else {
