@@ -613,6 +613,14 @@ and never changed.
   three from standard input, as one JSON object, and no refusal repeats them.
 - **`marks --run <run>`, added 2026-12-29, judges one run's marks** and counts the others as
   `elsewhere` on the `total` line, which is there only then. `--brief` leaves out `exchange`.
+- **`marks` with no record, added 2026-12-29, says what the file alone says.** A mark in
+  force is `unchecked`, a state of its own and never `standing`, and `total` counts them in a
+  member that is there only then.
+- **`reason` on a refused mark, added 2026-12-29, is a fixed word beside `why`**:
+  `run_not_held`, `turn_not_held`, `not_ended`, `not_whole`, `turn_changed`, `other_session`
+  or `not_in_force`. Absent on a refused mark, the emitter is older than the member.
+- **A mark taken back brings no earlier one back.** After Wrong, then Right, then Right taken
+  back, nothing is in force.
 
 ### 2.7 A replay, planned
 

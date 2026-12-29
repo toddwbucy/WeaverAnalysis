@@ -213,7 +213,7 @@ pub fn is_person_id(id: &str) -> bool {
 /// `--texts -` reads, and a name.
 pub const TEXT_BOUND: usize = 16 * 1024;
 pub const INPUT_BOUND: usize = 256 * 1024;
-pub const BY_BOUND: usize = 256;
+pub const BY_BOUND: usize = 1024;
 
 /// The words a person gives with a mark.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -311,6 +311,15 @@ pub fn words(input: &[u8], mark: Says, withdrawn: bool) -> Result<Words, String>
     Ok(words)
 }
 
+/// Why a mark does not hold: a fixed word for a program, which must tell a
+/// run that was not given from a turn that changed, and a sentence for a
+/// person.
+#[derive(Debug)]
+pub struct Ground {
+    pub reason: &'static str,
+    pub why: String,
+}
+
 /// What became of a mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -324,6 +333,9 @@ pub enum State {
     Replaced,
     /// It took a mark back.
     Withdrawn,
+    /// It is in force by the file alone, and no record was given to hold it
+    /// to.
+    Unchecked,
 }
 
 /// One mark, judged.
@@ -333,6 +345,9 @@ pub struct Judged {
     /// Its line in the file, counted from 1.
     pub at: usize,
     pub mark: Box<RawValue>,
+    /// On a mark refused, the fixed word of its ground, beside the sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// The turn as it stood at its close, on a mark that stands.
@@ -368,26 +383,26 @@ impl<'a> Turns<'a> {
     }
 
     /// Why the records do not hold the run, or the turn of it.
-    pub fn named(&self, run: &str, turn: Option<&str>) -> Result<(), String> {
+    pub fn named(&self, run: &str, turn: Option<&str>) -> Result<(), Ground> {
         match turn {
             Some(turn) => self.turn_of(run, turn).map(drop),
             None => self.session_of(run).map(drop),
         }
     }
 
-    fn session_of(&self, run: &str) -> Result<Option<&'a str>, String> {
-        self.runs
-            .get(run)
-            .copied()
-            .ok_or_else(|| format!("the records hold no run {run}"))
+    fn session_of(&self, run: &str) -> Result<Option<&'a str>, Ground> {
+        self.runs.get(run).copied().ok_or_else(|| Ground {
+            reason: "run_not_held",
+            why: format!("the records hold no run {run}"),
+        })
     }
 
-    fn turn_of(&self, run: &str, turn: &str) -> Result<(&'a Exchange, Option<&'a str>), String> {
+    fn turn_of(&self, run: &str, turn: &str) -> Result<(&'a Exchange, Option<&'a str>), Ground> {
         let session = self.session_of(run)?;
-        let held = self
-            .turns
-            .get(&(run, turn))
-            .ok_or_else(|| format!("run {run} holds no turn {turn}"))?;
+        let held = self.turns.get(&(run, turn)).ok_or_else(|| Ground {
+            reason: "turn_not_held",
+            why: format!("run {run} holds no turn {turn}"),
+        })?;
         Ok((held, session))
     }
 
@@ -397,38 +412,50 @@ impl<'a> Turns<'a> {
         &self,
         run: &str,
         turn: &str,
-    ) -> Result<(&'a Exchange, Option<&'a str>, &'a str), String> {
+    ) -> Result<(&'a Exchange, Option<&'a str>, &'a str), Ground> {
         let (held, session) = self.turn_of(run, turn)?;
         match &held.turn_sha256 {
             Some(sha) => Ok((held, session, sha)),
-            None if held.closed.is_none() => Err(format!("turn {turn} of run {run} has not ended")),
-            None => Err(format!(
-                "turn {turn} of run {run} is not whole in the records, or stands there twice, so \
-                 no mark can be tied to it"
-            )),
+            None if held.closed.is_none() => Err(Ground {
+                reason: "not_ended",
+                why: format!("turn {turn} of run {run} has not ended"),
+            }),
+            None => Err(Ground {
+                reason: "not_whole",
+                why: format!(
+                    "turn {turn} of run {run} is not whole in the records, or stands there \
+                     twice, so no mark can be tied to it"
+                ),
+            }),
         }
     }
 
     /// The turn a mark is of, or why the mark is refused.
-    fn holds(&self, mark: &Mark) -> Result<&'a Exchange, String> {
+    fn holds(&self, mark: &Mark) -> Result<&'a Exchange, Ground> {
         let (held, session, sha) = self.held(&mark.run, &mark.turn)?;
         if sha != mark.turn_sha256 {
-            return Err(format!(
-                "turn {} of run {} is not the one marked: the mark names {} and the records \
-                 hold {sha}",
-                mark.turn, mark.run, mark.turn_sha256
-            ));
+            return Err(Ground {
+                reason: "turn_changed",
+                why: format!(
+                    "turn {} of run {} is not the one marked: the mark names {} and the records \
+                     hold {sha}",
+                    mark.turn, mark.run, mark.turn_sha256
+                ),
+            });
         }
         if mark.session.as_deref() != session {
             let named = |session: Option<&str>| {
                 session.map_or("no session".to_owned(), |name| format!("session {name}"))
             };
-            return Err(format!(
-                "the mark names {}, and run {} names {}",
-                named(mark.session.as_deref()),
-                mark.run,
-                named(session)
-            ));
+            return Err(Ground {
+                reason: "other_session",
+                why: format!(
+                    "the mark names {}, and run {} names {}",
+                    named(mark.session.as_deref()),
+                    mark.run,
+                    named(session)
+                ),
+            });
         }
         Ok(held)
     }
@@ -473,7 +500,10 @@ pub fn read(text: &str) -> Result<Vec<(usize, Mark, &str)>, String> {
 ///
 /// **Only a line that holds of the records changes an earlier one**, so one
 /// that is refused takes nothing back and takes no other's place.
-pub fn judge(marks: &[(usize, Mark, &str)], turns: &Turns) -> Vec<Judged> {
+///
+/// **With no turns the file speaks alone**: which marks are in force, and
+/// nothing of whether a record still holds them.
+pub fn judge(marks: &[(usize, Mark, &str)], turns: Option<&Turns>) -> Vec<Judged> {
     let mut judged: Vec<Judged> = Vec::new();
     // The lines still in force for one question, by their place: the one that
     // stands, and any refused before it.
@@ -486,20 +516,25 @@ pub fn judge(marks: &[(usize, Mark, &str)], turns: &Turns) -> Vec<Judged> {
             mark.mark.question(),
         );
         let open = open.entry(question).or_default();
-        let held = turns.holds(mark).and_then(|turn| {
+        let held = turns.map(|turns| turns.holds(mark)).transpose();
+        let held = held.and_then(|turn| {
             let same = |before: &usize| marks[*before].1.mark == mark.mark;
             if mark.withdrawn && !open.iter().any(same) {
-                return Err("it takes back a mark that no earlier line has in force".into());
+                return Err(Ground {
+                    reason: "not_in_force",
+                    why: "it takes back a mark that no earlier line has in force".into(),
+                });
             }
             Ok(turn)
         });
-        let (state, why, exchange) = match held {
+        let (state, ground, exchange) = match held {
             Ok(turn) => {
                 open.retain(|before| {
                     let taken = !mark.withdrawn || marks[*before].1.mark == mark.mark;
                     if taken {
                         let before = &mut judged[*before];
                         before.state = State::Replaced;
+                        before.reason = None;
                         before.why = None;
                         before.exchange = None;
                     }
@@ -509,21 +544,23 @@ pub fn judge(marks: &[(usize, Mark, &str)], turns: &Turns) -> Vec<Judged> {
                     (State::Withdrawn, None, None)
                 } else {
                     open.push(place);
-                    (State::Standing, None, Some(turn.at_its_close()))
+                    let state = turn.map_or(State::Unchecked, |_| State::Standing);
+                    (state, None, turn.map(Exchange::at_its_close))
                 }
             }
-            Err(why) => {
+            Err(ground) => {
                 if !mark.withdrawn {
                     open.push(place);
                 }
-                (State::Refused, Some(why), None)
+                (State::Refused, Some(ground), None)
             }
         };
         judged.push(Judged {
             state,
             at: *at,
             mark: serde_json::from_str(line.trim()).expect("a mark's line is JSON"),
-            why,
+            reason: ground.as_ref().map(|ground| ground.reason),
+            why: ground.map(|ground| ground.why),
             exchange,
         });
     }

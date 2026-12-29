@@ -122,7 +122,7 @@ fn main() -> std::process::ExitCode {
              | chat <record>... [--text] \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
-             | marks <marks> <record>... [--run <run>] [--brief] \
+             | marks <marks> [<record>...] [--run <run>] [--brief] \
              | replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] \
              [--run <run> [--turn <turn>]] \
              | acts <record>... \
@@ -1202,7 +1202,7 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
     };
     let (session, sha) = match Turns::of(&read.lines).held(run, turn) {
         Ok((_, session, sha)) => (session, sha),
-        Err(why) => return refuse(why),
+        Err(ground) => return refuse(ground.why),
     };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1239,7 +1239,7 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
     };
-    let usage = "marks takes <marks> <record>... [--run <run>] [--brief], and <marks> is a path";
+    let usage = "marks takes <marks> [<record>...] [--run <run>] [--brief], and <marks> is a path";
     let mut files: Vec<&str> = Vec::new();
     let mut run = None::<&str>;
     let mut brief = false;
@@ -1256,7 +1256,7 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
         }
     }
     let (file, paths) = match files.split_first() {
-        Some((file, paths)) if !paths.is_empty() && *file != "-" => (*file, paths),
+        Some((file, paths)) if *file != "-" => (*file, paths),
         _ => return refuse(usage.into()),
     };
     let text = match std::fs::read_to_string(file) {
@@ -1267,19 +1267,24 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
         Ok(marks) => marks,
         Err(why) => return refuse(why),
     };
-    let read = match conversation(paths, "marks") {
-        Ok(read) => read,
-        Err(why) => return refuse(why),
+    // With no record the file is read alone, so a page can list the marks of
+    // a conversation whose trace is gone.
+    let read = match paths {
+        [] => None,
+        _ => match conversation(paths, "marks") {
+            Ok(read) => Some(read),
+            Err(why) => return refuse(why),
+        },
     };
-    let turns = Turns::of(&read.lines);
+    let turns = read.as_ref().map(|read| Turns::of(&read.lines));
     let mut elsewhere = None;
     if let Some(run) = run {
-        if let Err(why) = turns.named(run, None) {
-            return refuse(why);
+        if let Some(Err(ground)) = turns.as_ref().map(|turns| turns.named(run, None)) {
+            return refuse(ground.why);
         }
         elsewhere = Some(pass_over(&mut marks, run, None));
     }
-    let mut judged = judge(&marks, &turns);
+    let mut judged = judge(&marks, turns.as_ref());
     if brief {
         judged.iter_mut().for_each(|mark| mark.exchange = None);
     }
@@ -1294,13 +1299,19 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
         "withdrawn": count(State::Withdrawn),
         "file": weaver_analysis::header::RecordRead::of_bytes(text.as_bytes()),
     });
+    if read.is_none() {
+        total["unchecked"] = count(State::Unchecked).into();
+    }
     if let Some(elsewhere) = elsewhere {
         total["elsewhere"] = elsewhere.into();
     }
-    let header = weaver_analysis::header::Header::new("marks")
-        .inputs(&read.inputs)
-        .runs(run.map_or(read.runs, |run| vec![run.to_owned()]))
-        .facts(&read.facts);
+    let mut header = weaver_analysis::header::Header::new("marks");
+    if let Some(read) = &read {
+        header = header
+            .inputs(&read.inputs)
+            .runs(run.map_or_else(|| read.runs.clone(), |run| vec![run.to_owned()]))
+            .facts(&read.facts);
+    }
     let lines = judged.iter().map(|mark| {
         let line = serde_json::to_string(mark).expect("a mark serializes");
         format!("{{\"line\":\"mark\",{}", &line[1..])
@@ -1312,7 +1323,9 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
             outln!("{line}");
         }
     }
-    say_held(&read.inputs, &read.inputs.dropped().names());
+    if let Some(read) = &read {
+        say_held(&read.inputs, &read.inputs.dropped().names());
+    }
     if refused == 0 {
         std::process::ExitCode::SUCCESS
     } else {
@@ -1394,8 +1407,8 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     let turns = Turns::of(&read.lines);
     let mut elsewhere = None;
     if let Some(run) = only_run {
-        if let Err(why) = turns.named(run, only_turn) {
-            return refuse(why);
+        if let Err(ground) = turns.named(run, only_turn) {
+            return refuse(ground.why);
         }
         elsewhere = Some(pass_over(&mut marks, run, only_turn));
     }
@@ -1406,7 +1419,7 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     // One plan per turn, however many persons marked it, in the order the
     // turns were first marked.
     let mut asked: Vec<(&str, &str, Vec<usize>, Option<String>)> = Vec::new();
-    for (judged, (at, mark, _)) in judge(&marks, &turns).into_iter().zip(&marks) {
+    for (judged, (at, mark, _)) in judge(&marks, Some(&turns)).into_iter().zip(&marks) {
         if mark.mark != Says::Replay || !matches!(judged.state, State::Standing | State::Refused) {
             continue;
         }
