@@ -167,6 +167,10 @@ pub struct Answer {
     pub by: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decode: Option<usize>,
+    /// The sequence of the `model.output` that is the decode's answer, absent
+    /// where the record does not say which.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_sha256: Option<String>,
     /// Absent where the record does not hold it.
@@ -227,6 +231,17 @@ pub struct Exchange {
     /// ran, per `lost.rs`. Absent where nothing says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state_short: Option<Short>,
+    /// Each decode the loop asked for, in order: the place in `steps` of the
+    /// last output it drew, or none where it drew none.
+    #[serde(skip)]
+    decodes: Vec<Option<usize>>,
+    /// The place in `steps` from which the next decode's outputs stand.
+    #[serde(skip)]
+    decoded: usize,
+    /// An ask of the turn does not say what it asked, so no decode from there
+    /// on can be counted.
+    #[serde(skip)]
+    uncounted: bool,
     #[serde(skip)]
     reply: Option<Box<RawValue>>,
     #[serde(skip)]
@@ -398,6 +413,9 @@ impl Run {
                         answer: None,
                         model_asked: None,
                         state_short: None,
+                        decodes: Vec::new(),
+                        decoded: 0,
+                        uncounted: false,
                         reply: None,
                         reply_text: None,
                     })));
@@ -455,18 +473,25 @@ impl Run {
             // but for one past the loop's limit: nothing ran for it, and the
             // turn keeps the limit it names. One past the close is not in the
             // turn's digest, so nothing of the turn rests on it.
-            "loop.ask" => match spliced("ask") {
-                Some(ask) if ask.get() == "\"decode\"" => {
-                    if let Some(at) = at {
-                        let held = self.exchange(at);
-                        if held.closed.is_none() && held.capped.is_none() {
-                            held.capped = spliced("value").and_then(|value| cap(&value));
+            "loop.ask" => {
+                let ask = spliced("ask").and_then(|ask| serde_json::from_str(ask.get()).ok());
+                let ask: Option<String> = ask;
+                let held = at.map(|at| self.exchange(at));
+                let held = held.filter(|held| held.closed.is_none());
+                if ask.as_deref() == Some("decode") {
+                    if let Some(held) = held {
+                        match spliced("value").and_then(|value| cap(&value)) {
+                            Some(cap) => held.capped = held.capped.or(Some(cap)),
+                            None => held.decode(),
                         }
                     }
                     return;
                 }
-                _ => ASK,
-            },
+                if let (None, Some(held)) = (ask, held) {
+                    held.uncounted = true;
+                }
+                ASK
+            }
             kind => match SHOWN.iter().find(|(shown, _)| *shown == kind) {
                 Some((_, members)) => members,
                 None => return,
@@ -525,6 +550,20 @@ impl Run {
 }
 
 impl Exchange {
+    /// A decode the loop asked for has answered. **Its ask stands after all it
+    /// drew**, one output for each round of its tools, and what it gave the
+    /// loop is the last.
+    fn decode(&mut self) {
+        if self.uncounted {
+            return;
+        }
+        let output = self.steps[self.decoded..]
+            .iter()
+            .rposition(|step| step.kind == "model.output");
+        self.decodes.push(output.map(|at| self.decoded + at));
+        self.decoded = self.steps.len();
+    }
+
     /// The turn less what named it after its close, which is what its digest
     /// is of.
     pub fn at_its_close(&self) -> Self {
@@ -589,13 +628,15 @@ impl Exchange {
     }
 
     /// What the close says the reply was, with its text where the turn holds
-    /// it. **A decode is counted among the turn's outputs**, so its text is
-    /// given only where the turn is whole.
+    /// it. **A decode is counted among those the loop asked for** and not among
+    /// the turn's outputs, so its text is given only where the turn is whole
+    /// and holds its ask.
     fn answered(&self) -> Option<Answer> {
         let reply = self.reply.as_deref()?;
         let mut answer = Answer {
             by: "none",
             decode: None,
+            output: None,
             text_sha256: None,
             text: None,
             text_unmatched: false,
@@ -606,15 +647,10 @@ impl Exchange {
         if let Some(n) = value_at(reply, "decode").and_then(|v| v.get().parse::<usize>().ok()) {
             answer.by = "model";
             answer.decode = Some(n);
-            let outputs = self
-                .steps
-                .iter()
-                .enumerate()
-                .filter(|(_, step)| step.kind == "model.output" && !step.late);
-            let output = n
-                .checked_sub(1)
-                .and_then(|n| outputs.map(|(at, _)| at).nth(n));
-            answer.text = output.filter(|_| self.whole).and_then(|at| {
+            let output = n.checked_sub(1).and_then(|n| *self.decodes.get(n)?);
+            let output = output.filter(|_| self.whole);
+            answer.output = output.map(|at| self.steps[at].sequence.clone());
+            answer.text = output.and_then(|at| {
                 let after = self.steps[at + 1..]
                     .iter()
                     .take_while(|step| step.kind != "model.output" && !step.late)

@@ -6056,9 +6056,18 @@ close's `reply_text`**, as of 2026-12-28 (WeaverAgent's `weaver-trace-Spec` sect
 and are given as `text` only where they are the digest's. Where they are not,
 `text_unmatched` is `true` and they are not given. A record written before the member has
 the digest alone, as has a text past its bound, and then `text` stands only where a
-message of the turn holds words of that digest. A decode is counted among the turn's outputs, so
-its text stands only where the turn is whole. The text is the first message's that
-follows the output, or the output's own where no message with text does.
+message of the turn holds words of that digest.
+
+**A decode is counted among those the loop asked for, and not among the turn's outputs**,
+as of 2026-12-29. One decode has an output for each round of its tools, and the harness
+writes its `loop.ask` after all of them, so its answer is the last output that stands
+between the ask of the decode before it and its own. `output` is that output's sequence.
+The text is the first message's that follows the output, or the output's own where no
+message with text does. A decode that failed is counted and has none, and an ask past the
+loop's limit is not counted. **`output` and `text` are absent where the record does not say
+which output it was**: where the turn is not whole, where it holds no such ask, and past
+an ask that does not say what it asked. Until this date the outputs were counted, so the
+words before a tool's call were given as the answer.
 
 **`capped` is the loop's limit of decodes in one turn, where the loop asked past it**, as
 of 2026-12-28. WeaverAgent then runs nothing and answers that ask with `{"capped": n}`

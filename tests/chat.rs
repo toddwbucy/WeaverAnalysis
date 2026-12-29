@@ -90,6 +90,12 @@ fn turn(typed: &str, middle: &[(&'static str, Value)], close: Value) -> String {
     run("r", &events)
 }
 
+/// The ask of a decode that has answered, which the harness writes after all
+/// the decode drew.
+fn asked(value: Value) -> (&'static str, Value) {
+    ("loop.ask", json!({"ask": "decode", "value": value}))
+}
+
 /// **The page of the made-up conversation, whole**: what was typed apart
 /// from what else was shown, the searches, the cleared context, the tool,
 /// the answers, the times and the endings.
@@ -217,8 +223,8 @@ fn what_was_added_is_told_from_what_was_typed() {
     assert!(page(&untyped).contains("Shown to the agent:\n  | found\n"));
 }
 
-/// **The answer is the decode the close names**, counted among the turn's
-/// outputs, or the loop's own text by its digest, with the words only where a
+/// **The answer is the decode the close names**, counted among those the loop
+/// asked for, or the loop's own text by its digest, with the words only where a
 /// message of the turn holds them.
 ///
 /// Perturbation: take the last output for the reply, or call the loop's
@@ -231,7 +237,9 @@ fn the_answer_is_the_one_the_close_names() {
             &[
                 ("model.output", json!({"emission": "first raw"})),
                 ("message.assistant", message("assistant", &["first"])),
+                asked(json!({"text": "first"})),
                 ("model.output", json!({"emission": "second raw"})),
+                asked(json!({"text": "second raw"})),
             ],
             close,
         )
@@ -242,11 +250,11 @@ fn the_answer_is_the_one_the_close_names() {
     };
     assert_eq!(
         answer(json!({"decode": 1})),
-        json!({"by": "model", "decode": 1, "text": "first"})
+        json!({"by": "model", "decode": 1, "output": "2", "text": "first"})
     );
     assert_eq!(
         answer(json!({"decode": 2})),
-        json!({"by": "model", "decode": 2, "text": "second raw"})
+        json!({"by": "model", "decode": 2, "output": "5", "text": "second raw"})
     );
     assert_eq!(
         answer(json!({"decode": 3})),
@@ -288,6 +296,109 @@ fn the_answer_is_the_one_the_close_names() {
     assert!(
         holed.contains("This copy does not hold this exchange as it was written"),
         "{holed}"
+    );
+}
+
+/// **A decode is one ask of the loop, whatever it drew**: with a tool it has
+/// an output for each round, and its answer is the last. One that failed is
+/// counted and drew none, and one past the loop's limit is not counted.
+/// **Where the asks do not say which it was, no words are called the answer.**
+///
+/// Perturbation: count the outputs, take a decode's first, let a failed one
+/// take the words of the one before, count a capped ask, or count past an ask
+/// that does not say what it asked, and this fails.
+#[test]
+fn a_decode_that_used_a_tool_answers_with_its_last_words() {
+    let drew = |text: &str| {
+        [
+            ("model.output", json!({"emission": format!("{text} raw")})),
+            ("message.assistant", message("assistant", &[text])),
+        ]
+    };
+    let used = || {
+        [
+            ("tool.call.started", json!({"name": "look"})),
+            (
+                "tool.call.completed",
+                json!({"outcome": "result", "content": "42"}),
+            ),
+        ]
+    };
+    let [look, looking] = drew("Let me look.");
+    let [found, finding] = drew("It is 42.");
+    let [begin, tool] = used();
+    let rounds = [look, looking, begin, tool, found, finding];
+    let done = || asked(json!({"text": "x"}));
+    let after = |before: &[(&'static str, Value)], then: &[(&'static str, Value)], n: u64| {
+        let all = [before, &rounds, then].concat();
+        turn("q", &all, json!({"close": "clean", "reply": {"decode": n}}))
+    };
+    let failed = || asked(json!({"failed": "x"}));
+    let long = (
+        "loop.ask",
+        json!({"ask": "decode", "value_sha256": "x", "value_bytes": 9}),
+    );
+    let unread = ("loop.ask", json!({"value": 1}));
+    let capped = || asked(json!({"capped": 1}));
+    let more = drew("More.").to_vec();
+    for (record, output, text) in [
+        (after(&[], &[done()], 1), Some("6"), Some("It is 42.")),
+        (after(&[], &[long], 1), Some("6"), Some("It is 42.")),
+        (
+            after(&[failed()], &[done()], 2),
+            Some("7"),
+            Some("It is 42."),
+        ),
+        (after(&[failed()], &[done()], 1), None, None),
+        (after(&[], &[done(), failed()], 2), None, None),
+        (
+            after(&[capped()], &[done()], 1),
+            Some("7"),
+            Some("It is 42."),
+        ),
+        (
+            after(&[], &[vec![done()], more, vec![done()]].concat(), 2),
+            Some("9"),
+            Some("More."),
+        ),
+        (after(&[], &[], 1), None, None),
+        (after(&[unread], &[done()], 1), None, None),
+    ] {
+        let lines = read(&record);
+        let answer = &exchanges(&lines)[0]["answer"];
+        assert_eq!(
+            answer.get("output").and_then(Value::as_str),
+            output,
+            "{record}"
+        );
+        assert_eq!(answer.get("text").and_then(Value::as_str), text, "{record}");
+        let page = page(&record);
+        match text {
+            Some(text) => {
+                let answered = format!("The agent answered:\n    {text}\n");
+                assert!(page.contains(&answered), "{page}");
+                assert_eq!(page.matches("The agent answered:").count(), 1, "{page}");
+            }
+            None => {
+                assert!(!page.contains("The agent answered:"), "{page}");
+                assert!(page.contains("this copy does not show which."), "{page}");
+            }
+        }
+    }
+    // An ask past the close is none of the turn's.
+    let mut events = vec![("t-1", "turn.started", json!({"request": "q"}))];
+    events.extend(
+        rounds
+            .iter()
+            .map(|(kind, held)| ("t-1", *kind, held.clone())),
+    );
+    let close = json!({"close": "clean", "reply": {"decode": 1}});
+    events.push(("t-1", "turn.closed", close));
+    events.push(("t-1", done().0, done().1));
+    assert!(
+        exchanges(&read(&run("r", &events)))[0]["answer"]
+            .get("text")
+            .is_none()
     );
 }
 

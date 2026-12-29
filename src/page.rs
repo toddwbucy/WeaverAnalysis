@@ -345,10 +345,10 @@ fn search(page: &mut String, step: &Value, short: Option<&str>) {
 struct Told {
     /// The turn says what was typed.
     typed: bool,
-    /// The outputs so far.
-    outputs: u64,
-    /// The output that is the answer, where the turn is whole and says.
-    answer: Option<u64>,
+    /// The sequence of the last output.
+    output: Option<String>,
+    /// The sequence of the output that is the answer, where the line says it.
+    answer: Option<String>,
     /// An output's words have not been given yet.
     owed: Option<String>,
     /// What the last tool call gave back.
@@ -367,7 +367,7 @@ impl Told {
         if text.trim().is_empty() {
             return;
         }
-        let heading = if self.answer == Some(self.outputs) {
+        let heading = if self.answer.is_some() && self.answer == self.output {
             "The agent answered:"
         } else {
             "The agent wrote:"
@@ -438,7 +438,7 @@ impl Told {
         self.settle(page);
         match kind {
             "model.output" => {
-                self.outputs += 1;
+                self.output = step["sequence"].as_str().map(str::to_owned);
                 self.owed = Some(step["emission"].as_str().unwrap_or_default().to_owned());
             }
             "loop.ask" if step["ask"] == "query" => search(page, step, self.short.as_deref()),
@@ -529,7 +529,7 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
     let answer = &line["answer"];
     let mut told = Told {
         typed: request.is_some(),
-        answer: answer["decode"].as_u64().filter(|_| whole),
+        answer: answer["output"].as_str().map(str::to_owned),
         short: line["state_short"].as_str().map(str::to_owned),
         since,
         ..Told::default()

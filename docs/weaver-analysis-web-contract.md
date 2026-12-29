@@ -553,6 +553,11 @@ record are spliced as the record spelled them.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
   there were none. **In `answer` it means that, or that the turn is not `whole`**, where
   the output the close names cannot be told and the words may stand among the `steps`.
+- **`output` in `answer`, added 2026-12-29, is the sequence of the `model.output` step that
+  is the answer**, where the model gave it. `decode` counts what the loop asked for and not
+  the steps: a decode that used tools has several outputs. A page finds the answer among
+  the steps by `output` and never by counting to `decode`. Absent, the record does not say
+  which it was, or the emitter is older than the member.
 - **`text_unmatched` in `answer`, added 2026-12-28, is `true` where the close holds words
   for a loop's reply that are not its digest's**, and absent otherwise. The words are not
   given: a page says so and shows none.
