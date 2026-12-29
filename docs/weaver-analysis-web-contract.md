@@ -1118,8 +1118,14 @@ after it.
 **So is `turns_lost`, as of 2026-12-29** (`weaver-analysis-Spec` section 4), a list in the
 report that an ordinary `preload` writes to standard error: each finished turn of a crashed
 run that no later run began with, by `run`, `turn` and `sequence`, with a `note`. The rebuild
-leaves it out, since the agent went on without it. Its absence means that no such turn was
-passed over, or an emitter older than that date.
+leaves it out, since the agent went on without it. Its absence means that no turn is known
+to be lost, or an emitter older than that date.
+
+**`runs_open`, as of 2026-12-29, stands beside it**: each run of which the record does not say
+that it is over, by `run`, with a `note`. It holds no `unload`, and no later `load` names it,
+so it may still be written. The `note` says whether the rebuild left finished turns of it out
+or holds what there is of it. A run that was unloaded is in neither, though a later run
+may have begun from an older save point.
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction

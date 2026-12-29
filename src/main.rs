@@ -725,9 +725,11 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             if !lost.is_empty() {
                 report["state_lost"] = lost.into();
             }
-            let turns = turns_lost_in(&events, &plan, &wholes);
-            if !turns.is_empty() {
-                report["turns_lost"] = turns.into();
+            let left = left_out(&events, &plan, &wholes);
+            for (member, lines) in [("turns_lost", left.lost), ("runs_open", left.open)] {
+                if !lines.is_empty() {
+                    report[member] = lines.into();
+                }
             }
             eprintln!("{report}");
             // **Each line is counted beside what its own event carried**, per
@@ -1741,46 +1743,100 @@ fn lost_in(
     carried.into_iter().filter_map(said).collect()
 }
 
-/// The finished turns that a crash lost, of each run whose file holds no
-/// `end`, where the rebuild reaches past them and carries nothing of them.
-fn turns_lost_in(
+/// What a rebuild says of the runs that hold no `unload`.
+#[derive(Default)]
+struct LeftOut {
+    /// The finished turns that a crash lost.
+    lost: Vec<serde_json::Value>,
+    /// The runs of which the record does not say that they are over.
+    open: Vec<serde_json::Value>,
+}
+
+/// Each run that holds no `unload`, as far as the rebuild reaches past it.
+/// **Its turns are lost only where a later `load` proves it over**, by naming
+/// it, and the rebuild carries nothing of them. Where none does, the run may
+/// still be written, given out of its order, and that is said in place of a
+/// loss. So is it of the run the rebuild ends with, but where its file holds an
+/// `end`. **The form of the input proves nothing else**: a bare record has no
+/// `end` to lack, and a file may hold one though the agent crashed.
+fn left_out(
     events: &[weaver_analysis::Event],
     plan: &weaver_analysis::selection::Prepared,
     wholes: &[weaver_analysis::input::Whole],
-) -> Vec<serde_json::Value> {
-    let Some(last) = plan.events.last() else {
-        return Vec::new();
+) -> LeftOut {
+    use weaver_analysis::lineage;
+    let mut left = LeftOut::default();
+    let (Some(last), weaver_analysis::selection::Mode::Recorded) = (plan.events.last(), plan.mode)
+    else {
+        return left;
     };
     let reached = events
         .iter()
-        .take_while(|event| !std::ptr::eq(*event, *last));
-    let passed: std::collections::BTreeSet<(&str, &str)> = reached
-        .map(|event| (&*event.envelope.run, &*event.envelope.sequence))
-        .collect();
-    let open = wholes.iter().filter(|whole| {
-        let report = whole.entry.report.as_ref();
-        report.is_some_and(|report| report.end.is_none())
-    });
-    open.flat_map(|whole| &whole.entry.runs)
-        .flat_map(|run| weaver_analysis::lineage::lost_turns(events, run))
-        .filter(|lost| passed.contains(&(&*lost.run, &*lost.sequence)))
-        .filter(|lost| {
-            let same = |event: &&weaver_analysis::Event| {
-                event.envelope.run == lost.run && event.envelope.turn.as_ref() == Some(&lost.turn)
+        .position(|event| std::ptr::eq(event, *last))
+        .unwrap_or(events.len());
+    let mut runs: Vec<&str> = Vec::new();
+    for event in events {
+        let run = event.envelope.run.as_str();
+        if event.envelope.kind == "load" && !runs.contains(&run) {
+            runs.push(run);
+        }
+    }
+    for run in runs {
+        let own = || events.iter().filter(|event| event.envelope.run == run);
+        if own().any(|event| event.envelope.kind == "unload") {
+            continue;
+        }
+        let before = |close: &str| {
+            let of = |event: &weaver_analysis::Event| {
+                event.envelope.run == run && event.envelope.sequence == close
             };
-            !plan.events.iter().any(same)
-        })
-        .map(|lost| {
-            let mut line = serde_json::json!(lost);
-            line["note"] = format!(
-                "run {} finished turn {}, and no later run began with it, so the agent went on \
-                 without it and this rebuild leaves it out",
-                lost.run, lost.turn
-            )
-            .into();
-            line
-        })
-        .collect()
+            events[..reached].iter().any(of)
+        };
+        let carried = |turn: &str| {
+            let of = |event: &&weaver_analysis::Event| {
+                event.envelope.run == run && event.envelope.turn.as_deref() == Some(turn)
+            };
+            plan.events.iter().any(of)
+        };
+        let passed: Vec<_> = lineage::lost_turns(events, run)
+            .into_iter()
+            .filter(|lost| before(&lost.sequence) && !carried(&lost.turn))
+            .collect();
+        if lineage::is_over(events, run) || lineage::is_reset(events, run) {
+            left.lost.extend(passed.into_iter().map(|lost| {
+                let mut line = serde_json::json!(lost);
+                line["note"] = format!(
+                    "run {run} finished turn {}, and no later run began with it, so the agent \
+                     went on without it and this rebuild leaves it out",
+                    lost.turn
+                )
+                .into();
+                line
+            }));
+            continue;
+        }
+        let closed = wholes.iter().any(|whole| {
+            let report = whole.entry.report.as_ref();
+            whole.entry.runs.iter().any(|held| held == run)
+                && report.is_some_and(|report| report.end.is_some())
+        });
+        let note = if !passed.is_empty() {
+            "this record does not say that the run is over, and no later load names it. This \
+             rebuild leaves its finished turns out, and does not know whether they were lost"
+        } else if own()
+            .next_back()
+            .is_some_and(|end| std::ptr::eq(end, *last))
+            && !closed
+        {
+            "this record does not say that the run is over, so it may still be written. This \
+             rebuild holds what the record holds of it"
+        } else {
+            continue;
+        };
+        left.open
+            .push(serde_json::json!({"run": run, "note": note}));
+    }
+    left
 }
 
 /// The records a plan is made over: the events as one record, and for each

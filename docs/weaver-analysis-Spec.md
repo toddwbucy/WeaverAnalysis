@@ -1442,10 +1442,18 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   of it is applied: it finished no turn, or the crash lost them, which can happen to a turn
   that ended within milliseconds of it. **Each such finished turn is said**, in the
   report's `turns_lost`: `run`, `turn`, the `sequence` of its close and a `note`. A turn past
-  the last change that a later `load` names is said the same way. It is said of a run whose
-  file holds no `end`, where the rebuild reaches past the turn, and not of a cut before it.
+  the last change that a later `load` names is said the same way. It is said of a run that
+  holds no `unload`, in a bare record as in a run's file, where the rebuild reaches past the
+  turn, and not of a cut before it.
+- **A turn is said to be lost only where a later `load` names its run**, in `lineage`, `changes`
+  or `reset`, which proves the run over. A run with neither an `unload` nor such a `load` may
+  still be written, and a bare record given out of its order looks the same as a crash. The
+  report then names the run in `runs_open`, with a `note`, and none of its turns in
+  `turns_lost`: where the rebuild leaves finished turns of it out, and where the rebuild ends
+  with the run's last event and its file holds no `end`.
 
-**No real record holds `changes` yet**: every test of it reads a made-up one.
+**A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
+the model. Every test of it reads a made-up one.
 
 ```graph
 node: analysis-rebuild-follows-the-lineage
