@@ -203,7 +203,16 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     ),
     ("recall", &["ask", "returned", "count", "seated"]),
     ("refusal", &["seam", "asked", "refusal"]),
-    ("fault", &["case"]),
+    // `account.organ` is unread.
+    (
+        "fault",
+        &[
+            "case",
+            "account.organ",
+            "account.lost",
+            "account.first_missing",
+        ],
+    ),
     ("score", &["*"]),
     // A rebuild carries these whole (section 4).
     ("state.write", &["*"]),

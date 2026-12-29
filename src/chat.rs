@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
+use crate::lost::{Loss, Losses, Short};
 use crate::record::{Event, value_at};
 use crate::shown::{self, After, Row};
 use crate::stream::{Reader, Step as Drain};
@@ -219,6 +220,10 @@ pub struct Exchange {
     /// holds no sign of it and does not hold the turn whole.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_asked: Option<bool>,
+    /// Whether the agent's state lacked events of this record while the turn
+    /// ran, per `lost.rs`. Absent where nothing says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_short: Option<Short>,
     #[serde(skip)]
     reply: Option<Box<RawValue>>,
     #[serde(skip)]
@@ -250,6 +255,9 @@ pub enum Line {
         /// Absent where the run says of no prompt.
         #[serde(skip_serializing_if = "Option::is_none")]
         prompt: Option<Vec<Prompt>>,
+        /// Absent where the record says of no loss.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        state_lost: Option<Loss>,
     },
     Exchange(Box<Exchange>),
     /// What landed in no turn.
@@ -296,6 +304,7 @@ struct Run {
     closed: Option<usize>,
     /// The digests a `recall` says the open seated.
     seated: Option<Vec<String>>,
+    losses: Losses,
 }
 
 /// The conversation, gathered on the drain.
@@ -342,6 +351,8 @@ impl Run {
         let follows = self
             .turns
             .observe(&line.kind, turn, &line.sequence, payload);
+        self.losses
+            .observe(&line.kind, turn, &line.sequence, payload);
         let spliced = |key: &str| {
             payload
                 .and_then(|p| value_at(p, key))
@@ -375,6 +386,7 @@ impl Run {
                         reason: None,
                         answer: None,
                         model_asked: None,
+                        state_short: None,
                         reply: None,
                         reply_text: None,
                     })));
@@ -652,7 +664,10 @@ impl Chat {
             let seated = run.seated.take().or((!own.is_empty()).then_some(own));
             for line in &mut run.lines {
                 match line {
-                    Line::Run { prompt, .. } => {
+                    Line::Run {
+                        prompt, state_lost, ..
+                    } => {
+                        *state_lost = run.losses.loss();
                         *prompt = seated.as_ref().map(|seated| {
                             let of = |sha: &String| Prompt {
                                 sha256: sha.clone(),
@@ -663,6 +678,7 @@ impl Chat {
                     }
                     Line::Exchange(held) => {
                         held.turn_kind = run.turns.apart(Some(&held.turn));
+                        held.state_short = run.losses.short(&held.turn);
                         held.whole = held.turn_sha256.is_some() && run.turns.whole(&held.turn);
                         if !held.whole {
                             held.turn_sha256 = None;
@@ -698,6 +714,7 @@ impl Reader for Chat {
                 session: line.session.clone(),
                 wall_ms: line.wall_ms.clone(),
                 prompt: None,
+                state_lost: None,
             };
             let mut lines = vec![opened];
             for said in self.early.remove(&line.run).into_iter().flatten() {

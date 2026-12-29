@@ -562,6 +562,13 @@ record are spliced as the record spelled them.
   not found after the search, and not that a row was not shown. An entry has no `cell`
   where the row holds several texts and none is known to be the one shown.
 
+- **`state_short` on an exchange, added 2026-12-28, is `yes` or `unknown`** where the
+  agent's state lacked events of its record while the turn ran, or may have, and
+  `state_lost` on the `run` line names the loss (`weaver-analysis-Spec` section 16).
+  **Its absence means that nothing says so**, or an emitter older than the member. A page
+  should show it beside such a turn, since a search that found nothing there does not say
+  that nothing was there.
+
 It is a new reading, and no line, member or status of an earlier one moves with it.
 `--text` writes a page for a person at a terminal, with no header. Its wording is not
 this contract's and may change.
@@ -767,6 +774,13 @@ laid loop whose `file` is neither a string nor `null` is refused and reaches no 
 **Its absence means every laid loop stands at one path on both sides, or names no path,
 or no loop is laid, or an emitter older than that date.** `loop_file` is as it was and
 stands beside it.
+
+**So are `state_lost` and `state_short`, as of 2026-12-28** (`weaver-analysis-Spec`
+section 16): `state_lost` on a `runs` entry, on a `replay` line that is `ready` with a
+`note` beside it, on the verdict of `compare-runs` by side, and as a list in `preload`'s
+report on standard error; `state_short` on a `transcript` line, and as a sentence on a
+`compare-runs` verdict. A `transcript` line of the kind `state_lost` is added too. Their
+absence means that the record says of no loss, or an emitter older than that date.
 
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction
