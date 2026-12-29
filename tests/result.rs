@@ -414,3 +414,97 @@ fn a_generation_is_counted_within_its_turn() {
     assert_eq!(line["differed"]["turn"], "t-2");
     assert_eq!(line["differed"]["generation"], 2);
 }
+
+/// **One answer may be the longer one**: the replay's close writes 0 for the
+/// token that the other does not have, and the line leaves it out.
+///
+/// Perturbation: hold the close's 0 against no token, or give it as a token,
+/// and this fails.
+#[test]
+fn a_replay_that_ended_sooner_or_later_says_where() {
+    let (replay, record) = pair();
+    let mut other = replay.clone();
+    let tokens = &mut measured(&mut other, "t-2")["output_tokens"];
+    let last = tokens.as_array_mut().unwrap().pop().unwrap();
+    let place = tokens.as_array().unwrap().len();
+    let parted = |recorded: &Value, came: &Value| {
+        json!({"kind": "diverged", "divergence": {"kind": "token_path", "position": 9,
+            "recorded": recorded, "recomputed": came}})
+    };
+    close(&mut other, parted(&last, &json!(0)));
+    let line = result(&other, &record, "t-2").unwrap();
+    assert_eq!(
+        line["differed"],
+        json!({"turn": "t-2", "generation": 0, "part": "output", "token": place,
+            "position": 9, "recorded": last})
+    );
+    close(&mut other, parted(&last, &json!(4)));
+    assert!(result(&other, &record, "t-2").is_err());
+
+    let mut longer = replay.clone();
+    let tokens = &mut measured(&mut longer, "t-2")["output_tokens"];
+    tokens.as_array_mut().unwrap().push(json!(6));
+    close(&mut longer, parted(&json!(0), &json!(6)));
+    let line = result(&longer, &record, "t-2").unwrap();
+    assert_eq!(line["differed"]["token"], place + 1);
+    assert_eq!(line["differed"]["recomputed"], 6);
+    assert!(line["differed"].get("recorded").is_none());
+}
+
+/// **A close that names two tokens over a replay with every token the
+/// record's is refused**: the agent writes a generation before it compares it,
+/// so no true record says so.
+///
+/// Perturbation: answer `differed` with no place, and this fails.
+#[test]
+fn a_replay_that_differed_nowhere_is_refused() {
+    let (mut replay, record) = pair();
+    let parted = json!({"kind": "token_path", "position": 7, "recorded": 3, "recomputed": 5});
+    close(
+        &mut replay,
+        json!({"kind": "diverged", "divergence": parted}),
+    );
+    let why = result(&replay, &record, "t-2").unwrap_err();
+    assert!(
+        why.contains("every token it holds is the record's"),
+        "{why}"
+    );
+}
+
+/// **A replay may refuse the model after a generation**, and says so with other
+/// weights in its record than the run's. That generation shows nothing of
+/// whose replay it is, and the ones before it do.
+///
+/// Perturbation: hold that generation to the record's, count it as showing
+/// something, or let one before it differ, and this fails.
+#[test]
+fn a_replay_that_refused_the_model_after_a_generation_says_so() {
+    let (replay, record) = pair();
+    let refused = json!({"kind": "abandoned",
+        "reason": {"kind": "identity_refused", "detail": "other weights"}});
+    for (turn, tied) in [("t-1", "not_shown"), ("t-2", "by_content")] {
+        let mut other = through(&replay, turn);
+        close(&mut other, refused.clone());
+        assert_eq!(
+            result(&other, &record, "t-2").unwrap()["tied"],
+            "by_content"
+        );
+        measured(&mut other, turn)["weights_hash"] = json!("00");
+        let line = result(&other, &record, "t-2").unwrap();
+        assert_eq!(
+            (&line["state"], &line["tied"]),
+            (&json!("stopped"), &json!(tied))
+        );
+        assert_eq!(line["why"], "other weights");
+    }
+    let mut other = replay.clone();
+    close(&mut other, refused);
+    measured(&mut other, "t-1")["weights_hash"] = json!("00");
+    assert!(result(&other, &record, "t-2").is_err());
+    // A stop for any other reason says nothing against the model.
+    let mut other = replay.clone();
+    let unanswered = json!({"kind": "abandoned", "reason": {"kind": "replay_ask_unanswered"}});
+    close(&mut other, unanswered);
+    measured(&mut other, "t-2")["weights_hash"] = json!("00");
+    assert!(result(&other, &record, "t-2").is_err());
+}

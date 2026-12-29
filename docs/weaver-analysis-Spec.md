@@ -6499,15 +6499,19 @@ is refused too.
 - **`state`** is `followed`, `differed`, `stopped` or `not_ended`, after the close's
   `certified`, `diverged`, `abandoned` and no close at all, and `words` is the sentence for a
   person. A close with another outcome is refused.
-- **`tied`** is `by_content` where the replay generated something, and `not_shown` where it
-  did not: its record then does not show whose replay it is, and only the caller's own note
-  of the session does.
+- **`tied`** is `by_content` where a generation of the replay is the record's, and
+  `not_shown` where none shows it: only the caller's own note of the session then says whose
+  replay it is. A replay that refused the model after a generation, by `identity_refused`,
+  may hold a last one that is not the record's, and that one shows nothing.
 - **`differed`** says where: the `turn`, the `generation` in it and the `token` in that
   generation's `part`, `input` or `output`, each counted from 0, and from the close the
   `position`, the token `recorded` and the one `recomputed`. The close and the tokens must
   agree, and only the replay's last generation may differ. What stands past the place is
   not compared. A `layer` in place of the tokens says that every word was the same and the
-  inside of the model was not.
+  inside of the model was not. **Where one side had ended there**, its token is left out: the
+  close writes 0 for it. **A close that names two tokens over a replay whose every token is
+  the record's is refused**, since the agent writes a generation's tokens before it compares
+  them.
 - **`reason`** on one that stopped is the close's own word, and `why` what stood beside it.
 - **`generations` and `of`**: how many the replay holds, of how many the record holds up to
   the turn's close. `turn_sha256` is the turn's as `chat` gives it (section 13), and

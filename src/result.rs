@@ -38,7 +38,7 @@ impl State {
 pub enum Tied {
     /// What stands of the replay holds the record's own tokens.
     ByContent,
-    /// The replay generated nothing, so its record does not show whose it is.
+    /// No generation of the replay shows whose it is.
     NotShown,
 }
 
@@ -59,7 +59,8 @@ pub struct Differed {
     /// The resident length at the draw, as a field row is addressed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position: Option<u64>,
-    /// The two tokens, where the words parted.
+    /// The two tokens, where the words parted, each absent where that side had
+    /// ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -295,7 +296,11 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
              generation {at} of turn {of}"
         )
     };
+    let refused_identity = part_of("reason")
+        .is_some_and(|reason| state == State::Stopped && reason["kind"] == "identity_refused");
     let (mut within, mut before) = (0, None);
+    // How many generations showed that the two belong together.
+    let mut shown = 0;
     for (at, (was, came)) in recorded.iter().zip(&replayed).enumerate() {
         within = if before == Some(&was.turn) {
             within + 1
@@ -303,6 +308,13 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
             0
         };
         before = Some(&was.turn);
+        let last = at + 1 == replayed.len();
+        // **A replay may refuse what it finds after a generation**, as other
+        // weights than the record's, and compares no token of it then.
+        if last && refused_identity && was != came {
+            break;
+        }
+        shown += 1;
         for (what, same) in [
             ("the turn's name", was.turn == came.turn),
             ("the model", was.model == came.model),
@@ -312,7 +324,6 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
                 return Err(other(within, &was.turn, what));
             }
         }
-        let last = at + 1 == replayed.len();
         for (part, was_part, came_part) in [
             ("input", &was.input, &came.input),
             ("output", &was.output, &came.output),
@@ -322,18 +333,20 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
             };
             let (a, b) = (was_part.get(token).copied(), came_part.get(token).copied());
             // A replay that was cut off may hold the beginning of its last
-            // answer, and one that differed parts where its close says.
+            // answer, and one that differed parts where its close says. **The
+            // close writes 0 for a token that one side does not have**.
             let cut = state == State::NotEnded && last && b.is_none();
+            let closed = [a, b].map(|token| Some(token.unwrap_or(0)));
             let as_said = last
-                && a.is_some()
                 && differed
                     .as_ref()
-                    .is_some_and(|said| (said.recorded, said.recomputed) == (a, b));
+                    .is_some_and(|said| [said.recorded, said.recomputed] == closed);
             if as_said && let Some(said) = &mut differed {
                 said.turn = Some(was.turn.clone());
                 said.generation = Some(within);
                 said.part = Some(part);
                 said.token = Some(token);
+                (said.recorded, said.recomputed) = (a, b);
                 break;
             }
             if !cut {
@@ -341,6 +354,17 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
             }
         }
     }
+    // The replay writes a generation's tokens before it compares them, so a
+    // close that names two tokens stands over a record that holds them.
+    let in_words = said.is_some_and(|said| said["kind"] == "token_path");
+    if in_words && differed.as_ref().is_some_and(|said| said.token.is_none()) {
+        return Err(
+            "the replay closed as differing in a token, and every token it holds is the \
+             record's: its record contradicts itself or lacks a part"
+                .into(),
+        );
+    }
+
     let reason = part_of("reason").filter(|_| state == State::Stopped);
     let mut beside = reason.and_then(Value::as_object).cloned();
     if let Some(beside) = &mut beside {
@@ -349,7 +373,7 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
     Ok(Held {
         state,
         words: state.words(),
-        tied: if replayed.is_empty() {
+        tied: if shown == 0 {
             Tied::NotShown
         } else {
             Tied::ByContent

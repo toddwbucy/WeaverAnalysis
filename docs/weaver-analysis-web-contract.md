@@ -723,8 +723,10 @@ its `words`:
 | `not_ended` | The replay's record has no end. |
 
 A replay of another turn is refused, by what the two records hold. **`tied` is `not_shown`
-where the replay generated nothing**, so that nothing but the page's own note says whose it
-is, and `by_content` otherwise. A page says so beside the first. `differed` holds the place,
+where nothing that the replay generated shows whose it is**, so that only the page's own note
+says it, and `by_content` otherwise. A page says so beside the first. `differed` holds the
+place: always the `turn`, `generation`, `part` and `token` where the words differed, and none
+of the four where a `layer` did. `recorded` or `recomputed` is absent where that side had ended.
 `reason` and `why` say why one stopped, and `turn_sha256` is the turn's, as its mark holds
 it. Nothing is added to the marks file. The members are in `weaver-analysis-Spec` section 17.
 
