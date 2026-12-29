@@ -159,6 +159,7 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         vec![
             "mark", &serving, "--run", &run, "--turn", "t-1", "--as", "correct", "--by", "Robin",
         ],
+        vec!["mark-kinds"],
         vec!["marks", &none, &serving],
         vec![
             "replay-plan",

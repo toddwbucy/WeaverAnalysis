@@ -4241,7 +4241,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-a-change-is-told-with-what-came-of-it` | perturbation: `src/changes.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/project.rs`, `tests/chat.rs`, `tests/transcript.rs`, `tests/driver.rs`, `tests/replay.rs` |
 | `analysis-shown-says-only-what-the-record-proves` | perturbation: `src/shown.rs`, `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
-| `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs` |
+| `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs`, `tests/a_page.rs` |
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
@@ -6292,6 +6292,13 @@ object of the mark's texts by their names. An argument can be read by other acco
 machine, and one that begins with `--` is taken for an option. Each text is at most 16,384
 bytes, the input 262,144 and the name 1,024, and a refusal repeats none of the words. The
 bounds are of a mark made and not of a file read.
+
+**`mark-kinds` says which marks there are**, as of 2026-12-29, one line each: the name, the
+words of its button, the marks it replaces and the texts it takes. A front end draws them and
+holds no list of its own, on the operator's word of that day that it may be thrown away
+without a change here. `weaver-analysis-web-contract` section 2.8 is what the two hold to,
+and `tests/a_page.rs` goes its whole way through the program alone. A mark never leaves the
+list, since old files hold it.
 
 **`marks <marks> [<record>...]` holds a file of marks to the records.** The digest of each
 turn is taken again from the records given. Each mark is one line, `line` being `mark`,

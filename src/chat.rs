@@ -242,13 +242,13 @@ impl DerefMut for Steps {
 /// Why a turn takes no mark or cannot be replayed: a fixed word for a program
 /// and a sentence for a person, so a page holds no rule of its own
 /// (`weaver-analysis-web-contract` section 2.8).
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Why {
     pub reason: &'static str,
     pub words: &'static str,
 }
 
-const NOT_ENDED: Why = Why {
+pub const NOT_ENDED: Why = Why {
     reason: "not_ended",
     words: "This turn has not ended.",
 };
