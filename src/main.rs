@@ -625,9 +625,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         Err(why) => return refused(why),
     };
     // **No run is read across a break, nor from a run's file without its
-    // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
+    // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21. The
+    // missing `end` is asked for below, where the events say which run is over.
     if let Some(why) =
-        weaver_analysis::input::refusal(wholes.iter().map(|whole| &whole.entry), "preload", true)
+        weaver_analysis::input::refusal(wholes.iter().map(|whole| &whole.entry), "preload", false)
     {
         return refused(why);
     }
@@ -646,6 +647,15 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         let (own, marked) = whole.events();
         events.extend(own);
         marks.push(marked);
+    }
+    // **A crashed run's file may lack its `end`**, as of 2026-12-29: a later
+    // `load` that names the run proves it over. A replay asks for the `end`.
+    let open = wholes.iter().map(|whole| &whole.entry).filter(|entry| {
+        let over = |run: &String| weaver_analysis::lineage::is_over(&events, run);
+        diagnostic || entry.runs.is_empty() || !entry.runs.iter().all(over)
+    });
+    if let Some(why) = weaver_analysis::input::refusal(open, "preload", true) {
+        return refused(why);
     }
     let inputs = wholes_read(&wholes);
     // **A record whose events hold no `session` is refused for that**, per

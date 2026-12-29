@@ -17,6 +17,13 @@
 //! and jumps from 9 to 225. So the named run contributes every event whose
 //! sequence is at or below it.
 //!
+//! **A `load` after a crash names the changes it landed over its save point**,
+//! as of 2026-12-29 (`weaver-state-Spec` section 3.1): a crashed run made no
+//! save point, and its finished turns live on in the next run's state. So
+//! where a `load` holds `changes`, the state at it is what the record holds at
+//! that run and sequence, with or without a `lineage` beside it, and the walk
+//! goes on from that run's own `load`.
+//!
 //! **A diagnostic preload does not come here.** It is the replay's input, and
 //! the replay reads the record as recorded.
 
@@ -35,6 +42,53 @@ struct Named {
 }
 crate::record::object_only!(Named);
 
+/// The members of `load.changes`: the run of the last change landed, its
+/// sequence, and how many landed, of the whole file. The count chooses
+/// nothing, and one that does not read is a malformed member all the same.
+#[derive(Deserialize)]
+#[serde(remote = "Self")]
+struct Changes {
+    run: String,
+    sequence: u64,
+    #[serde(rename = "count")]
+    _count: u64,
+}
+crate::record::object_only!(Changes);
+
+/// What a `load` names as the state it began with: its save point, and the
+/// changes it landed over it.
+fn named(load: &Event) -> Result<(Option<Named>, Option<Named>), String> {
+    fn read<T: serde::de::DeserializeOwned>(load: &Event, name: &str) -> Result<Option<T>, String> {
+        load.payload
+            .as_deref()
+            .and_then(|payload| value_at(payload, name))
+            .map(|value| serde_json::from_str(value.get()))
+            .transpose()
+            .map_err(|why| {
+                let run = &load.envelope.run;
+                format!("run {run:?} load.{name} is malformed: {why}")
+            })
+    }
+    let changes = read::<Changes>(load, "changes")?.map(|changes| Named {
+        run: changes.run,
+        sequence: changes.sequence,
+    });
+    Ok((read(load, "lineage")?, changes))
+}
+
+/// Whether a `load` that stands after all of `run` names it, so the run is
+/// over though its file holds no `end`: a machine that went down wrote none.
+pub fn is_over(events: &[Event], run: &str) -> bool {
+    let Some(last) = events.iter().rposition(|event| event.envelope.run == run) else {
+        return false;
+    };
+    events[last..]
+        .iter()
+        .filter(|event| event.envelope.kind == "load")
+        .filter_map(|load| named(load).ok())
+        .any(|(lineage, changes)| [lineage, changes].iter().flatten().any(|by| by.run == run))
+}
+
 /// The events on the chain of the selected prefix's last event, in the
 /// record's landing order. Refuses, naming its ground, where the chain cannot
 /// be followed within this record.
@@ -48,6 +102,10 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
     // Where the governing `load` is searched: before the `load` that named
     // this run, so each step stands strictly earlier and the walk ends.
     let mut before = events.len();
+    // Each run on the way with its bound, and each save point that a crash's
+    // changes were landed over, which the way must reach.
+    let mut reached: Vec<(&str, u64)> = Vec::new();
+    let mut under: Vec<(&str, Named)> = Vec::new();
     loop {
         let Some(at) = events[..before]
             .iter()
@@ -58,13 +116,14 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
                 .any(|event| event.envelope.run == run && event.envelope.kind == "load");
             return Err(if held_later {
                 format!(
-                    "run {run:?} is named by a lineage its load does not stand before, \
+                    "run {run:?} is named by a load that its own load does not stand before, \
                      so the rebuild's chain cannot be followed"
                 )
             } else {
                 format!("run {run:?} on the rebuild's chain holds no governing load")
             });
         };
+        let mut ends = 0;
         for (index, event) in events.iter().enumerate() {
             if event.envelope.run != run {
                 continue;
@@ -79,23 +138,36 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
                             event.envelope.sequence
                         )
                     })?;
+                    ends = ends.max(sequence);
                     sequence <= limit
                 }
             };
         }
+        if let Some(limit) = bound {
+            // The agent's own drive may hold more than the record received,
+            // and a state built from the shorter one would be wrong in
+            // silence.
+            if ends < limit {
+                return Err(format!(
+                    "a later load took over what run {run:?} held at sequence {limit}, and the \
+                     record of that run ends at {ends}, so the state cannot be rebuilt from it"
+                ));
+            }
+            reached.push((run, limit));
+        }
         let load = &events[at];
-        let Some(lineage) = load
-            .payload
-            .as_deref()
-            .and_then(|payload| value_at(payload, "lineage"))
-        else {
-            break;
+        let (lineage, changes) = named(load)?;
+        let (member, named) = match (lineage, changes) {
+            (None, None) => break,
+            (Some(lineage), None) => ("a lineage", lineage),
+            (lineage, Some(changes)) => {
+                under.extend(lineage.map(|lineage| (run, lineage)));
+                ("changes", changes)
+            }
         };
-        let named: Named = serde_json::from_str(lineage.get())
-            .map_err(|why| format!("run {run:?} load.lineage is malformed: {why}"))?;
         if !events.iter().any(|event| event.envelope.run == named.run) {
             return Err(format!(
-                "run {run:?} names a lineage in run {:?}, which the record does not hold; \
+                "run {run:?} names {member} in run {:?}, which the record does not hold; \
                  the rebuild follows no chain across records",
                 named.run
             ));
@@ -107,6 +179,17 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
             .expect("held, checked above");
         bound = Some(named.sequence);
         before = at;
+    }
+    for (by, save_point) in under {
+        let on_the_way =
+            |(run, bound): &(&str, u64)| *run == save_point.run && *bound >= save_point.sequence;
+        if !reached.iter().any(on_the_way) {
+            return Err(format!(
+                "run {by:?} landed changes over a save point of run {:?} at sequence {}, and \
+                 the changes do not lead back to it",
+                save_point.run, save_point.sequence
+            ));
+        }
     }
     Ok(events
         .iter()

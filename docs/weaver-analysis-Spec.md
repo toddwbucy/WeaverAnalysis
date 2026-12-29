@@ -1410,13 +1410,36 @@ event at that number, and WeaverAgent's real two-load record names 224 and jumps
 to 225. The chain's events cross in the record's landing order. **The chain refuses
 before any opener where this record cannot follow it**, naming its ground: a `lineage`
 naming a run the record does not hold, a run on the chain with no `load`, a `lineage`
-whose run's `load` does not stand before the `load` naming it (which also ends every
+or `changes` whose run's `load` does not stand before the `load` naming it (which also ends every
 walk), a malformed `lineage`, and a bound run whose sequence is not a number. **A save
 point built from another record (`built_from`) is refused by the first of these when its
 run is not here.** That is the current bound, because the merged text carries no chain
 across records, and not a rule for all time. A diagnostic preload does not follow the
 lineage: it is the replay's input, and the replay reads the record as recorded. With a
 cut it carries one run and its prompt (section 15).
+
+**A `load` after a crash names the changes it landed over its save point, and the rebuild
+follows them**, as of 2026-12-29 (`weaver-state-Spec` section 3.1 of WeaverAgent, whose
+code for it is not merged). Such a `load` holds `changes`, an object of `run`, `count` and
+`sequence`: the run of the last change landed, how many landed of the whole file, and the
+number of the last. It stands beside the `lineage`, or alone where no save point stood.
+
+- **The state at that `load` is what the record holds at that `run` and `sequence`**, and the
+  walk goes on from that run's own `load`. So after two crashes in a row both runs' finished
+  turns are taken, and no half turn is. A `load` with no `changes` landed none, which every
+  older one says rightly.
+- **A record that ends before the `sequence` is refused**, for a `lineage`'s too, since the
+  agent's own drive may hold more than the record received.
+- **The changes must lead back to the save point named beside them.** A record where they do
+  not is refused, and so is a `changes` that is `null`, lacks a member or does not read.
+- **The `count` chooses nothing** and is compared with nothing.
+- **One difference between the rules of a chain's runs is allowed**: a `turn.closed` named
+  with no paths, on one side alone. An agent that keeps its changes adds it to every rule
+  that does not name the kind. The rule that names it is the opener's, and a run whose own
+  rule carried no close has none of its closes cross, since its state held none.
+- **A crashed run's file may lack its `end`** (section 5).
+
+**No real record holds `changes` yet**: every test of it reads a made-up one.
 
 ```graph
 node: analysis-rebuild-follows-the-lineage
@@ -2706,7 +2729,9 @@ verb `runs`.** It is the index every per-run reading selects from, and a front e
 picker. One JSON line per run, in the order each run first landed:
 - the envelope's `run` and `session`;
 - the `load`'s `composer`, `declaration` digest and `lineage`, each spliced as the record
-  spelled it and absent where the record lacks it or wrote `null`;
+  spelled it and absent where the record lacks it or wrote `null`, and so its `changes`, as
+  of 2026-12-29, which name the crashed run whose finished turns this one began with
+  (section 4). `chat` gives them on its `run` line too;
 - `loaded` and `unloaded`;
 - `whole`, and the run's `digest` when whole;
 - the count of distinct `turns`, and beside it `loop_turns`, `wind_down_turns` and
@@ -3091,7 +3116,11 @@ position standing for the line where the break holds no number, or "run {run}'s 
 {path} holds no `end`: a run still being written is not compared". Each side is checked
 in the input it was taken from, the one record or one of the two, never found by the
 run's name, since two inputs may carry runs of one name. A copy without its
-`end` may be a run still being written, and closed runs are what these verbs read. A
+`end` may be a run still being written, and closed runs are what these verbs read. **An
+ordinary `preload` takes a file with no `end` where a later `load` in its inputs names the
+run**, as of 2026-12-29, by its `changes` or its `lineage`: the run is over then, and the
+machine that went down with it wrote no `end`. A break in it is refused as before. A replay
+asks for the `end` still. A
 bare record has no `end` line, so the missing-end refusal is the feed form's alone.
 `compare-runs` answers incomparable over the same. Each would otherwise be correct to a
 run that never was:
@@ -4209,7 +4238,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/stream.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
-| `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `tests/driver.rs` |
+| `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
 | `analysis-spec-15-records-are-read` | perturbation: `src/clear.rs`, `src/project.rs`, `src/transcript.rs`, `tests/driver.rs`, `tests/transcript.rs` |
 | `analysis-turn-keys-cross` | perturbation: `src/project.rs`, `src/transcript.rs`, `tests/driver.rs`, `tests/transcript.rs` |
@@ -4554,7 +4583,8 @@ matched, and a match so spelled moved nothing, so its landing was lost with no w
 nothing. The line still shows each member as the record spelled it. An append no match names stands where it landed. A
 write no match names is a loop's or an install's, which this section does not show, so a
 record holding none of the new kinds reads as before. The next run's `load` shown beside
-a `held` with no end carries its own `run` and its `reset` under `record`, and is shown
+a `held` with no end carries its own `run` and its `reset`, and its `changes` where it has
+them, under `record`, and is shown
 only where `--run` names the died run, since without it the record holding two runs
 refuses.
 

@@ -134,6 +134,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     (
         "load",
         &[
+            "changes",
             "composer.binary",
             "composer.file",
             "composer.sha256",
