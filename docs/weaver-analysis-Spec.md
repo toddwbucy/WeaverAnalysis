@@ -6330,7 +6330,7 @@ not asked, else `not_measured`. It is given for one turn, and not with `--text`.
   and say that a part was not measured. A measurement after the turn's close is not read.
 - **`written` on an entry names the words**, as of 2026-12-29: the `emission` of its output in
   the parts that its tokens wrote, by `output_token_bytes`, the length in bytes of each
-  token's text (`weaver-trace-Spec` section 3). A part has its `text`, its first `token`,
+  token's text (`weaver-spu-Spec` section 6). A part has its `text`, its first `token`,
   counted from 0 in `bits`, how many `tokens` it is of, and `unsure`, `true` where one of them
   counts as unsure and absent otherwise. **The parts joined are the whole text.** A part is one
   token's, but where a character is split across several: then they are one part, and no text

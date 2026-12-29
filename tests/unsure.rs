@@ -339,6 +339,42 @@ fn the_words_where_the_model_was_unsure_are_named() {
     );
 }
 
+/// **The lengths that WeaverAgent's own test expects are read as it means
+/// them** (`every_token_counts_the_bytes_it_wrote_of_the_recorded_text`, its
+/// `weaver-spu`): a character over two tokens with an empty one between, a
+/// call, an answer cut inside a character, and bytes that are not UTF-8.
+///
+/// Perturbation: cut at each token, or drop the empty part, and this fails.
+#[test]
+fn the_lengths_the_agent_counts_are_read_as_it_means_them() {
+    let cases: [(&str, &str, &[&str]); 6] = [
+        ("Hello there.", "[3,2,6,1]", &["Hel", "lo", " there", "."]),
+        (
+            "caf\u{e9} \u{1f600}!",
+            "[5,3,0,3]",
+            &["caf\u{e9}", " \u{1f600}!"],
+        ),
+        (
+            r#"<tool_call>{"name":"sh"}</tool_call>"#,
+            "[11,8,5,12]",
+            &["<tool_call>", r#"{"name":"#, r#""sh"}"#, "</tool_call>"],
+        ),
+        ("so \u{fffd}", "[3,3]", &["so ", "\u{fffd}"]),
+        ("so \u{fffd}", "[6,0]", &["so \u{fffd}", ""]),
+        (
+            "Perfect! \u{fffd}(\u{fffd}89",
+            "[9,3,4,2]",
+            &["Perfect! ", "\u{fffd}", "(\u{fffd}", "89"],
+        ),
+    ];
+    for (text, counts, expected) in cases {
+        let bits = vec![0.0; counts.split(',').count()];
+        let said = wrote(&json!(text).to_string(), &lengths(counts, &bits));
+        let read: Vec<&str> = parts(&said).iter().map(|part| part.0).collect();
+        assert_eq!(read, expected, "{counts}");
+    }
+}
+
 /// **Where the lengths are not the text's, no word is named and the reading
 /// says why**, and the numbers stand as before. A record with no such member
 /// is every older one.
