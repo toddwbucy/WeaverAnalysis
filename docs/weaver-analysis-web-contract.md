@@ -710,6 +710,11 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `not_whole` | both | Part of this turn is missing from the record. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
+**An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
+client's line gave. The account that sent the line, the `dialer` in `source`, answers for it,
+and the agent did not check it. Absent, the line named nobody, or the record is from before
+the member. It is not the `by_id` of a mark, though a page may give both one name.
+
 **An exchange says what became of its reply**, added 2026-12-29: `reply_end`, with the
 `sequence` of the record's line, its `end` and, on one that was reported, the `report`, the
 exchange of the line that said so. The words for a person are the page's.

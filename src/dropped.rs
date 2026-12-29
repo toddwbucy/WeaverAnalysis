@@ -157,7 +157,14 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     ("unload", &[]),
     (
         "turn.started",
-        &["request", "source", "loop", "conversation", "exchange"],
+        &[
+            "request",
+            "source",
+            "loop",
+            "conversation",
+            "exchange",
+            "person",
+        ],
     ),
     // `exchange`, the crossing of the gate, is unread on each kind.
     (
