@@ -665,13 +665,18 @@ As of this date:
 | `should_have_looked` | Should have looked | itself | `note`, `look_for` |
 | `replay` | Replay | itself | `note` |
 
+**A mark never leaves this list.** One that is given up gets the member `retired`, which is
+`true`, and keeps its `words`, since old files hold it. A page offers no button for it and
+shows it where it stands. `mark` makes none, and may take one back. No mark is retired as of
+this date, and the absence of `retired` means that.
+
 **A turn says why it takes no mark.** `no_mark` stands on an exchange exactly where
 `turn_sha256` does not, and `no_replay` where the turn itself shows that it cannot be
 replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a person:
 
 | `reason` | On | `words` |
 | --- | --- | --- |
-| `not_ended` | both | This turn has not ended yet. |
+| `not_ended` | both | This turn has not ended. |
 | `not_whole` | both | Part of this turn is missing from the record. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
@@ -687,8 +692,13 @@ empty text is as one not given. No record is then read from standard input. A ma
 back takes a `note` alone. `--note` stays for a person at a terminal, and is not given beside
 `--texts`.
 
-**A later mark takes the whole place of the one before it, its words among them.** To add a
-right answer to an old mark, a page makes the mark again with all its texts.
+**A later mark takes the whole place of the one before it, its words among them.** So a
+second press of the same button would lose a note with no word said. **A page sends the
+standing mark's texts again, but for those the person changed**, and so it adds a right
+answer to an old mark too. It reads them from `marks`: each line's `mark` is the line of the
+file as it was made, every text in it, with `--brief` as without. A mark that `replaces`
+another kind, as Right does Wrong, takes over the texts that the new one takes, and a page
+asks the person before it drops the others.
 
 **Who marked is `by`, the name to show, and `by_id`, the person.** `by_id` is `pe-` and
 sixteen of `0` to `9` and `a` to `f`, and another form is refused. The program trusts the
