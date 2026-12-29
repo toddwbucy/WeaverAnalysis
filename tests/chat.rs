@@ -2163,3 +2163,24 @@ fn a_mark_s_exchange_holds_no_end_of_the_reply() {
     assert_eq!(judged[0]["exchange"]["turn"], "t-1", "{}", judged[0]);
     assert!(judged[0]["exchange"].get("reply_end").is_none());
 }
+
+/// **An exchange says who sent the message**, as the record spelled it, and
+/// says nothing where the record names nobody.
+///
+/// Perturbation: leave it off, or out of what is known, and this fails.
+#[test]
+fn an_exchange_says_who_sent_the_message() {
+    let without = turn("q", &[], json!({"close": "clean"}));
+    let named = without.replace(
+        r#""request":"q""#,
+        r#""request":"q","person":"Robin \u0042.""#,
+    );
+    assert_ne!(named, without);
+    let out = chat(&["-"], &named);
+    assert!(String::from_utf8_lossy(&out.stdout).contains(r#""person":"Robin \u0042.""#));
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!said.contains("person"), "{said}");
+    assert_eq!(exchanges(&lines(&out))[0]["person"], "Robin B.");
+    let lines = read(&without);
+    assert!(exchanges(&lines)[0].get("person").is_none(), "{lines:?}");
+}

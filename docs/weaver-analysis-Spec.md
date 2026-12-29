@@ -6140,7 +6140,8 @@ it, and gives a turn as one line. A line's `line` says which it is:
 **An exchange carries** `run`, `turn`, `turn_kind` where it is not a loop's (section 5),
 the sequences of its `turn.started` and `turn.closed` as `started` and `closed`, their
 envelopes' `wall_ms` as `started_wall_ms` and `closed_wall_ms`, the start's `source`,
-`loop`, `conversation` and `request`, the close's `close` and `reason`, and `whole`,
+`loop`, `conversation`, `person` (as of 2026-12-29) and `request`, the close's `close` and
+`reason`, and `whole`,
 `turn_sha256`, `steps` and `answer`. `request` is what the person typed. What the record
 does not hold is absent, and a `null` is spliced as one.
 

@@ -311,6 +311,9 @@ pub struct Exchange {
     pub loop_name: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<Box<RawValue>>,
+    /// Who sent it, by the name that the client's line gave.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person: Option<Box<RawValue>>,
     /// What the person typed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<Box<RawValue>>,
@@ -537,6 +540,7 @@ impl Run {
                         source: None,
                         loop_name: None,
                         conversation: None,
+                        person: None,
                         request: None,
                         steps: Steps::default(),
                         close: None,
@@ -582,6 +586,7 @@ impl Run {
                 held.source = spliced("source");
                 held.loop_name = spliced("loop");
                 held.conversation = spliced("conversation");
+                held.person = spliced("person");
                 held.request = spliced("request");
                 return;
             }
