@@ -16,6 +16,7 @@
 //! a bare record, and stands before the run has ended.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::{Deref, DerefMut};
 
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
@@ -208,6 +209,58 @@ pub struct Answer {
     pub text_unmatched: bool,
 }
 
+/// A turn's steps, which a brief reading leaves out. **Left out is not empty**:
+/// a turn with no step says `[]`, so the member's absence is the ask's.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(transparent)]
+pub struct Steps {
+    held: Vec<Step>,
+    #[serde(skip)]
+    left_out: bool,
+}
+
+impl Steps {
+    fn left_out(&self) -> bool {
+        self.left_out
+    }
+}
+
+impl Deref for Steps {
+    type Target = Vec<Step>;
+
+    fn deref(&self) -> &Vec<Step> {
+        &self.held
+    }
+}
+
+impl DerefMut for Steps {
+    fn deref_mut(&mut self) -> &mut Vec<Step> {
+        &mut self.held
+    }
+}
+
+/// Why a turn takes no mark or cannot be replayed: a fixed word for a program
+/// and a sentence for a person, so a page holds no rule of its own
+/// (`weaver-analysis-web-contract` section 2.8).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Why {
+    pub reason: &'static str,
+    pub words: &'static str,
+}
+
+const NOT_ENDED: Why = Why {
+    reason: "not_ended",
+    words: "This turn has not ended.",
+};
+const NOT_WHOLE: Why = Why {
+    reason: "not_whole",
+    words: "Part of this turn is missing from the record.",
+};
+const NOT_ASKED: Why = Why {
+    reason: "not_asked",
+    words: "The model was not asked anything here.",
+};
+
 /// One turn, read.
 #[derive(Debug, Clone, Serialize)]
 pub struct Exchange {
@@ -230,6 +283,13 @@ pub struct Exchange {
     /// The sha256 of those lines, each with its newline, where it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_sha256: Option<String>,
+    /// Present exactly where `turn_sha256` is absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_mark: Option<Why>,
+    /// Present where the turn itself shows that it cannot be replayed. Its
+    /// absence is no promise: `replay-plan` says that one can work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_replay: Option<Why>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Box<RawValue>>,
     #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
@@ -239,7 +299,8 @@ pub struct Exchange {
     /// What the person typed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<Box<RawValue>>,
-    pub steps: Vec<Step>,
+    #[serde(skip_serializing_if = "Steps::left_out")]
+    pub steps: Steps,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -268,6 +329,10 @@ pub struct Exchange {
     /// on can be counted.
     #[serde(skip)]
     uncounted: bool,
+    /// The copy holds the turn from its start to the run's last line, and no
+    /// close: nothing of it is lost, and it has not ended.
+    #[serde(skip)]
+    open: bool,
     #[serde(skip)]
     reply: Option<Box<RawValue>>,
     #[serde(skip)]
@@ -428,11 +493,13 @@ impl Run {
                         closed_wall_ms: None,
                         whole: false,
                         turn_sha256: None,
+                        no_mark: None,
+                        no_replay: None,
                         source: None,
                         loop_name: None,
                         conversation: None,
                         request: None,
-                        steps: Vec::new(),
+                        steps: Steps::default(),
                         close: None,
                         reason: None,
                         capped: None,
@@ -442,6 +509,7 @@ impl Run {
                         decodes: Vec::new(),
                         decoded: 0,
                         uncounted: false,
+                        open: false,
                         reply: None,
                         reply_text: None,
                     })));
@@ -631,6 +699,7 @@ impl Exchange {
             true => Some(true),
             false => sound.then_some(false),
         };
+        self.unfit();
         for at in 0..self.steps.len() {
             let step = &self.steps[at];
             if step
@@ -666,6 +735,20 @@ impl Exchange {
             let judged = shown::rows(&rows, &columns, &after);
             self.steps[at].rows_shown = Some(judged);
         }
+    }
+
+    /// Why the turn takes no mark, and why it cannot be replayed. **Said of
+    /// the turn as it now stands**, so it is called by `judge`, which every
+    /// exchange written goes through once its digest and `model_asked` are
+    /// final.
+    fn unfit(&mut self) {
+        self.no_mark = match (&self.turn_sha256, self.open) {
+            (Some(_), _) => None,
+            (None, true) => Some(NOT_ENDED),
+            (None, false) => Some(NOT_WHOLE),
+        };
+        let unasked = (self.model_asked == Some(false)).then_some(NOT_ASKED);
+        self.no_replay = self.no_mark.or(unasked);
     }
 
     /// What the close says the reply was, with its text where the turn holds
@@ -724,6 +807,44 @@ impl Exchange {
     }
 }
 
+impl Line {
+    fn run(&self) -> &str {
+        match self {
+            Line::Run { run, .. } | Line::Between { run, .. } | Line::Break { run, .. } => run,
+            Line::Exchange(held) => &held.run,
+        }
+    }
+
+    /// The line as a list wants it: an exchange without its steps and without
+    /// its answer's text. Every other line stands.
+    pub fn brief(&mut self) {
+        if let Line::Exchange(held) = self {
+            held.steps.left_out = true;
+            if let Some(answer) = &mut held.answer {
+                answer.text = None;
+            }
+        }
+    }
+}
+
+/// The lines of one run, or with a turn its `run` line and that one exchange,
+/// or why the records hold no such thing. **It takes lines already finished**,
+/// so what only the other runs hold, as a prompt's words, is still said.
+pub fn only(mut lines: Vec<Line>, run: &str, turn: Option<&str>) -> Result<Vec<Line>, String> {
+    lines.retain(|line| line.run() == run);
+    if lines.is_empty() {
+        return Err(format!("the records hold no run {run}"));
+    }
+    if let Some(turn) = turn {
+        let asked = |line: &Line| matches!(line, Line::Exchange(held) if held.turn == turn);
+        if !lines.iter().any(asked) {
+            return Err(format!("run {run} holds no turn {turn}"));
+        }
+        lines.retain(|line| matches!(line, Line::Run { .. }) || asked(line));
+    }
+    Ok(lines)
+}
+
 impl Chat {
     /// The runs, in the order each first landed.
     pub fn runs(&self) -> &[String] {
@@ -761,7 +882,8 @@ impl Chat {
                 })
                 .collect();
             let seated = run.seated.take().or((!own.is_empty()).then_some(own));
-            for line in &mut run.lines {
+            let open = run.open.as_ref().map(|open| open.at);
+            for (at, line) in run.lines.iter_mut().enumerate() {
                 match line {
                     Line::Run {
                         prompt, state_lost, ..
@@ -782,6 +904,7 @@ impl Chat {
                         if !held.whole {
                             held.turn_sha256 = None;
                         }
+                        held.open = open == Some(at);
                         held.answer = held.answered();
                         held.judge();
                     }
