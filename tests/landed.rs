@@ -479,6 +479,7 @@ fn an_open_file_that_no_later_load_says_is_over_is_refused() {
     for (reset, over) in [
         (r#"{"prior_run":"b"}"#, true),
         (r#"{"prior_run":"\u0062"}"#, true),
+        (r#"{"prior_run":"b","reason":"forced-unload"}"#, true),
         (r#"{"prior_run":"c"}"#, false),
         (r#"{"prior_run":7}"#, false),
         (r#"{"reason":"no-clean-unload"}"#, false),
