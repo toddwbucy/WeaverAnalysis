@@ -31,6 +31,7 @@ use crate::record::{Event, value_at};
 use crate::shown::{self, After, Row};
 use crate::stream::{Reader, Step as Drain};
 use crate::turns::{TurnKind, Turns};
+use crate::unsure::{Drawn, Unsure};
 
 /// The kinds a line or a step is made of, each with the payload members
 /// spliced. A kind that is not here is not shown: `transcript` shows a turn's
@@ -260,6 +261,10 @@ const NOT_ASKED: Why = Why {
     reason: "not_asked",
     words: "The model was not asked anything here.",
 };
+const NOT_MEASURED: Why = Why {
+    reason: "not_measured",
+    words: "The record does not say how unsure the model was here.",
+};
 
 /// One turn, read.
 #[derive(Debug, Clone, Serialize)]
@@ -318,6 +323,17 @@ pub struct Exchange {
     /// ran, per `lost.rs`. Absent where nothing says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state_short: Option<Short>,
+    /// How unsure the model was, or why nothing says so, on the one turn it
+    /// was asked of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsure: Option<Unsure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_unsure: Option<Why>,
+    #[serde(skip)]
+    drawn: Vec<Drawn>,
+    /// The place in `steps` from which the next generation's output stands.
+    #[serde(skip)]
+    measured: usize,
     /// Each decode the loop asked for, in order: the place in `steps` of the
     /// last output it drew, or none where it drew none.
     #[serde(skip)]
@@ -425,6 +441,8 @@ pub struct Chat {
     early: BTreeMap<String, Vec<BreakEntry>>,
     /// A run that is a replay, whose turns are another run's.
     pub replay: Option<String>,
+    /// The one run and turn asked how unsure the model was in it.
+    pub unsure_of: Option<(String, String)>,
 }
 
 fn digest(text: &str) -> String {
@@ -506,6 +524,10 @@ impl Run {
                         answer: None,
                         model_asked: None,
                         state_short: None,
+                        unsure: None,
+                        no_unsure: None,
+                        drawn: Vec::new(),
+                        measured: 0,
                         decodes: Vec::new(),
                         decoded: 0,
                         uncounted: false,
@@ -649,6 +671,20 @@ impl Run {
 }
 
 impl Exchange {
+    /// A generation's measurement, for the output before it. One past the
+    /// close is not in the turn's digest and is not read.
+    fn measure(&mut self, payload: Option<&RawValue>) {
+        if self.closed.is_some() {
+            return;
+        }
+        let output = self.steps[self.measured..]
+            .iter()
+            .rfind(|step| step.kind == "model.output")
+            .map(|step| step.sequence.clone());
+        self.measured = self.steps.len();
+        self.drawn.push(Drawn::of(payload, output));
+    }
+
     /// An ask says what came of a change of this turn.
     fn changed(&mut self, came: Came) {
         let own = |step: &&mut Step| {
@@ -907,6 +943,15 @@ impl Chat {
                         held.open = open == Some(at);
                         held.answer = held.answered();
                         held.judge();
+                        let asked = self.unsure_of.as_ref();
+                        if asked.is_some_and(|(run, turn)| *run == held.run && *turn == held.turn) {
+                            held.unsure = Unsure::of(std::mem::take(&mut held.drawn));
+                            held.no_unsure = match (&held.unsure, held.model_asked) {
+                                (Some(_), _) => None,
+                                (None, Some(false)) => Some(NOT_ASKED),
+                                (None, _) => Some(NOT_MEASURED),
+                            };
+                        }
                     }
                     _ => {}
                 }
@@ -950,7 +995,15 @@ impl Reader for Chat {
                 ..Run::default()
             }
         });
+        let measured = self.unsure_of.as_ref().is_some_and(|(run, turn)| {
+            line.kind == "model.measurement" && *run == line.run && line.turn.as_ref() == Some(turn)
+        });
+        let payload = measured.then(|| line.payload.clone());
         run.observe(line, raw);
+        if let (Some(payload), Some((_, turn))) = (payload, &self.unsure_of) {
+            let at = run.at[turn];
+            run.exchange(at).measure(payload.as_deref());
+        }
         Drain::Continue
     }
 

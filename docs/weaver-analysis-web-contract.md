@@ -659,7 +659,7 @@ is. An "ask" here is such a start, and section 1 stands.
 | Ask | What it gives |
 | --- | --- |
 | `mark-kinds` | the marks there are, one line each |
-| `chat <record>... [--run <run>] [--turn <turn>] [--brief]` | the conversation, or one run or turn of it |
+| `chat <record>... [--run <run>] [--turn <turn>] [--brief] [--unsure]` | the conversation, or one run or turn of it |
 | `mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--texts -] [--withdraw]` | one line for the marks file |
 | `marks <marks> [<record>...] [--run <run>] [--brief]` | what became of each mark, or with no record what the file alone says |
 | `replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn <turn>]` | whether a replay can work, and its calls |
@@ -738,6 +738,34 @@ given, so a pipe must stand there anew when they are made.
 **No `no_replay` is no promise.** `replay-plan` alone says that a replay can work, and gives
 its reason under `why`. Its absence, and `no_mark`'s beside an absent `turn_sha256`, also
 mean an emitter older than the member.
+
+**How unsure the model was is asked for one turn**, added 2026-12-29: `chat <record>...
+--run <run> --turn <turn> --unsure`, whose exchange then holds `unsure` or `no_unsure`
+(`weaver-analysis-Spec` section 13.2). No replay is needed. **A page shows `words` and `note`
+as they stand, together**, and holds no limit and no sentence of its own.
+
+- **A piece is a token**: a word, a part of one, or a mark. `pieces` counts those the model
+  wrote in the turn, and `unsure` those at `limit_bits` or past it.
+- **One number of `bits` is how open the choice of one piece was.** 0 is no choice at all, 1 is
+  as between two equal choices, 2 as between four, 3 as between eight. **More is more
+  unsure.** The limit is 1, by that meaning.
+- **`generations`** holds each time the model wrote, with `output`, the `sequence` of its step
+  in `steps`, absent where the record does not hold that step.
+- **A page can mark** an answer as a whole, and draw the numbers of a generation in their
+  order, those at the limit or past it apart from the others. **It cannot mark words in the
+  answer.** The record holds no text for a single piece, and some pieces may be a call of a
+  tool or a mark that the answer does not show, so a place in the row is no place in the
+  text. A page does not guess one, by proportion or otherwise.
+- **The `token` that `replay-result` gives for a difference in an `output`** counts in the same
+  row, from 0.
+- **Where the record holds none**, `no_unsure` has a `reason` and the `words` to show:
+
+| `reason` | `words` |
+| --- | --- |
+| `not_measured` | The record does not say how unsure the model was here. |
+| `not_asked` | The model was not asked anything here. |
+
+An emitter older than the option refuses it.
 
 **A person's words cross on standard input and never as an argument**, since other accounts
 of a machine can read a program's arguments, and a word that begins with `--` is taken for an

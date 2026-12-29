@@ -121,7 +121,7 @@ fn main() -> std::process::ExitCode {
              | field <record> --position <turn>:<position> [--run <run>] \
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] \
-             | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] \
+             | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--unsure] \
              | mark-kinds \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
@@ -1065,9 +1065,15 @@ struct Conversation {
     facts: weaver_analysis::header::Facts,
 }
 
-fn conversation(paths: &[&str], verb: &str) -> Result<Conversation, String> {
+fn conversation(
+    paths: &[&str],
+    verb: &str,
+    unsure_of: Option<(&str, &str)>,
+) -> Result<Conversation, String> {
+    let mut chat = weaver_analysis::chat::Chat::default();
+    chat.unsure_of = unsure_of.map(|(run, turn)| (run.to_owned(), turn.to_owned()));
     let sources = weaver_analysis::input::open_all(paths)?;
-    conversation_of(paths, sources, verb, None)
+    conversation_of(paths, sources, verb, chat, None)
 }
 
 /// [`conversation`] over inputs already opened, with what else gathers from
@@ -1076,9 +1082,9 @@ fn conversation_of(
     paths: &[&str],
     sources: Vec<Box<dyn std::io::BufRead + '_>>,
     verb: &str,
+    mut chat: weaver_analysis::chat::Chat,
     gathers: Option<&mut dyn weaver_analysis::Reader>,
 ) -> Result<Conversation, String> {
-    let mut chat = weaver_analysis::chat::Chat::default();
     let mut facts = weaver_analysis::header::Facts::default();
     let mut beside;
     let reader: &mut dyn weaver_analysis::Reader = match gathers {
@@ -1240,7 +1246,7 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
             }
         }
     };
-    let read = match conversation(&paths, "mark") {
+    let read = match conversation(&paths, "mark", None) {
         Ok(read) => read,
         Err(why) => return refuse(why),
     };
@@ -1315,7 +1321,7 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
     // a conversation whose trace is gone.
     let read = match paths {
         [] => None,
-        _ => match conversation(paths, "marks") {
+        _ => match conversation(paths, "marks", None) {
             Ok(read) => Some(read),
             Err(why) => return refuse(why),
         },
@@ -1430,7 +1436,8 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
     let records = sources.split_off(1);
     let mut recorded = weaver_analysis::result::Recorded::of(run, turn);
     let gathers = Some(&mut recorded as &mut dyn weaver_analysis::Reader);
-    let mut read = match conversation_of(&files[1..], records, "replay-result", gathers) {
+    let chat = weaver_analysis::chat::Chat::default();
+    let mut read = match conversation_of(&files[1..], records, "replay-result", chat, gathers) {
         Ok(read) => read,
         Err(why) => return refuse(why),
     };
@@ -1557,7 +1564,8 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
         Err(why) => return refuse(why),
     };
     let sources = held.iter().map(|bytes| Box::new(&bytes[..]) as _).collect();
-    let read = match conversation_of(paths, sources, "replay-plan", None) {
+    let chat = weaver_analysis::chat::Chat::default();
+    let read = match conversation_of(paths, sources, "replay-plan", chat, None) {
         Ok(read) => read,
         Err(why) => return refuse(why),
     };
@@ -1841,8 +1849,9 @@ impl Records {
     }
 }
 
-const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brief] [--text], \
-                    --turn with --run, and --brief without --text";
+const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brief] [--text] \
+                    [--unsure], --turn with --run, --brief without --text, and --unsure with \
+                    --turn and without --text";
 
 /// **A conversation read**, per `weaver-analysis-Spec` section 13: one JSON
 /// line per run, exchange and thing between them, or with `--text` the page a
@@ -1855,12 +1864,16 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
     };
     let mut paths: Vec<&str> = Vec::new();
     let [mut run, mut turn] = [const { None::<&str> }; 2];
-    let [mut brief, mut text] = [false; 2];
+    let [mut brief, mut text, mut unsure] = [false; 3];
     let mut arguments = rest.iter().map(String::as_str);
     while let Some(argument) = arguments.next() {
         let place = match argument {
             "--run" => &mut run,
             "--turn" => &mut turn,
+            "--unsure" if !unsure => {
+                unsure = true;
+                continue;
+            }
             "--brief" if !brief => {
                 brief = true;
                 continue;
@@ -1880,15 +1893,20 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
             _ => return refuse(CHAT.into()),
         }
     }
-    if paths.is_empty() || (turn.is_some() && run.is_none()) || (brief && text) {
+    if paths.is_empty()
+        || (turn.is_some() && run.is_none())
+        || (brief && text)
+        || (unsure && (turn.is_none() || text))
+    {
         return refuse(CHAT.into());
     }
+    let unsure_of = run.zip(turn).filter(|_| unsure);
     let Conversation {
         lines,
         runs,
         inputs,
         facts,
-    } = match conversation(&paths, "chat") {
+    } = match conversation(&paths, "chat", unsure_of) {
         Ok(read) => read,
         Err(why) => return refuse(why),
     };
