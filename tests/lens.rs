@@ -2146,7 +2146,7 @@ fn compare_changed(
 /// tokens, were called identical over the rest. **A `null` is absent, as
 /// before**: two captures whose measurement holds `"output_tokens":null`
 /// compare on their columns, two whose column holds a `null` position or
-/// `null` values compare on the other column, and a `null` `state_member`
+/// `null` values refuse as having lost it, as of 2026-12-28, and a `null` `state_member`
 /// is a `load` that does not say whether the member stood. **A later `load`
 /// whose `state_member` is no boolean refuses**: until that date it was
 /// passed over, so a capture holding one, under another binary, kept its
@@ -2247,10 +2247,10 @@ fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
             assert!(!stderr.contains("older than the fact"), "{stderr}");
         }
     }
-    for (key, good) in [
-        ("output_tokens", "[5,6]"),
-        ("position", "3"),
-        ("values", "[[0.5,0.25],[1.5,2.5]]"),
+    for (key, good, lost) in [
+        ("output_tokens", "[5,6]", false),
+        ("position", "3", true),
+        ("values", "[[0.5,0.25],[1.5,2.5]]", true),
     ] {
         let null = format!(r#""{key}":null"#);
         let out = compare_changed(
@@ -2259,6 +2259,11 @@ fn a_capture_s_member_that_does_not_read_refuses_naming_the_side() {
             Some(&null),
             Some(&null),
         );
+        if lost {
+            let stderr = incomparable(&out);
+            assert!(stderr.contains("1 residual columns against 2"), "{stderr}");
+            continue;
+        }
         assert_eq!(
             out.status.code(),
             Some(0),
@@ -3018,4 +3023,41 @@ fn a_generation_that_drew_nothing_lost_no_column() {
     let short = write("short", short.collect::<Vec<_>>().join("\n") + "\n");
     let why = said(&read(&short));
     assert!(why.contains("holds 1 columns against 2"), "{why}");
+}
+
+/// **A capture that lost a column is compared with nothing**, per
+/// `weaver-analysis-Spec` section 5 as of 2026-12-28: the first column or the
+/// last one, on both sides or on either alone, and a column too many, each
+/// refused naming its side, its turn and both counts. Two that lost the same
+/// column were called identical until that date.
+///
+/// Perturbation: drop the refusal, ask the right record first, or refuse only
+/// where columns are fewer, and this fails.
+#[test]
+fn a_capture_that_lost_a_column_is_compared_with_nothing() {
+    let small = small_capture();
+    let column = |position: &str| {
+        let holds = |line: &&str| line.contains(&format!(r#""position":{position},"#));
+        small.lines().find(holds).expect("a column").to_string() + "\n"
+    };
+    let more = column("4") + &column("4").replace(r#""position":4"#, r#""position":5"#);
+    let cases = [
+        ("first", column("3"), String::new(), 1),
+        ("last", column("4"), String::new(), 1),
+        ("more", column("4"), more, 3),
+    ];
+    for (name, from, to, held) in cases {
+        for (case, left, right, side) in [
+            ("both", Some(&*to), Some(&*to), "left"),
+            ("left", Some(&*to), None, "left"),
+            ("right", None, Some(&*to), "right"),
+        ] {
+            let out = compare_changed(&format!("lost-{name}-{case}"), &from, left, right);
+            let stderr = incomparable(&out);
+            let said = format!(
+                "the {side} record's model.measurement in turn t-1 has {held} residual columns against 2 drawn tokens"
+            );
+            assert!(stderr.contains(&said), "{name} {case}: {stderr}");
+        }
+    }
 }
