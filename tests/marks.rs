@@ -376,6 +376,11 @@ fn a_marked_turn_is_the_turn_its_digest_holds() {
         event(1, "model.output", json!({"emission": "own"})),
         event(
             2,
+            "loop.ask",
+            json!({"ask": "decode", "value": {"text": "own"}}),
+        ),
+        event(
+            3,
             "turn.closed",
             json!({"close": "clean", "reply": {"decode": 1}}),
         ),
@@ -384,7 +389,7 @@ fn a_marked_turn_is_the_turn_its_digest_holds() {
     let before = scratch.write("before", &plain);
     let after = scratch.write(
         "after",
-        &format!("{plain}\n{}", event(3, "message.assistant", assistant)),
+        &format!("{plain}\n{}", event(4, "message.assistant", assistant)),
     );
     let file = scratch.write("marks", &mark(&before, "r", "t-1", "correct", "Robin", &[]));
     let (alone, _) = judged(&[&file, &before]);
