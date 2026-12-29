@@ -89,33 +89,17 @@ pub fn is_over(events: &[Event], run: &str) -> bool {
         .any(|(lineage, changes)| [lineage, changes].iter().flatten().any(|by| by.run == run))
 }
 
-/// Whether another run of the same session loaded after all of `run`, so it is
-/// over though no later `load` names it: it left no finished turn, or lost
-/// them. **`started_later` says whether the files prove that order**, since a
-/// run still being written, given before an older one, would look the same.
-pub fn is_followed(events: &[Event], run: &str, started_later: impl Fn(&str) -> bool) -> bool {
-    let Some(last) = events.iter().rposition(|event| event.envelope.run == run) else {
-        return false;
-    };
-    let session = &events[last].envelope.session;
-    events[last..]
+/// Whether a `load` that stands after all of `run` says, in its `reset`, that
+/// `run` ended with no clean unload (`weaver-trace-Spec` section 3). So it is
+/// over though nothing of it was taken over: it left no finished turn, or lost
+/// them. **No clock is asked**: admin names the run from a mark of its own.
+pub fn is_reset(events: &[Event], run: &str) -> bool {
+    let last = events.iter().rposition(|event| event.envelope.run == run);
+    events[last.unwrap_or(events.len())..]
         .iter()
-        .map(|event| &event.envelope)
-        .any(|by| {
-            by.kind == "load" && by.run != run && by.session == *session && started_later(&by.run)
-        })
-}
-
-/// Whether the first of two files began before the second, by the time each
-/// says of itself. `false` where the two cannot be told apart.
-pub fn began_before(first: &str, second: &str) -> bool {
-    // To the second first, since a fraction may be spelled at any length.
-    match (first.get(..19), second.get(..19)) {
-        (Some(one), Some(other)) if first.ends_with('Z') && second.ends_with('Z') => {
-            one < other || (one == other && first.len() == second.len() && first < second)
-        }
-        _ => false,
-    }
+        .filter(|event| event.envelope.kind == "load")
+        .filter_map(|load| value_at(load.payload.as_deref()?, "reset.prior_run"))
+        .any(|prior| serde_json::from_str::<String>(prior.get()).is_ok_and(|prior| prior == run))
 }
 
 /// A finished turn of a crashed run that no later `load` names, so the agent

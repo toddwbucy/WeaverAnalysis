@@ -649,23 +649,12 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         marks.push(marked);
     }
     // **A crashed run's file may lack its `end`**, as of 2026-12-29: a later
-    // `load` that names the run proves it over, and so does one of a run whose
-    // file began later. A replay asks for the `end`.
-    let began = |run: &str| {
-        let held = |whole: &&weaver_analysis::input::Whole| {
-            whole.entry.runs.iter().any(|name| name == run)
-        };
-        let report = wholes.iter().find(held)?.entry.report.as_ref()?;
-        report.run.as_ref().map(|run| run.started.as_str())
-    };
+    // `load` that names the run proves it over, by what it took of it or by the
+    // `reset` it recorded. A replay asks for the `end`.
     let open = wholes.iter().map(|whole| &whole.entry).filter(|entry| {
         let over = |run: &String| {
-            let later = |by: &str| match (began(run), began(by)) {
-                (Some(run), Some(by)) => weaver_analysis::lineage::began_before(run, by),
-                _ => false,
-            };
             weaver_analysis::lineage::is_over(&events, run)
-                || weaver_analysis::lineage::is_followed(&events, run, later)
+                || weaver_analysis::lineage::is_reset(&events, run)
         };
         diagnostic || entry.runs.is_empty() || !entry.runs.iter().all(over)
     });

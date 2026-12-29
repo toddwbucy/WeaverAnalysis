@@ -273,14 +273,9 @@ fn a_rule_that_only_adds_the_close_is_the_same_rule() {
 /// A run's file, each line chained to the one before it, with its `end` or
 /// without.
 fn run_file(record: &str, end: bool) -> String {
-    run_file_of("2026-12-20T12:13:36Z", record, end)
-}
-
-/// The same, with the time at which the file began.
-fn run_file_of(started: &str, record: &str, end: bool) -> String {
     let sha = |text: &str| format!("{:x}", Sha256::digest(text.as_bytes()));
-    let run = format!(r#"{{"started":"{started}","on_full":"mark_gap","buffer":33554432}}"#);
-    let mut bodies = vec![("run", run.as_str())];
+    let run = r#"{"started":"2026-12-20T12:13:36Z","on_full":"mark_gap","buffer":33554432}"#;
+    let mut bodies = vec![("run", run)];
     bodies.extend(record.lines().map(|line| ("event", line)));
     if end {
         bodies.push(("end", r#"{"reason":"closed"}"#));
@@ -407,36 +402,34 @@ fn lost(files: &[&str], more: &[&str]) -> Vec<(String, String)> {
     turns.collect()
 }
 
-/// **A crashed run that no later `load` names is over where a later run of its
-/// session loaded**, and nothing of it is applied. A turn that it finished was
-/// lost in the crash, which the report says. One that a `load` names stays as
-/// it was, and a run named in part has the rest of its turns said.
+/// **A crashed run that no later `load` took anything of is over where one says
+/// so in its `reset`**, and nothing of it is applied. A turn that it finished
+/// was lost in the crash, which the report says. One that a `load` names stays
+/// as it was, and a run named in part has the rest of its turns said.
 ///
 /// Perturbation: refuse the open file, apply it, or leave the lost turn unsaid,
 /// and this fails.
 #[test]
-fn a_crash_that_no_load_names_is_passed_over_and_its_turns_are_said() {
+fn a_crash_that_left_nothing_is_passed_over_and_its_turns_are_said() {
     let scratch = Scratch::new();
     let every = every_kind();
-    let at = |minute: u64| format!("2026-12-20T12:{minute}:36Z");
-    let file = |name: &str, minute, record: String, end| {
-        scratch.write(name, &run_file_of(&at(minute), &record, end))
+    let file = |name: &str, record: String, end| scratch.write(name, &run_file(&record, end));
+    let after = |prior: &str, run: &str, last| {
+        json!({"changes": changes(run, last, last),
+            "reset": {"prior_run": prior, "reason": "no-clean-unload"}})
     };
-    let named = |run: &str, last| json!({"changes": changes(run, last, last)});
     let b = load("b", &every, &json!({})) + &turns("b", 2) + &half("b", 7);
-    let b = file("b", 10, b, false);
+    let b = file("b", b, false);
     let c = |many: u64| {
-        let record = load("c", &every, &named("b", 6)) + &turns("c", many);
+        let record = load("c", &every, &after("b", "b", 6)) + &turns("c", many);
         record + &half("c", many * 3 + 1)
     };
-    let (none, one, two) = (
-        file("c0", 11, c(0), false),
-        file("c1", 11, c(1), false),
-        file("c2", 11, c(2), false),
-    );
-    let d = |name, by: &Value| file(name, 12, load("d", &every, by) + &turns("d", 1), true);
-    let over_b = d("d-b", &named("b", 6));
-    let over_c = d("d-c", &named("c", 3));
+    let none = file("c0", c(0), false);
+    let one = file("c1", c(1), false);
+    let two = file("c2", c(2), false);
+    let d = |name, by: &Value| file(name, load("d", &every, by) + &turns("d", 1), true);
+    let over_b = d("d-b", &after("c", "b", 6));
+    let over_c = d("d-c", &after("c", "c", 3));
     let turn = |run: &str, turn: &str| (run.to_owned(), turn.to_owned());
 
     let held = [through("b", 6), through("d", 3)].concat();
@@ -456,50 +449,50 @@ fn a_crash_that_no_load_names_is_passed_over_and_its_turns_are_said() {
         assert_eq!(lost(&[&b, &two, &over_b], &cut), [], "{cut:?}");
     }
     // A turn that a run began with is not lost, though the last run left it.
-    let e = load("e", &every, &json!({})) + &turns("e", 1);
-    let e = file("e", 13, e, true);
+    let e = file("e", load("e", &every, &json!({})) + &turns("e", 1), true);
     assert_eq!(
         rebuilt(&[&b, &one, &over_c, &e], &[]).unwrap(),
         through("e", 3)
     );
     assert_eq!(lost(&[&b, &one, &over_c, &e], &[]), []);
     // Nor is one of a run that ended well.
-    let ended = file("ended", 11, c(1), true);
+    let ended = file("ended", c(1), true);
     assert_eq!(lost(&[&b, &ended, &over_b], &[]), []);
 }
 
-/// **Where the files do not prove the order, an open file is refused**: a run
-/// still being written that is given before an older one, two that began in the
-/// same second, a later `load` with no time of its own, and a run of another
-/// session.
+/// **An open file that no later `load` says is over is refused**, whatever the
+/// order and the times of the files: a run still being written that is given
+/// before an older one, one whose next run is not among the inputs, and one
+/// that a `load` before it names. The name is read as the string it holds.
 ///
-/// Perturbation: trust the order given, or leave out the session, and this
-/// fails.
+/// Perturbation: take any later `load`, or one before the run, and this fails.
 #[test]
-fn an_open_file_with_no_later_run_proved_is_refused() {
+fn an_open_file_that_no_later_load_says_is_over_is_refused() {
     let scratch = Scratch::new();
     let every = every_kind();
     let b = load("b", &every, &json!({})) + &turns("b", 1);
-    let d = load("d", &every, &json!({})) + &turns("d", 1);
-    let open = |started| scratch.write("open", &run_file_of(started, &b, false));
-    let other = d.replace(r#""session":"s""#, r#""session":"z""#);
-    let (noon, later) = ("2026-12-20T12:00:00Z", "2026-12-20T12:00:01Z");
-    let closed = |record: &str| run_file_of(noon, record, true);
-    for (began, after, over) in [
-        ("2026-12-20T11:59:59Z", closed(&d), true),
-        ("2026-12-20T11:59:59.5Z", closed(&d), true),
-        (noon, closed(&d), false),
-        ("2026-12-20T12:00:00.5Z", closed(&d), false),
-        (later, closed(&d), false),
-        ("yesterday", closed(&d), false),
-        ("2026-12-20T11:59:59+00:00", closed(&d), false),
-        ("2026-12-20T11:59:59Z", d.clone(), false),
-        ("2026-12-20T11:59:59Z", closed(&other), false),
+    let open = scratch.write("open", &run_file(&b, false));
+    let next = |reset: &str| {
+        let record = load("d", &every, &json!({"reset": "here"})) + &turns("d", 1);
+        run_file(&record.replace(r#""here""#, reset), true)
+    };
+    for (reset, over) in [
+        (r#"{"prior_run":"b"}"#, true),
+        (r#"{"prior_run":"\u0062"}"#, true),
+        (r#"{"prior_run":"c"}"#, false),
+        (r#"{"prior_run":7}"#, false),
+        (r#"{"reason":"no-clean-unload"}"#, false),
+        ("null", false),
     ] {
-        let (open, after) = (open(began), scratch.write("after", &after));
+        let after = scratch.write("after", &next(reset));
         match rebuilt(&[&open, &after], &[]) {
-            Ok(held) => assert!(over && held == through("d", 3), "{began}: {held:?}"),
-            Err(why) => assert!(!over && why.contains("holds no `end`"), "{began}: {why}"),
+            Ok(held) => assert!(over && held == through("d", 3), "{reset}: {held:?}"),
+            Err(why) => assert!(!over && why.contains("holds no `end`"), "{reset}: {why}"),
         }
+        let why = rebuilt(&[&after, &open], &[]).unwrap_err();
+        assert!(why.contains("holds no `end`"), "{reset}: {why}");
+        let replay = ["--diagnostic", "--as", "other"];
+        let why = rebuilt(&[&open, &after], &replay).unwrap_err();
+        assert!(why.contains("holds no `end`"), "{reset}: {why}");
     }
 }

@@ -3125,12 +3125,13 @@ run's name, since two inputs may carry runs of one name. A copy without its
 `end` may be a run still being written, and closed runs are what these verbs read. **An
 ordinary `preload` takes a file with no `end` where a later `load` in its inputs names the
 run**, as of 2026-12-29, by its `changes` or its `lineage`: the run is over then, and the
-machine that went down with it wrote no `end`. **It is over too where a later run of its
-session loaded and no `load` names it**, and section 4 says what then counts. The files must
-prove that order, since a run still being written that is given before an older one looks
-the same: both are run's files, and the open one's `started` is the earlier. A `started`
-that does not read as a UTC time, or cannot be told from the other, refuses as before. A
-break in it is refused as before. A replay
+machine that went down with it wrote no `end`. **It is over too where a later `load` says so
+in its `reset`**, whose `prior_run` names the run that ended with no clean unload
+(`weaver-trace-Spec` section 3), and section 4 says what then counts. Neither the order of
+the files nor their `started` is taken for proof, since a run still being written looks the
+same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
+keeps on its own drive, so no clock decides it. Where the next run's file is not among the
+inputs, the open file is refused. A break in it is refused as before. A replay
 asks for the `end` still. A
 bare record has no `end` line, so the missing-end refusal is the feed form's alone.
 `compare-runs` answers incomparable over the same. Each would otherwise be correct to a
