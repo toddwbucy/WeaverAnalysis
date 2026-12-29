@@ -6060,6 +6060,17 @@ message of the turn holds words of that digest. A decode is counted among the tu
 its text stands only where the turn is whole. The text is the first message's that
 follows the output, or the output's own where no message with text does.
 
+**`capped` is the loop's limit of decodes in one turn, where the loop asked past it**, as
+of 2026-12-28. WeaverAgent then runs nothing and answers that ask with `{"capped": n}`
+and no other member (its `weaver-trace-Spec` section 3). Such an ask is no step and no
+output, and takes no decode's number, so the exchange holds the `n` of the first one
+that landed before the close. A turn that then gives no reply closes `stopped` with the
+reason `capped`, and the page says the limit was reached and names it. **One that still
+gave a reply closes `clean` and carries `capped` all the same**, and the page says that
+the program answered with what it had, since the reply may be an earlier decode's. A turn
+closed for `capped` is a loop's (section 5). The member is absent where no ask says so,
+as where the record keeps the asks' values by digest alone.
+
 **`prompt` lists the system prompt the run opened with**, each text with its `sha256`: the
 digests the run's `recall` names under `seated`, or else its own `message.system` that
 stands in no turn. A load authors no prompt text, so the text stands where any input

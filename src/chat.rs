@@ -214,6 +214,9 @@ pub struct Exchange {
     pub close: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<Box<RawValue>>,
+    /// The loop's limit of decodes in one turn, where it asked past it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capped: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answer>,
     /// Whether the turn put anything to the model: absent where the copy
@@ -332,6 +335,13 @@ fn plain(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The limit a decode's value names where the loop asked past it:
+/// `{"capped": n}`, and no other member.
+fn cap(value: &RawValue) -> Option<u64> {
+    let held: BTreeMap<String, u64> = serde_json::from_str(value.get()).ok()?;
+    held.get("capped").copied().filter(|_| held.len() == 1)
+}
+
 /// Whether the one text's words hold the other's, together and in order.
 fn holds(all: &[String], some: &[String]) -> bool {
     !some.is_empty() && all.windows(some.len()).any(|words| words == some)
@@ -384,6 +394,7 @@ impl Run {
                         steps: Vec::new(),
                         close: None,
                         reason: None,
+                        capped: None,
                         answer: None,
                         model_asked: None,
                         state_short: None,
@@ -440,9 +451,20 @@ impl Run {
             _ => {}
         }
         let members = match line.kind.as_str() {
-            // A decode's ask says again what its output and its message say.
+            // A decode's ask says again what its output and its message say,
+            // but for one past the loop's limit: nothing ran for it, and the
+            // turn keeps the limit it names. One past the close is not in the
+            // turn's digest, so nothing of the turn rests on it.
             "loop.ask" => match spliced("ask") {
-                Some(ask) if ask.get() == "\"decode\"" => return,
+                Some(ask) if ask.get() == "\"decode\"" => {
+                    if let Some(at) = at {
+                        let held = self.exchange(at);
+                        if held.closed.is_none() && held.capped.is_none() {
+                            held.capped = spliced("value").and_then(|value| cap(&value));
+                        }
+                    }
+                    return;
+                }
                 _ => ASK,
             },
             kind => match SHOWN.iter().find(|(shown, _)| *shown == kind) {
