@@ -75,6 +75,7 @@ pub mod stages;
 pub mod stream;
 pub mod transcript;
 pub mod turns;
+pub mod unsure;
 
 pub use capture::{Capture, Comparison, Provenance, compare};
 pub use declare::{AnalystInputs, DeriveRefusal, derive};
