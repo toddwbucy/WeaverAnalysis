@@ -104,6 +104,7 @@ fn main() -> std::process::ExitCode {
         Some(("mark", rest)) => run_mark(rest),
         Some(("marks", rest)) => run_marks(rest),
         Some(("replay-plan", rest)) => run_replay_plan(rest),
+        Some(("replay-result", rest)) => run_replay_result(rest),
         Some(("bar", rest)) => run_bar(rest),
         Some(("failures", [text])) => run_failures(text),
         Some(("compare-cells", rest)) => run_compare_cells(rest),
@@ -127,6 +128,7 @@ fn main() -> std::process::ExitCode {
              | marks <marks> [<record>...] [--run <run>] [--brief] \
              | replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] \
              [--run <run> [--turn <turn>]] \
+             | replay-result <replay> <record>... --run <run> --turn <turn> \
              | acts <record>... \
              | bar <manifest> [--json <path>] | failures <failure-text> \
              | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
@@ -1367,6 +1369,103 @@ fn pass_over(
     let all = marks.len();
     marks.retain(|(_, mark, _)| mark.run == run && turn.is_none_or(|turn| mark.turn == turn));
     all - marks.len()
+}
+
+const REPLAY_RESULT: &str = "replay-result takes <replay> <record>... --run <run> --turn <turn>, \
+                             and each of its files is a path";
+
+/// **A replay's result beside the turn it replayed**, per
+/// `weaver-analysis-Spec` section 17: one line, or a refusal where the two do
+/// not belong together.
+fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
+    use weaver_analysis::chat::Line;
+    let refuse = |why: String| {
+        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
+        std::process::ExitCode::FAILURE
+    };
+    let mut files: Vec<&str> = Vec::new();
+    let [mut run, mut turn] = [const { None::<&str> }; 2];
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        let place = match argument {
+            "--run" => &mut run,
+            "--turn" => &mut turn,
+            other if other != "-" && !other.starts_with("--") => {
+                files.push(other);
+                continue;
+            }
+            _ => return refuse(REPLAY_RESULT.into()),
+        };
+        match (place.is_none(), arguments.next()) {
+            (true, Some(value)) if !value.starts_with("--") => *place = Some(value),
+            _ => return refuse(REPLAY_RESULT.into()),
+        }
+    }
+    let (Some(run), Some(turn), true) = (run, turn, files.len() > 1) else {
+        return refuse(REPLAY_RESULT.into());
+    };
+    let mut read = match conversation(&files[1..], "replay-result", None) {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
+    };
+    let sha = match weaver_analysis::marks::Turns::of(&read.lines).held(run, turn) {
+        Ok((_, _, sha)) => sha.to_owned(),
+        Err(ground) => return refuse(ground.why),
+    };
+    // A replay goes through every turn before the marked one, so one that
+    // lost a part would be told as a replay of another turn.
+    let before = read.lines.iter().filter_map(|line| match line {
+        Line::Exchange(held) if held.run == run => Some(held),
+        _ => None,
+    });
+    if let Some(short) = before
+        .take_while(|held| held.turn != turn)
+        .find(|held| !held.whole)
+    {
+        return refuse(format!(
+            "turn {} of run {run} is not whole in the records, and a replay of turn {turn} goes \
+             through it",
+            short.turn
+        ));
+    }
+    // **Neither record is held whole**: a replay that kept the inside of the
+    // model is far larger than what is read of it here.
+    let mut replay = weaver_analysis::result::Replay::default();
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut read.facts,
+        reader: &mut replay,
+    };
+    let (drained, mut inputs) = weaver_analysis::input::drain(&files[..1], &mut both);
+    if let weaver_analysis::Drained::Refused(why) = drained {
+        return refuse(why);
+    }
+    // A replay with no end is an answer and no refusal, so only a break is.
+    if let Some(why) = inputs.refusal("replay-result", false) {
+        return refuse(why);
+    }
+    let mut recorded = weaver_analysis::result::Recorded::of(run, turn);
+    let (drained, _) = weaver_analysis::input::drain(&files[1..], &mut recorded);
+    if let weaver_analysis::Drained::Refused(why) = drained {
+        return refuse(why);
+    }
+    let held = match weaver_analysis::result::held(replay, recorded) {
+        Ok(held) => held,
+        Err(why) => return refuse(why),
+    };
+    inputs.entries.extend(read.inputs.entries);
+    inputs.records.extend(read.inputs.records);
+    let header = weaver_analysis::header::Header::new("replay-result")
+        .inputs(&inputs)
+        .runs(vec![held.replay_run.clone(), run.to_owned()])
+        .facts(&read.facts);
+    let mut line = serde_json::json!(held);
+    line["line"] = "replay_result".into();
+    line["run"] = run.into();
+    line["turn"] = turn.into();
+    line["turn_sha256"] = sha.into();
+    outln!("{}", header.first(&line.to_string()));
+    say_held(&inputs, &inputs.dropped().names());
+    std::process::ExitCode::SUCCESS
 }
 
 const REPLAY_PLAN: &str = "replay-plan takes <marks> <record>... --as <session> --devices <n>[,<n>] \

@@ -5,7 +5,7 @@
 //!
 //! **Every record here is built in the test, to the trace Spec**: a
 //! `loop.ask` as `weaver-trace-Spec` section 3 has it and a `query` ask's
-//! arguments and value as `weaver-harness-loop-contract` section 2.2, row
+//! arguments and value as `weaver-coordinator-loop-contract` section 2.2, row
 //! 10, has them, and a tool call's completion as `ToolOutcome` of
 //! `crates/weaver-types/src/wire.rs` spells it round an answer of
 //! `weaver-gate-runner-contract` section 3, read at WeaverAgent `3d54fb6d`.

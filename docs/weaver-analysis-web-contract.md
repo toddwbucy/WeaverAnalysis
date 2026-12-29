@@ -327,7 +327,7 @@ it per `weaver-spu-Spec` section 6, so what remains is the prefix and only the p
 drain that opened later would take some later turn's floor for the prefix and name a
 wrong position with a right-looking number, and it is absent where the first generation
 carries no closing count or no measurement, each member absent on its own terms. A
-restoring run's prefix includes what the load restored, per `weaver-harness-Spec`
+restoring run's prefix includes what the load restored, per `weaver-coordinator-Spec`
 section 8, and the figure says so by being larger, which is what a whole-run arm's
 branch position needs it to say. Every entry repeats it as every entry repeats the
 weights hash, so a run's generations agree on it as they do on the session, and a run
@@ -663,6 +663,7 @@ is. An "ask" here is such a start, and section 1 stands.
 | `mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--texts -] [--withdraw]` | one line for the marks file |
 | `marks <marks> [<record>...] [--run <run>] [--brief]` | what became of each mark, or with no record what the file alone says |
 | `replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn <turn>]` | whether a replay can work, and its calls |
+| `replay-result <replay> <record>... --run <run> --turn <turn>` | what the replay of a turn came to |
 
 - **Each ask names one agent's conversation**, and nothing in an answer speaks of another's.
   A page that sets several agents beside each other makes one ask for each.
@@ -708,6 +709,26 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `not_ended` | both | This turn has not ended. |
 | `not_whole` | both | Part of this turn is missing from the record. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
+
+**A replay's result is asked with the replay's record beside the conversation's**, added
+2026-12-29. The page keeps the replay's record with the run, the turn and the session that
+the plan was made for, and gives no two replays one session. The one line has a `state` and
+its `words`:
+
+| `state` | `words` |
+| --- | --- |
+| `followed` | The replay followed the record, word for word. |
+| `differed` | The replay came out differently from the record. |
+| `stopped` | The replay stopped before its end. |
+| `not_ended` | The replay's record has no end. |
+
+A replay of another turn is refused, by what the two records hold. **`tied` is `not_shown`
+where nothing that the replay generated shows whose it is**, so that only the page's own note
+says it, and `by_content` otherwise. A page says so beside the first. `differed` holds the
+place: always the `turn`, `generation`, `part` and `token` where the words differed, and none
+of the four where a `layer` did. `recorded` or `recomputed` is absent where that side had ended.
+`reason` and `why` say why one stopped, and `turn_sha256` is the turn's, as its mark holds
+it. Nothing is added to the marks file. The members are in `weaver-analysis-Spec` section 17.
 
 **No `no_replay` is no promise.** `replay-plan` alone says that a replay can work, and gives
 its reason under `why`. Its absence, and `no_mark`'s beside an absent `turn_sha256`, also
@@ -1020,9 +1041,9 @@ stands beside it.
 
 **So is all that section 2.8 names, as of 2026-12-29**: `mark-kinds`, the options `--run`,
 `--turn` and `--brief`, `no_mark` and `no_replay` on an exchange, `marks` with no record and
-its `unchecked`, `reason` on a refused mark, `elsewhere` on a `total` line, and `right_answer`, `look_for` and `by_id` in a line of a marks file. Section 2.8 says
-what the absence of each means. The marks file alone is strict, since only the emitter reads
-it.
+its `unchecked`, `replay-result`, `reason` on a refused mark, `elsewhere` on a `total` line,
+and `right_answer`, `look_for` and `by_id` in a line of a marks file. Section 2.8 says what
+the absence of each means. The marks file alone is strict, since only the emitter reads it.
 
 **So are `state_lost` and `state_short`, as of 2026-12-28** (`weaver-analysis-Spec`
 section 16): `state_lost` on a `runs` entry, on a `replay` line that is `ready` with a
