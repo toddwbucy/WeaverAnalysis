@@ -6154,6 +6154,15 @@ it brought are its `arguments` and `value`. A turn's path, its matches and what 
 saved are `transcript`'s. An event that names no turn while a turn is open is that
 turn's.
 
+**`reply_end` is what became of the turn's reply**, as of 2026-12-29 (`weaver-trace-Spec`
+section 3, `reply.ended`): the `sequence` of that event, its `end` and, where it has one, its
+`report`, each spliced. The event stands after the close and names the turn in its payload,
+so it is not in the turn's digest, and a mark's exchange (section 14) does not carry it. A
+reply has at most one, and the first is taken. One whose turn the record does not hold is
+passed over. **Absent, the record does not say**, and that is not that the reply failed: no
+agent wrote the event before 2026-12-29. **A `refusal` carries its `case`** too, which at the
+seam `world` says why a line that came in opened no turn.
+
 **What was added is told from what was typed by place.** On a `message.user` step of a
 turn that says its `request`, `around` lists the places in `content` of the blocks that
 hold the whole typed line with more around it, `part` of those that are a part of it, and

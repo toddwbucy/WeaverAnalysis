@@ -710,6 +710,35 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `not_whole` | both | Part of this turn is missing from the record. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
+**An exchange says what became of its reply**, added 2026-12-29: `reply_end`, with the
+`sequence` of the record's line, its `end` and, on one that was reported, the `report`, the
+exchange of the line that said so. The words for a person are the page's.
+
+| `end` | What it means |
+| --- | --- |
+| `delivered` | The caller said that it holds the reply. No part of the agent saw it arrive. |
+| `failed` | The agent could not hand the reply on, so it never left. |
+
+**Absent, the record does not say.** It never means "not delivered": the caller may not
+report, the agent may have stopped first, or the record is from before the member. A page
+shows an `end` that it does not know as not known.
+
+**A `refusal` whose `seam` is `world` is a line that came in and opened no turn**, added
+2026-12-29. It stands on a line of its own, `between`, and its `case` says why:
+
+| `case` | What it means |
+| --- | --- |
+| `unreadable` | The line was not a request. |
+| `load_refused` | The agent's load was refused and was being undone. |
+| `no_model` | The run had no model. |
+| `no_loop` | The run had no loop to take the request. |
+| `prompt_hole` | The agent's prompt had a hole, which the fault beside this names. |
+| `report_other_run` | A report named a reply of another run. |
+| `report_unknown` | A report named no reply that its sender may report now. |
+| `more` | The run keeps no more of these. This line, and each later one, was answered and is not in the record. |
+
+A page shows a `case` that it does not know by its word. No refusal holds the line's text.
+
 **A replay's result is asked with the replay's record beside the conversation's**, added
 2026-12-29. The page keeps the replay's record with the run, the turn and the session that
 the plan was made for, and gives no two replays one session. The one line has a `state` and
