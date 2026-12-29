@@ -189,7 +189,8 @@ gets by reading a different record or by an act on the emitter's own
 charter. **Starting the program and handing it a copy is the invocation, not an
 ask**: the reader chooses which reading to start and on which copy, and what the
 emitter then writes is what this contract states, unchanged by anything the reader
-sends.
+sends. A mark is the one exception: a person's words go in with it and come back in its
+line (section 2.8).
 
 **It asks the emitter for what it does not do today**, named in section 3 and nowhere
 else in this document, each on the summary stream: the two counts per generation, the
@@ -505,7 +506,7 @@ them where they were. The header carries:
 - **`runs`**, the runs the reading covers, where it names them.
 - **`facts`**, as of 2026-12-10, the record's own facts of section 2.3, one entry per run
   the header names, in that order, or per run the reading drained where it names none.
-  Present on every reading but `field`, which writes its first line before it has
+  Present on every reading of a record but `field`, which writes its first line before it has
   drained its input. Its absence means an emitter older than 2026-12-10, or a `field`
   reading.
 - **`feeds`**, as of 2026-12-21, one entry per input in invocation order, naming its form
@@ -959,6 +960,12 @@ laid loop whose `file` is neither a string nor `null` is refused and reaches no 
 **Its absence means every laid loop stands at one path on both sides, or names no path,
 or no loop is laid, or an emitter older than that date.** `loop_file` is as it was and
 stands beside it.
+
+**So is all that section 2.8 names, as of 2026-12-29**: `mark-kinds`, the options `--run`,
+`--turn` and `--brief`, `no_mark` and `no_replay` on an exchange, `elsewhere` on a `total`
+line, and `right_answer`, `look_for` and `by_id` in a line of a marks file. Section 2.8 says
+what the absence of each means. The marks file alone is strict, since only the emitter reads
+it.
 
 **So are `state_lost` and `state_short`, as of 2026-12-28** (`weaver-analysis-Spec`
 section 16): `state_lost` on a `runs` entry, on a `replay` line that is `ready` with a

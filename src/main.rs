@@ -100,6 +100,7 @@ fn main() -> std::process::ExitCode {
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("chat", rest)) => run_chat(rest),
+        Some(("mark-kinds", [])) => run_mark_kinds(),
         Some(("mark", rest)) => run_mark(rest),
         Some(("marks", rest)) => run_marks(rest),
         Some(("replay-plan", rest)) => run_replay_plan(rest),
@@ -120,6 +121,7 @@ fn main() -> std::process::ExitCode {
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] \
              | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] \
+             | mark-kinds \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
              | marks <marks> <record>... [--run <run>] [--brief] \
@@ -1087,6 +1089,23 @@ fn conversation(paths: &[&str], verb: &str) -> Result<Conversation, String> {
         inputs,
         facts,
     })
+}
+
+/// **The marks there are**, per `weaver-analysis-Spec` section 14: one line for
+/// each, so a page that draws the buttons holds no list of its own.
+fn run_mark_kinds() -> std::process::ExitCode {
+    let header = weaver_analysis::header::Header::new("mark-kinds");
+    for (at, kind) in weaver_analysis::marks::kinds().iter().enumerate() {
+        let mut line = serde_json::json!(kind);
+        line["line"] = "mark_kind".into();
+        let line = line.to_string();
+        if at == 0 {
+            outln!("{}", header.first(&line));
+        } else {
+            outln!("{line}");
+        }
+    }
+    std::process::ExitCode::SUCCESS
 }
 
 const MARK: &str = "mark takes <record>... --run <run> --turn <turn> --as <mark> --by <name> \

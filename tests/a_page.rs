@@ -23,11 +23,7 @@ fn ask(arguments: &[&str], input: &str) -> (Vec<Value>, Option<i32>, String) {
         .spawn()
         .unwrap();
     // A program that reads none of it may have ended already.
-    let _ = started
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes());
+    let _ = started.stdin.take().unwrap().write_all(input.as_bytes());
     let out = started.wait_with_output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.is_empty() || text.ends_with('\n'), "a cut answer");
@@ -113,7 +109,12 @@ fn the_whole_way_needs_no_page() {
     assert_eq!((status, planned), (Some(0), Some(0)));
     let stands: Vec<(&str, &str)> = of(&held, "mark")
         .iter()
-        .map(|line| (line["mark"]["mark"].as_str().unwrap(), line["state"].as_str().unwrap()))
+        .map(|line| {
+            (
+                line["mark"]["mark"].as_str().unwrap(),
+                line["state"].as_str().unwrap(),
+            )
+        })
         .collect();
     // What `replaces` says is what the file's reading does.
     let expected: Vec<(&str, &str)> = kinds
@@ -131,7 +132,12 @@ fn the_whole_way_needs_no_page() {
         .collect();
     assert_eq!(stands, expected);
     let wrong = of(&held, "mark")[1];
-    assert_eq!(wrong["exchange"], *shown[0]);
+    let mut turn_alone = shown[0].clone();
+    turn_alone.as_object_mut().unwrap().remove("line");
+    assert!(
+        wrong["exchange"] == turn_alone,
+        "another turn, or another reading"
+    );
     // A page reads a standing mark's texts here to send them again, so each is
     // given as it was typed, in the list without the turns too.
     for (at, kind) in kinds.iter().enumerate() {
@@ -141,7 +147,11 @@ fn the_whole_way_needs_no_page() {
             assert_eq!(of(&brief, "mark")[at]["mark"][member], words);
         }
     }
-    assert!(of(&brief, "mark").iter().all(|line| line.get("exchange").is_none()));
+    assert!(
+        of(&brief, "mark")
+            .iter()
+            .all(|line| line.get("exchange").is_none())
+    );
 
     // The plan's calls are lists to start the program with as they stand.
     let ready = of(&plan, "replay");
@@ -175,5 +185,37 @@ fn a_refused_ask_gives_one_sentence_and_no_line() {
         assert!(lines.is_empty() && status == Some(1), "{arguments:?}");
         let why: Value = serde_json::from_str(said.trim_end()).unwrap();
         assert!(why["analysis_refusal"].is_string(), "{said}");
+    }
+}
+
+/// **A mark on a turn whose close was lost is refused for the part that is
+/// missing**, as the turn itself says, and not as a turn that goes on.
+///
+/// Perturbation: say that every turn with no close has not ended, and this
+/// fails.
+#[test]
+fn mark_and_chat_give_one_reason() {
+    let record = std::fs::read_to_string(RECORD).unwrap();
+    let close = record
+        .lines()
+        .position(|line| line.contains(r#""turn.closed""#))
+        .unwrap();
+    let but = |keep: &dyn Fn(usize) -> bool| -> String {
+        let lines = record.lines().enumerate().filter(|(at, _)| keep(*at));
+        lines.map(|(_, line)| format!("{line}\n")).collect()
+    };
+    for (copy, reason, why) in [
+        (but(&|at| at != close), "not_whole", "is not whole"),
+        (but(&|at| at < close), "not_ended", "has not ended"),
+    ] {
+        let (list, _, _) = ask(&["chat", "-", "--brief"], &copy);
+        let turn = of(&list, "exchange")[0];
+        assert_eq!(turn["no_mark"]["reason"], reason);
+        let (run, name) = (turn["run"].as_str(), turn["turn"].as_str());
+        let mut all = vec!["mark", "-", "--as", "correct", "--by", "Robin"];
+        all.extend(["--run", run.unwrap(), "--turn", name.unwrap()]);
+        let (lines, status, said) = ask(&all, &copy);
+        assert!(lines.is_empty() && status == Some(1));
+        assert!(said.contains(why), "{said}");
     }
 }
