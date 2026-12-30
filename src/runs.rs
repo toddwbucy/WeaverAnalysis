@@ -105,6 +105,15 @@ pub struct Collector {
 }
 
 impl Collector {
+    /// Drops the prompt and the numbers of a run's last generation, for a
+    /// reader that asks only what the run stood on.
+    pub(crate) fn forget_texts(&mut self, run: &str) {
+        let held = self.index.get(run).map(|at| &mut self.runs[*at]);
+        if let Some(last) = held.and_then(|held| held.generations.last_mut()) {
+            (last.rendered, last.entropies, last.tokens) = (None, None, None);
+        }
+    }
+
     fn held(&mut self, run: &str) -> &mut Held {
         let at = *self.index.entry(run.to_string()).or_insert_with(|| {
             self.runs.push(Held {
@@ -263,7 +272,7 @@ fn refuse(detail: String) -> RunComparison {
 }
 
 /// The run's one weights hash, or why it has none.
-fn weights_of(held: &Held) -> Result<&str, String> {
+pub(crate) fn weights_of(held: &Held) -> Result<&str, String> {
     let mut found: Option<&str> = None;
     for generation in &held.generations {
         if let Some(hash) = generation.weights_hash.as_deref() {
@@ -278,7 +287,7 @@ fn weights_of(held: &Held) -> Result<&str, String> {
 
 /// The declared sampling: the block less its per-generation derived seed,
 /// which `weaver-spu-Spec` section 8.5 derives from the declared one.
-fn declared(sampling: &Members) -> BTreeMap<&str, &Json> {
+pub(crate) fn declared(sampling: &Members) -> BTreeMap<&str, &Json> {
     sampling
         .iter()
         .filter(|(key, _)| key.as_str() != "generation_seed")
@@ -336,7 +345,7 @@ fn quoted(path: &str) -> String {
 /// refuses too**, named as spelled ([`Provenance::no_object`]), ahead of
 /// any member. A pair that does not name a sum on both sides, two compiled
 /// loops among them, compares whole as it did before that date.
-fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
+pub(crate) fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     fn raw(held: &Held) -> &str {
         held.composer.as_ref().map_or("", |raw| raw.get())
     }

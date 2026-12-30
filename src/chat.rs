@@ -945,7 +945,7 @@ impl Exchange {
 }
 
 impl Line {
-    fn run(&self) -> &str {
+    pub(crate) fn run(&self) -> &str {
         match self {
             Line::Run { run, .. } | Line::Between { run, .. } | Line::Break { run, .. } => run,
             Line::Exchange(held) => &held.run,

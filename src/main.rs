@@ -100,6 +100,7 @@ fn main() -> std::process::ExitCode {
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("chat", rest)) => run_chat(rest),
+        Some(("branch", rest)) => run_branch(rest),
         Some(("mark-kinds", [])) => run_mark_kinds(),
         Some(("mark", rest)) => run_mark(rest),
         Some(("marks", rest)) => run_marks(rest),
@@ -114,7 +115,7 @@ fn main() -> std::process::ExitCode {
              [--run <run>|--through <run>:<turn>] [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
              | preload <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] \
-             [--diagnostic] \
+             [--diagnostic|--over-save-point] \
              | signals <record> [spike-bar] [--deposit <path>] \
              | lens <capture> --lens <path> --weights <path> [--layers 2,6,..] \
              [--positions p,.. (a file defaults to a spread of eight)] [--topk 5] \
@@ -124,6 +125,7 @@ fn main() -> std::process::ExitCode {
              | runs <record>... | transcript <record>... [--run <run>] \
              | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--unsure] \
              [--tool <name> [--begins <text>]] \
+             | branch <record>... --run <run> [--brief] \
              | mark-kinds \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
@@ -600,13 +602,14 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         std::process::ExitCode::FAILURE
     };
     let mut positionals: Vec<&str> = Vec::new();
-    let mut diagnostic = false;
+    let [mut diagnostic, mut over_save_point] = [false; 2];
     let mut cut: Option<(String, Option<u64>)> = None;
     let mut as_session: Option<String> = None;
     let mut it = rest.iter();
     while let Some(argument) = it.next() {
         match argument.as_str() {
             "--diagnostic" if !diagnostic => diagnostic = true,
+            "--over-save-point" if !over_save_point => over_save_point = true,
             option @ ("--through" | "--run") if cut.is_none() => match cut_of(option, it.next()) {
                 Ok(picked) => cut = Some(picked),
                 Err(why) => return refused(why),
@@ -632,8 +635,21 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // lie in several run files, read in feed order as one record.
     let (Some((&"-", traces)), false) = (positionals.split_last(), positionals.len() < 2) else {
         return refused(
-            "preload takes <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
+            "preload takes <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] [--diagnostic|--over-save-point], and writes its stream to standard output".to_string(),
         );
+    };
+    // **A play-on's stream keeps the run's own session**, by which the agent's
+    // state is found, so it takes no other name; and it ends at a turn.
+    let over_at = match (&cut, over_save_point) {
+        (_, false) => None,
+        (Some((run, Some(turn))), true) if !diagnostic && as_session.is_none() => {
+            Some((run.as_str(), *turn))
+        }
+        _ => {
+            return refuse(Refusal::ask(
+                "--over-save-point takes --through <run>:<turn>, and neither --as nor --diagnostic",
+            ));
+        }
     };
     // **The lines are counted below, beside the projection**, and so not as
     // they are read: what a preload dropped of a line is what its distillate
@@ -709,14 +725,21 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             return refused(why);
         }
     }
-    let plan = match weaver_analysis::selection::preflight(
-        &events,
-        diagnostic,
-        as_session.as_deref(),
-        cut.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
-    ) {
-        Ok(plan) => plan,
-        Err(why) => return refused(why),
+    let (plan, under) = if let Some((run, turn)) = over_at {
+        match weaver_analysis::over::over(&events, run, turn) {
+            Ok((plan, under)) => (plan, Some(under)),
+            Err(why) => return refuse(why),
+        }
+    } else {
+        match weaver_analysis::selection::preflight(
+            &events,
+            diagnostic,
+            as_session.as_deref(),
+            cut.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
+        ) {
+            Ok(plan) => (plan, None),
+            Err(why) => return refused(why),
+        }
     };
     let projection = weaver_analysis::project::project_beside(
         &events,
@@ -749,6 +772,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "mode": match plan.mode {
                         weaver_analysis::selection::Mode::Diagnostic => "diagnostic",
                         weaver_analysis::selection::Mode::Recorded => "recorded",
+                        weaver_analysis::selection::Mode::OverSavePoint => "over_save_point",
                     },
                     "election": plan.election,
                     "sealed": true,
@@ -756,6 +780,9 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "sha256": told.sha256(),
                     "feeds": feeds,
             });
+            if let Some(under) = under {
+                report["over"] = serde_json::json!(under);
+            }
             let lost = lost_in(&events, &plan);
             if !lost.is_empty() {
                 report["state_lost"] = lost.into();
@@ -1824,7 +1851,8 @@ fn lost_in(
             line["run"] = run.into();
             line["note"] = match plan.mode {
                 weaver_analysis::selection::Mode::Diagnostic => loss.of_a_replay().into(),
-                weaver_analysis::selection::Mode::Recorded => loss.of_a_rebuild().into(),
+                weaver_analysis::selection::Mode::Recorded
+                | weaver_analysis::selection::Mode::OverSavePoint => loss.of_a_rebuild().into(),
             };
             line
         })
@@ -2070,6 +2098,63 @@ impl Records {
             "preload": preload,
         }))
     }
+}
+
+const BRANCH: &str = "branch takes <record>... --run <run> [--brief]";
+
+/// **A run that plays on, beside the run it was cut from**, per
+/// `weaver-analysis-Spec` section 13: the `branch` line, then the lines that
+/// `chat` gives of the two.
+fn run_branch(rest: &[String]) -> std::process::ExitCode {
+    let mut paths: Vec<&str> = Vec::new();
+    let (mut run, mut brief) = (None, false);
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        match argument {
+            "--run" if run.is_none() => match arguments.next() {
+                Some(value) if !value.starts_with("--") => run = Some(value),
+                _ => return refuse(Refusal::ask(BRANCH)),
+            },
+            "--brief" if !brief => brief = true,
+            path if path == "-" || !path.starts_with("--") => paths.push(path),
+            _ => return refuse(Refusal::ask(BRANCH)),
+        }
+    }
+    let (Some(run), false) = (run, paths.is_empty()) else {
+        return refuse(Refusal::ask(BRANCH));
+    };
+    let mut gathered = weaver_analysis::branch::Gathered::default();
+    let chat = weaver_analysis::chat::Chat::default();
+    let read = weaver_analysis::input::open_all(&paths)
+        .map_err(Refusal::record)
+        .and_then(|open| conversation_of(&paths, open, "branch", chat, Some(&mut gathered)));
+    let read = match read {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
+    };
+    let (branch, mut lines) = match weaver_analysis::branch::branch(read.lines, gathered, run) {
+        Ok(both) => both,
+        Err(why) => return refuse(why),
+    };
+    if brief {
+        lines
+            .iter_mut()
+            .for_each(weaver_analysis::chat::Line::brief);
+    }
+    let header = weaver_analysis::header::Header::new("branch")
+        .inputs(&read.inputs)
+        .runs(vec![branch.from.run.clone(), branch.run.clone()])
+        .facts(&read.facts);
+    let first = serde_json::to_string(&branch).expect("a line serializes");
+    outln!("{}", header.first(&first));
+    for line in &lines {
+        outln!(
+            "{}",
+            serde_json::to_string(line).expect("a line serializes")
+        );
+    }
+    say_held(&read.inputs, &read.inputs.dropped().names());
+    std::process::ExitCode::SUCCESS
 }
 
 const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brief] [--text] \

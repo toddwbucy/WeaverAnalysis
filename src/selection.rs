@@ -92,6 +92,9 @@ const CLOSED: &str = "turn.closed";
 pub enum Mode {
     /// Ordinary reconstruction: the recorded election over the lineage chain.
     Recorded,
+    /// A play-on's second stream: the recorded election over what a run landed
+    /// over its save point (`over.rs`).
+    OverSavePoint,
     /// The replay's input: this crate's election over the record as recorded.
     Diagnostic,
 }
@@ -191,7 +194,7 @@ pub fn preflight<'a>(
 
 /// The one rule of the chain's runs, and those of them whose own rule carried
 /// no close of a turn.
-fn recorded<'a>(events: &[&'a Event]) -> Result<(Election, BTreeSet<&'a str>), String> {
+pub(crate) fn recorded<'a>(events: &[&'a Event]) -> Result<(Election, BTreeSet<&'a str>), String> {
     let mut runs: BTreeMap<&str, Election> = BTreeMap::new();
     let mut held: Option<Election> = None;
     for event in events {
