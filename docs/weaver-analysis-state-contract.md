@@ -6,6 +6,9 @@
 **Document ID:** `weaver-analysis-state-contract`
 **Editorial:** Per the Working Rules.
 **Landing PR:** #650
+**Copies:** WeaverAgent's copy is the source, as settled on 2026-12-30, since the door is
+its state member's. This one follows it. What this one says of the relay, and that the
+driver dials nothing, is on its way into that copy.
 
 ---
 
@@ -40,8 +43,10 @@ ruling: the party at the door is the operator's side and traverses, the admin se
 under the relay stated below, the worker's identity holds nothing there, and the squat
 an agent-writable directory invited is unrepresentable rather than defended. The door's
 absence under every serving load is the charter's cheap refusal made structural: a preload
-carried to such an agent finds no door. **No serving load elects a restore here**: until
-2026-12-30 this copy still said that one may.
+carried to such an agent finds no door. A serving load restores a save point through a
+descriptor admin hands the member at spawn and never through this door, on the operator's
+rulings of 2026-10-02 on WeaverAgent#58, which retire the serving restore from a record
+(issue #432) and its name on the vector.
 
 **The wire is relayed, as of 2026-12-03.** On the Loop page design the operator ratified
 on 2026-12-02, the driver runs as its own program on the Weaver Web host and never
@@ -134,6 +139,16 @@ while retaining the recorded rule. A cut requires a nonempty destination
 different from the source. The receiving load, opener, and
 projected envelopes name the same destination, because every answer on the other door is
 bounded to the session that load declared.
+
+**A rebuild honours every reset the record names**, on the operator's rulings of
+2026-10-02 on WeaverAgent#58: where the record carries a reset event, the state an
+unclean stop reset to a save point, the driver projects what the reset left standing and
+not the distillates the reset discarded, so a rebuild arrives where the live load did.
+**A tail opener is owed and not yet elected**: a preload that lands on top of a restored
+save point, keyed to the (run, sequence) position the save point is stamped with and
+retiring nothing, exists only if a ruling elects a tail over a save point, no tail
+replaying by default; until then every opener on this door retires the declared session
+first.
 
 **A selected record has one source session, and one standing carries one election.** The
 driver refuses ambiguous source identity before opening the preload. Ordinary
