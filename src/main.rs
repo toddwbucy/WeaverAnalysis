@@ -1302,10 +1302,13 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
             }
             _ => return refuse(Refusal::ask(MARK)),
         };
+        // **A name is whatever follows its option**, as of 2026-12-30: a
+        // person chooses their own, and it may begin as an option does.
+        let named = matches!(argument, "--by" | "--by-id");
         match (place.is_none(), arguments.next()) {
-            // A word that begins an option is one, and no value left out
-            // before it takes it.
-            (true, Some(value)) if !value.starts_with("--") => *place = Some(value),
+            // Any other word that begins an option is one, and no value left
+            // out before it takes it.
+            (true, Some(value)) if named || !value.starts_with("--") => *place = Some(value),
             _ => return refuse(Refusal::ask(MARK)),
         }
     }

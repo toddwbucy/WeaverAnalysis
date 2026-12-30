@@ -2302,3 +2302,60 @@ fn a_score_stands_between_and_is_said() {
     let failed = run("r", &[("", "score", json!({"passed": false}))]);
     assert!(page(&failed).contains("The run was scored: did not pass."));
 }
+
+/// **Each step of a turn says when it was**, as the record spelled it, so a
+/// page can play a turn at its own speed. A record with no time gives none,
+/// and what stands between the turns has its time on the line, once.
+///
+/// Perturbation: leave the time off a step, give a null for none, or say it
+/// twice between the turns, and this fails.
+#[test]
+fn a_step_says_when_it_was() {
+    let flush = json!({"resident_before": 3, "resident_after": 0});
+    let record = run(
+        "r",
+        &[
+            ("", "load", json!({})),
+            ("", "flush", flush.clone()),
+            ("t-1", "turn.started", json!({"request": "go"})),
+            ("t-1", "model.output", json!({"emission": "a"})),
+            ("t-1", "flush", flush),
+            ("t-1", "turn.closed", json!({"close": "clean"})),
+        ],
+    );
+    let lines = read(&record);
+    assert_eq!(lines[1]["wall_ms"], 1_000);
+    assert!(lines[1]["step"].get("wall_ms").is_none());
+    let steps = &exchanges(&lines)[0]["steps"];
+    assert_eq!(
+        (&steps[0]["wall_ms"], &steps[1]["wall_ms"]),
+        (&json!(3_000), &json!(4_000))
+    );
+
+    for none in ["", r#""wall_ms":null,"#] {
+        let without = record.replace(r#""wall_ms":3000"#, none.trim_end_matches(','));
+        let without = without.replace(",,", ",").replace(",}", "}");
+        let steps = exchanges(&read(&without))[0]["steps"].clone();
+        assert!(steps[0].get("wall_ms").is_none(), "{steps}");
+        assert_eq!(steps[1]["wall_ms"], 4_000);
+    }
+}
+
+/// **The columns that the harness fills stand last on the page**, after those
+/// that the agent's program gave.
+///
+/// Perturbation: write the columns in the order of their names and this fails.
+#[test]
+fn the_columns_the_harness_fills_stand_last() {
+    let values = json!({"at": "2026-12-30T08:00:00Z", "note": "Buy seeds.", "origin": "loop",
+        "turn": "r/t-1", "zone": "shed"});
+    let add = json!({"table": "notes", "append": "add_note", "values": values});
+    let page = page(&turn(
+        "q",
+        &[("state.append", add)],
+        json!({"close": "clean"}),
+    ));
+    let due = "  | note: Buy seeds.\n  | zone: shed\n  | at: 2026-12-30T08:00:00Z\n  \
+               | origin: loop\n  | turn: r/t-1\n";
+    assert!(page.contains(due), "{page}");
+}

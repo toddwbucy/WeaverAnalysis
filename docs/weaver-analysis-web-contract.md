@@ -554,6 +554,12 @@ record are spliced as the record spelled them.
 
 - **A turn is named by `run` and `turn`, and tied to its record by `turn_sha256`**, which
   is absent where the copy does not hold the turn whole.
+- **Each of the `steps` says when it was**, added 2026-12-30: `wall_ms`, the envelope's own,
+  in milliseconds since 1970 as the record spelled it. It is when the event was recorded, by
+  the clock of the agent's machine, which may be set back, so `sequence` and not the time
+  gives the order. **Absent, the record holds no time for that step**, or the emitter is older
+  than the member, and never that it took none. A `between` line has its `wall_ms` beside its
+  `step` and not in it.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
@@ -712,6 +718,8 @@ is. An "ask" here is such a start, and section 1 stands.
   later runs open under them. Its `run` line then names the runs to give beside it, as
   `runs_not_held` (section 2.5, added 2026-12-30). With them given too and `--run` as before,
   the answer is the same run's with the words in it.
+- **`mark` takes what follows `--by` and `--by-id` as it stands**, as of 2026-12-30, so a person
+  may be called `--withdraw`. An emitter from before refuses a name that begins with `--`.
 - **`--brief` is for a list.** On `chat` an exchange carries no `steps` and its `answer` no
   `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
   no line carries `exchange`.

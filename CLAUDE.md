@@ -73,12 +73,16 @@ through `WEAVER_ANALYSIS_DIR`, else a sibling `../WeaverAnalysis` checkout. Chan
 changes that test too. WeaverAgent keeps its own copy and reads nothing from here, on
 the operator's ruling of 2026-10-05.
 
+**Another tree finds the built binary the same way**: `target/debug/weaver-analysis` or
+`target/release/weaver-analysis` under `WEAVER_ANALYSIS_DIR`, else under the sibling
+checkout. It is built there with `cargo build --locked`, and nothing here installs it.
+
 To exercise the binary rather than its tests, `target/debug/weaver-analysis` with no
 arguments prints the usage line; `read tests/fixtures/diagnostic-certified.ndjson`
 answers `certified`; `derive tests/fixtures/serving-source.ndjson --as s --devices 0`
 prints a declaration. A live serving trace from a WeaverAgent box is
 refused by `read` (not a diagnostic-trace) and, when it holds several runs, by `derive`
-(`MemberDisagrees` naming the two runs). Read a refusal before treating it as a defect:
+(`MemberDisagrees` naming the two runs) until `--run <run>` picks one. Read a refusal before treating it as a defect:
 each names its ground.
 `compare-runs tests/fixtures/two-loads.ndjson` answers `identical`: it is WeaverAgent's
 real two-load record, copied byte for byte and held by its sha256 in `tests/runs.rs`.

@@ -95,6 +95,9 @@ const ASK: &[&str] = &[
 pub struct Step {
     pub kind: String,
     pub sequence: String,
+    /// The envelope's `wall_ms`, on a step of a turn. One between the turns
+    /// has it on its line.
+    pub wall_ms: Option<Box<RawValue>>,
     pub members: Vec<(&'static str, Box<RawValue>)>,
     /// On a `message.user` in a turn that says what was typed: the places in
     /// `content` of the blocks that are neither it nor of the two below.
@@ -117,6 +120,9 @@ impl Serialize for Step {
         let mut map = to.serialize_map(None)?;
         map.serialize_entry("kind", &self.kind)?;
         map.serialize_entry("sequence", &self.sequence)?;
+        if let Some(wall_ms) = &self.wall_ms {
+            map.serialize_entry("wall_ms", wall_ms)?;
+        }
         for (name, value) in &self.members {
             map.serialize_entry(name, value)?;
         }
@@ -720,6 +726,7 @@ impl Run {
         let mut step = Step {
             kind: line.kind,
             sequence: line.sequence,
+            wall_ms: None,
             members: members
                 .iter()
                 .filter_map(|name| Some((*name, spliced(name)?)))
@@ -739,6 +746,7 @@ impl Run {
             });
             return;
         };
+        step.wall_ms = line.wall_ms;
         let held = self.exchange(at);
         step.late = held.closed.is_some();
         if step.kind == "message.user" {
