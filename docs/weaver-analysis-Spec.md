@@ -1260,7 +1260,9 @@ wrote it would be refused whole.
 2026-12-28: the members are read from that run's events through the turn's close and
 from nothing else, so a setting changed later does not refuse a replay that ends before
 it, nor does another run in the same record. The cut is `preload`'s and refuses as it
-does (section 4).
+does (section 4). **`derive --run <run>` declares one run whole**, as of 2026-12-30, out of a
+record that holds many, as a real agent's does. Without either, a record of several runs is
+refused as before, since which one is meant is the caller's to say.
 
 **`derive` requires `--as <session>` for the diagnostic destination.** The name is
 nonempty and differs from the one source session whose evidence is being derived. The
@@ -1415,7 +1417,7 @@ naming a run the record does not hold, a run on the chain with no `load`, a `lin
 or `changes` whose run's `load` does not stand before the `load` naming it (which also ends every
 walk), a malformed `lineage`, and a bound run whose sequence is not a number. **A save
 point built from another record (`built_from`) is refused by the first of these when its
-run is not here.** That is the current bound, because the merged text carries no chain
+run is not here and the rebuild is of the run that stands on it.** That is the current bound, because the merged text carries no chain
 across records, and not a rule for all time. A diagnostic preload does not follow the
 lineage: it is the replay's input, and the replay reads the record as recorded. With a
 cut it carries one run and its prompt (section 15).
@@ -1463,6 +1465,14 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   after admin moved its mark and before its first record leaves no `load` to read, and the
   refusal is right there. The failed run's own `reset` was read in WeaverAgent's code and
   not yet in a real record: the test's records are made up.
+- **A run that plays on from another is none of the agent's own**, as of 2026-12-30. A person
+  may cut a run at a turn and play on from there with a changed message, and the new run's
+  `load` says so in `lineage.built_from` (`parent`, `run`, `through`). The agent went on
+  without it, so that `load` proves no run over and no turn lost, whatever else it names. A
+  rebuild with no cut ends with the last run of the agent's own, and the report names each
+  run passed over in `runs_played_on`. A cut that names a turn of a played run rebuilds that
+  run's state. A record of played runs alone is read as before. **No agent has written the
+  member yet**, so every record of it here is made up.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -1478,7 +1488,9 @@ to: analysis-rebuild-follows-the-lineage
 ```
 
 **The completed preload reports what it selected.** The report names mode, source
-session, destination session, effective election, projected count, and seal. It reports
+session, destination session, effective election, projected count, seal, and, as of
+2026-12-30, the stream's own `bytes` and `sha256`, over every byte written, opener and seal
+among them, so that whoever carries it on can say what it is before its first frame. It reports
 the rule used rather than claiming the destination was unused. The wire still carries
 only the existing opener, distillates, and seal, with no policy added to state.
 
@@ -1516,6 +1528,15 @@ holds exactly that. The rename touches the envelope's session member alone. The
 perturbation is two-sided and each side names its removal: drop the cut and events
 past the named turn cross, drop the rename and every distillate keeps the record's
 session under an opener that declared another.
+
+**`--run <run>` picks one run, whole**, as of 2026-12-30, for a record that holds many. It is a
+cut that names no turn, so everything said of a cut holds for it, the distinct destination
+too, and one cut is taken and not two. In ordinary mode the position is the run's last
+event: the rebuild follows that run's lineage (above), and a run that began later lands
+nothing and refuses nothing. In diagnostic mode what crosses is the run and the prompt it
+opened under, as with a turn (section 15). **What follows its last close crosses too**, so a run
+that ended inside a turn is fed with that half turn, which WeaverAgent's replay refuses:
+`--through` names the last whole one.
 
 ```graph
 node: analysis-preload-cuts-and-renames
@@ -2764,7 +2785,8 @@ picker. One JSON line per run, in the order each run first landed:
 - the `load`'s `composer`, `declaration` digest and `lineage`, each spliced as the record
   spelled it and absent where the record lacks it or wrote `null`, and so its `changes`, as
   of 2026-12-29, which name the crashed run whose finished turns this one began with
-  (section 4). `chat` gives them on its `run` line too;
+  (section 4). `chat` gives them on its `run` line too, and there `built_from` beside them,
+  as of 2026-12-30, where the run plays on from a turn of another;
 - `loaded` and `unloaded`;
 - `whole`, and the run's `digest` when whole;
 - the count of distinct `turns`, and beside it `loop_turns`, `wind_down_turns` and
@@ -3197,7 +3219,8 @@ ordinary `preload` takes a file with no `end` where a later `load` in its inputs
 run**, as of 2026-12-29, by its `changes` or its `lineage`: the run is over then, and the
 machine that went down with it wrote no `end`. **It is over too where a later `load` says so
 in its `reset`**, whose `prior_run` names the run that ended with no clean unload
-(`weaver-trace-Spec` section 3), and section 4 says what then counts. Neither the order of
+(`weaver-trace-Spec` section 3), and section 4 says what then counts. **A `load` with
+`built_from` proves neither** (section 4). Neither the order of
 the files nor their `started` is taken for proof, since a run still being written looks the
 same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
 keeps on its own drive, so no clock decides it. Where the next run's file is not among the
@@ -3412,7 +3435,10 @@ crate depending on this one, read from cargo's declared dependencies of every me
 - The preload cuts and renames: a `--through` projects every event through the named
   turn's last event and none after, watched to fail when the cut is dropped, and a
   `--as` rewrites every envelope's session, watched to fail when the rewrite is
-  dropped and a distillate keeps the record's name. These existing cut and rename
+  dropped and a distillate keeps the record's name. A `--run` does it for a whole run, in
+  `derive` as well, watched to fail when another run's events stay in, when the prompt is
+  left out, and when a second cut is taken in silence
+  (`one_run_is_picked_out_of_a_record_that_holds_many`, `tests/replay.rs`). These existing cut and rename
   mechanics do not watch the new mode, destination, or preflight refusals.
 - The summary reports the record's identity as spelled: a measurement carrying the
   sentinel crosses as the empty string and one carrying no member crosses absent,

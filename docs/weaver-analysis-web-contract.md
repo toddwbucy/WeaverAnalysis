@@ -662,6 +662,8 @@ refused, with its lines written.
 - **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
   opened under from an earlier run. Its election names `recall`'s `seated` too.
 - **`derive` takes `--through <run>:<turn>`**, added.
+- **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
+  run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
   one replay of a `--turn` has the `--as` session as its own.
@@ -1202,6 +1204,17 @@ that it is over, by `run`, with a `note`. It holds no `unload`, and no later `lo
 so it may still be written. The `note` says whether the rebuild left finished turns of it out
 or holds what there is of it. A run that was unloaded is in neither, though a later run
 may have begun from an older save point.
+
+**`runs_played_on`, as of 2026-12-30, stands there too**: the names of the runs that play on
+from a turn of another and that the rebuild passed over, since they are none of the agent's
+own. **The report of every `preload` also holds `bytes` and `sha256`**, the size and the digest
+of the whole stream it wrote to standard output.
+
+**So is `built_from` on `chat`'s `run` line, as of 2026-12-30** (`weaver-analysis-Spec` section
+4): `parent`, `run` and `through` as the run's `load` spelled them. **It means that a person
+cut the named run at that turn and played on from there**, so the run is no part of the
+agent's own line of runs, and a page must show it apart. Its absence means a run of the
+agent's own. No agent writes it yet.
 
 **So are `reason` beside `analysis_refusal` and `runs_not_held` on `chat`'s `run` line, as of
 2026-12-30** (sections 2.8 and 2.5). `analysis_refusal` is the sentence that it was and stands

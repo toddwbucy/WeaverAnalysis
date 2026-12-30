@@ -111,9 +111,10 @@ fn main() -> std::process::ExitCode {
         Some(("stages", rest)) => run_stages(rest),
         _ => refuse(Refusal::ask(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
-             [--through <run>:<turn>] [--readout] [--field-depth <n>] [--surprisal] \
+             [--run <run>|--through <run>:<turn>] [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
-             | preload <trace>... - [--through <run>:<turn>] [--as <session>] [--diagnostic] \
+             | preload <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] \
+             [--diagnostic] \
              | signals <record> [spike-bar] [--deposit <path>] \
              | lens <capture> --lens <path> --weights <path> [--layers 2,6,..] \
              [--positions p,.. (a file defaults to a spread of eight)] [--topk 5] \
@@ -410,7 +411,7 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         surprisal: false,
     };
     let mut out: Option<String> = None;
-    let mut through: Option<(String, u64)> = None;
+    let mut cut: Option<(String, Option<u64>)> = None;
     let refused = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
@@ -448,15 +449,11 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
                     "{retired} is retired: the declaration carries no trace-sink table, the trace streaming to Weaver Web"
                 ));
             }
-            "--through" if through.is_none() => {
-                let Some(cut) = it.next() else {
-                    return refused("--through takes <run>:<turn>".to_string());
-                };
-                match cut_of(cut) {
-                    Ok(cut) => through = Some(cut),
-                    Err(why) => return refused(why),
-                }
-            }
+            option @ ("--through" | "--run") if cut.is_none() => match cut_of(option, it.next()) {
+                Ok(picked) => cut = Some(picked),
+                Err(why) => return refused(why),
+            },
+            "--through" | "--run" => return refused(ONE_CUT.to_string()),
             "--readout" => inputs.readout = true,
             "--surprisal" => inputs.surprisal = true,
             "--field-depth" => {
@@ -503,11 +500,15 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         return refused(why);
     }
     let (mut events, _) = whole.events();
-    // **A cut declares the run as it stood at that turn**, per
-    // `weaver-analysis-Spec` section 3 as of 2026-12-28, so a setting changed
+    // **A cut declares one run, whole or as it stood at a turn**, per
+    // `weaver-analysis-Spec` section 3 as of 2026-12-30, so a setting changed
     // after it does not refuse the derivation, nor another run beside it.
-    if let Some((run, turn)) = &through {
-        match weaver_analysis::cut_through(&events, run, *turn).map(<[_]>::len) {
+    if let Some((run, turn)) = &cut {
+        let prefix = match turn {
+            Some(turn) => weaver_analysis::cut_through(&events, run, *turn),
+            None => weaver_analysis::cut_run(&events, run),
+        };
+        match prefix.map(<[_]>::len) {
             Ok(held) => events.truncate(held),
             Err(why) => return refused(why.to_string()),
         }
@@ -546,15 +547,24 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     }
 }
 
-/// A cut, `<run>:<turn>`.
-fn cut_of(cut: &str) -> Result<(String, u64), String> {
+const ONE_CUT: &str = "one cut is taken: --run <run>, or --through <run>:<turn>, which names \
+                       its run itself";
+
+/// The cut an option names: a whole run, or `<run>:<turn>`.
+fn cut_of(option: &str, value: Option<&String>) -> Result<(String, Option<u64>), String> {
+    if option == "--run" {
+        let run = value.filter(|run| !run.is_empty() && !run.starts_with("--"));
+        let run = run.ok_or("--run takes <run>")?;
+        return Ok((run.clone(), None));
+    }
+    let cut = value.ok_or("--through takes <run>:<turn>")?;
     let (run, turn) = cut
         .rsplit_once(':')
         .ok_or_else(|| format!("the cut is <run>:<turn>, and {cut:?} carries no colon"))?;
     let turn = turn
         .parse()
         .map_err(|_| format!("the cut's turn {turn:?} is not a number"))?;
-    Ok((run.to_string(), turn))
+    Ok((run.to_string(), Some(turn)))
 }
 
 /// The devices a caller names, a comma between two.
@@ -568,9 +578,9 @@ fn devices_of(value: &str) -> Result<Vec<u32>, String> {
 }
 
 /// The preload, per `weaver-analysis-Spec` section 4: `preload <trace> -
-/// [--through <run>:<turn>] [--as <session>] [--diagnostic]`, the stream on
-/// standard output and the report on standard error, the cut projecting the
-/// record through the named turn's close and the rename landing it under
+/// [--run <run>|--through <run>:<turn>] [--as <session>] [--diagnostic]`,
+/// the stream on standard output and the report on standard error, the cut
+/// projecting the record through the named run or turn and the rename landing it under
 /// another session name, both refusing before anything is written.
 fn run_preload(rest: &[String]) -> std::process::ExitCode {
     let refused = |why: String| {
@@ -579,21 +589,17 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     };
     let mut positionals: Vec<&str> = Vec::new();
     let mut diagnostic = false;
-    let mut through: Option<(String, u64)> = None;
+    let mut cut: Option<(String, Option<u64>)> = None;
     let mut as_session: Option<String> = None;
     let mut it = rest.iter();
     while let Some(argument) = it.next() {
         match argument.as_str() {
             "--diagnostic" if !diagnostic => diagnostic = true,
-            "--through" if through.is_none() => {
-                let Some(cut) = it.next() else {
-                    return refused("--through takes <run>:<turn>".to_string());
-                };
-                match cut_of(cut) {
-                    Ok(cut) => through = Some(cut),
-                    Err(why) => return refused(why),
-                }
-            }
+            option @ ("--through" | "--run") if cut.is_none() => match cut_of(option, it.next()) {
+                Ok(picked) => cut = Some(picked),
+                Err(why) => return refused(why),
+            },
+            "--through" | "--run" => return refused(ONE_CUT.to_string()),
             "--as" if as_session.is_none() => {
                 let Some(name) = it.next() else {
                     return refused("--as takes <session>".to_string());
@@ -614,7 +620,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // lie in several run files, read in feed order as one record.
     let (Some((&"-", traces)), false) = (positionals.split_last(), positionals.len() < 2) else {
         return refused(
-            "preload takes <trace>... - [--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
+            "preload takes <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
         );
     };
     // **The lines are counted below, beside the projection**, and so not as
@@ -695,7 +701,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         &events,
         diagnostic,
         as_session.as_deref(),
-        through.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
+        cut.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
     ) {
         Ok(plan) => plan,
         Err(why) => return refused(why),
@@ -708,12 +714,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         plan.mode,
     );
     let distillates = &projection.distillates;
+    let mut told = weaver_analysis::preload::Told::new(std::io::stdout().lock());
     let outcome = (|| {
-        let mut sender = weaver_analysis::preload::open_with(
-            std::io::stdout().lock(),
-            plan.destination,
-            &plan.election,
-        )?;
+        let mut sender =
+            weaver_analysis::preload::open_with(&mut told, plan.destination, &plan.election)?;
         for distillate in distillates {
             sender.send(distillate)?;
         }
@@ -736,6 +740,8 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     },
                     "election": plan.election,
                     "sealed": true,
+                    "bytes": told.bytes,
+                    "sha256": told.sha256(),
                     "feeds": feeds,
             });
             let lost = lost_in(&events, &plan);
@@ -743,7 +749,11 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                 report["state_lost"] = lost.into();
             }
             let left = left_out(&events, &plan, &wholes);
-            for (member, lines) in [("turns_lost", left.lost), ("runs_open", left.open)] {
+            for (member, lines) in [
+                ("turns_lost", left.lost),
+                ("runs_open", left.open),
+                ("runs_played_on", left.played_on),
+            ] {
                 if !lines.is_empty() {
                     report[member] = lines.into();
                 }
@@ -1817,6 +1827,8 @@ struct LeftOut {
     lost: Vec<serde_json::Value>,
     /// The runs of which the record does not say that they are over.
     open: Vec<serde_json::Value>,
+    /// The runs that play on from another, which are none of the agent's.
+    played_on: Vec<serde_json::Value>,
 }
 
 /// Each run that holds no `unload`, as far as the rebuild reaches past it.
@@ -1848,8 +1860,15 @@ fn left_out(
             runs.push(run);
         }
     }
+    let apart = lineage::played_on(events);
     for run in runs {
         let own = || events.iter().filter(|event| event.envelope.run == run);
+        if apart.contains(&run) {
+            if !plan.events.iter().any(|event| event.envelope.run == run) {
+                left.played_on.push(run.into());
+            }
+            continue;
+        }
         if own().any(|event| event.envelope.kind == "unload") {
             continue;
         }

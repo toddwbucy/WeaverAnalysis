@@ -809,9 +809,11 @@ fn the_report_names_the_selection_that_crossed() {
         ),
     ] {
         let (wire, report) = Door::loaded(&selection_record(RAW_RULE, "r-one"), &args);
+        let stream: String = wire.iter().map(|frame| format!("{frame}\n")).collect();
+        let sha = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&stream));
         assert_eq!(
             report,
-            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true,"feeds":[{"form":"record"}]})
+            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true,"bytes":stream.len(),"sha256":sha,"feeds":[{"form":"record"}]})
         );
         let opener: serde_json::Value = serde_json::from_str(&wire[0]).unwrap();
         assert_eq!(
@@ -1320,6 +1322,16 @@ fn the_rebuild_refuses_a_lineage_the_record_does_not_hold() {
             "{head}{}",
             tail(
                 r#"{"save_point":"sp","run":"elsewhere","sequence":1,"turn":1,"named_at_restore":false,"built_from":{"parent":"other","run":"elsewhere","through":1}}"#
+            )
+        ),
+        &["--through", "r-b:1", "--as", "branch"],
+        "does not hold",
+    );
+    Door::refuses(
+        &format!(
+            "{head}{}",
+            tail(
+                r#"{"save_point":"sp","run":"elsewhere","sequence":1,"turn":1,"named_at_restore":false}"#
             )
         ),
         &[],
