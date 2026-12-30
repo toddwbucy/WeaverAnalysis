@@ -979,9 +979,10 @@ fn a_run_that_plays_on_is_not_gone_back_into() {
 
 /// **The report names what a play-on changes**: the turn after the cut and the
 /// digest of the source's own message there, `null` where it holds no later
-/// turn, and nothing where the message does not read.
+/// turn of a person's, and nothing where the message does not read.
 ///
-/// Perturbation: take the digest of the cut's own message, of the JSON and not
+/// Perturbation: take the shutdown's own turn for a person's, or one that is
+/// not settled for the shutdown's, take the digest of the cut's own message, of the JSON and not
 /// the text, or call a message that does not read none at all, and this fails.
 #[test]
 fn a_play_on_s_report_names_the_message_it_changes() {
@@ -1007,6 +1008,47 @@ fn a_play_on_s_report_names_the_message_it_changes() {
     assert_eq!(change("c:1"), json!({"at": 2, "from_sha256": sha}));
     assert_eq!(change("c:2"), json!({"at": 3}));
     assert_eq!(change("c:3"), json!({"at": 4, "from_sha256": null}));
+    // The agent's own turn at a shutdown is no person's, and one that the
+    // record does not settle is not taken for it.
+    let words = json!({"role": "user", "content": []});
+    let ends = |close: Value| {
+        let text = load("c", &every, &named)
+            + &say(1, "t-1", json!({"request": "one"}))
+            + &line(
+                "c",
+                3,
+                "turn.started",
+                Some("t-2"),
+                &json!({"request": "one"}),
+            )
+            + &line("c", 4, "message.user", Some("t-2"), &words)
+            + &line(
+                "c",
+                5,
+                "model.output",
+                Some("t-2"),
+                &json!({"emission": "x"}),
+            )
+            + &line("c", 6, "turn.closed", Some("t-2"), &close);
+        let file = scratch.write("ends", &text);
+        let (_, said, _) = ask(&[
+            "preload",
+            &file,
+            "-",
+            "--through",
+            "c:1",
+            "--over-save-point",
+        ]);
+        let report: Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+        report["change"].clone()
+    };
+    let shutdown = ends(json!({"close": "clean", "reply": null}));
+    assert_eq!(shutdown, json!({"at": 2, "from_sha256": null}));
+    let unsettled = ends(json!({"close": "clean"}));
+    assert_eq!(
+        unsettled,
+        json!({"at": 2, "from_sha256": "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"})
+    );
     // Only such a stream has a change to name.
     let bare = scratch.write("bare", &(load("z", &every, &json!({})) + &turns("z", 1)));
     let (_, said, _) = ask(&["preload", &bare, "-", "--through", "z:1", "--as", "other"]);
