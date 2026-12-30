@@ -1826,9 +1826,6 @@ fn lost_at(
     })
 }
 
-/// What a preload's report says of each run it carries past a loss of state,
-/// per `weaver-analysis-Spec` section 16. **The loss is looked for in the whole
-/// record**, since a cut may leave out the fault that says it.
 /// Each run's events in the record's order. **The record is walked once for
 /// all its runs**, as of 2026-12-30, and not once for each: a record may hold
 /// thousands of runs.
@@ -1843,6 +1840,9 @@ fn by_run(
     runs
 }
 
+/// What a preload's report says of each run it carries past a loss of state,
+/// per `weaver-analysis-Spec` section 16. **The loss is looked for in the whole
+/// record**, since a cut may leave out the fault that says it.
 fn lost_in(
     events: &[weaver_analysis::Event],
     plan: &weaver_analysis::selection::Prepared,
