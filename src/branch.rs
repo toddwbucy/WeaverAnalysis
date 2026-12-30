@@ -18,8 +18,9 @@ use crate::capture::same_laid;
 use crate::chat::{Exchange, Line};
 use crate::record::{Event, value_at};
 use crate::refusal::{OTHER, Refusal};
-use crate::runs::{Collector, Generation, Held, declared, same_loop, weights_of};
+use crate::runs::{Collector, Generation, Held, Unmatched, declared, same_loop, weights_of};
 use crate::stream::{Reader, Step};
+use crate::turns::TurnKind;
 
 /// The run asked for plays on from no other.
 pub const PLAYS_ON_FROM_NONE: &str = "plays_on_from_none";
@@ -74,10 +75,10 @@ pub struct Next {
 
 #[derive(Debug, Serialize)]
 pub struct Changed {
-    /// Absent where the first run ended at the cut.
+    /// Absent where the first run ended at the cut, but for its shutdown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first: Option<Next>,
-    /// Absent where the second holds no turn yet.
+    /// Absent where the second holds no turn of a person's yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub second: Option<Next>,
     /// Absent where it cannot be told.
@@ -114,11 +115,14 @@ fn exchanges<'a>(lines: &'a [Line], run: &'a str) -> impl Iterator<Item = &'a Ex
     })
 }
 
-fn next(exchange: &Exchange) -> Next {
-    Next {
+/// The turn as the next one of a person's. **The agent's own turn at a
+/// shutdown is none**: nobody typed its line, so the run ended for a reader
+/// where it begins.
+fn next(exchange: &Exchange) -> Option<Next> {
+    (exchange.turn_kind != Some(TurnKind::WindDown)).then(|| Next {
         turn: exchange.turn.clone(),
         request: exchange.request.clone(),
-    }
+    })
 }
 
 /// The branch line, and the lines of the two runs, the first's before the
@@ -175,8 +179,8 @@ pub fn branch(
             Refusal::of("turn_not_held", why)
         })?;
     let shared = first[..=cut].iter().map(|held| held.turn.clone()).collect();
-    let old = first.get(cut + 1).map(|held| next(held));
-    let new = exchanges(&lines, run).next().map(next);
+    let old = first.get(cut + 1).and_then(|held| next(held));
+    let new = exchanges(&lines, run).next().and_then(next);
     let recorded = gathered.changed.remove(run);
     let changed = Changed {
         same: same(old.as_ref(), new.as_ref(), recorded.as_deref()),
@@ -266,5 +270,10 @@ fn loops(one: &Held, other: &Held) -> Option<bool> {
     if laid.is_empty() != others.is_empty() {
         return None;
     }
-    Some(same_loop(one, other).is_ok() && same_laid(laid, others, "run").is_ok())
+    let composed = match same_loop(one, other) {
+        Ok(()) => true,
+        Err(Unmatched::Differ(_)) => false,
+        Err(Unmatched::NotNamed(_)) => return None,
+    };
+    Some(composed && same_laid(laid, others, "run").is_ok())
 }

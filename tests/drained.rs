@@ -7,7 +7,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use weaver_analysis::capture::Gathering;
+use weaver_analysis::capture::{Capture, Comparison, Gathering, compare};
 use weaver_analysis::declare::Gathered;
 use weaver_analysis::input::drain_opened;
 use weaver_analysis::reading::Gate;
@@ -33,6 +33,9 @@ unsafe impl GlobalAlloc for Counting {
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
+
+/// One test counts at a time.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The values of each made-up column.
 const WIDTH: usize = 4096;
@@ -80,6 +83,7 @@ fn grown_over(record: &str, reader: &mut dyn Reader) -> usize {
 /// Perturbation: leave the name out of either sentence and this fails.
 #[test]
 fn an_input_that_does_not_read_is_named() {
+    let _alone = ALONE.lock().unwrap();
     let dir = std::env::temp_dir().join(format!("weaver-drained-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let whole = dir.join("whole");
@@ -115,6 +119,7 @@ fn an_input_that_does_not_read_is_named() {
 /// is handed, and its bound fails.
 #[test]
 fn derive_read_and_compare_hold_less_than_the_record() {
+    let _alone = ALONE.lock().unwrap();
     let (record, columns) = made_up();
     let size = record.len();
 
@@ -153,6 +158,7 @@ fn derive_read_and_compare_hold_less_than_the_record() {
 /// the cut's turn, and this fails.
 #[test]
 fn a_derivation_is_decided_by_what_was_gathered() {
+    let _alone = ALONE.lock().unwrap();
     let say = |run: &str, turn: &str, kind: &str, payload: &str| {
         format!(
             "{{\"session\":\"s\",\"run\":\"{run}\",\"turn\":\"{turn}\",\"sequence\":\"1\",\
@@ -241,4 +247,128 @@ fn a_derivation_is_decided_by_what_was_gathered() {
         }
     }
     assert!(answers.len() > 9, "the cases answer alike: {answers:?}");
+}
+
+/// **Of two captures the left's columns alone are held, and no more of them
+/// than the bound**: the right's are judged as they land, and a left past the
+/// bound is refused there and not at its end.
+///
+/// Perturbation: hold the right's columns too, ask for the bound once the
+/// record is read, or count a column that another took the place of, and this
+/// fails.
+#[test]
+fn a_comparison_holds_one_capture_and_no_more_than_its_bound() {
+    let _alone = ALONE.lock().unwrap();
+    let (record, columns) = made_up();
+    let one = WIDTH * size_of::<f32>() + size_of::<Vec<f32>>();
+    let mut whole = Gathering::within(columns * one);
+    grown_over(&record, &mut whole);
+    assert!(whole.past().is_none());
+    let left = whole.capture();
+    let mut right = Gathering::beside(&left);
+    let grown = grown_over(&record, &mut right);
+    assert!(grown < record.len() / 8, "the right side held {grown}");
+
+    let mut few = Gathering::within(4 * one);
+    let before = HELD.load(Ordering::SeqCst);
+    PEAK.store(before, Ordering::SeqCst);
+    let source: Vec<Box<dyn std::io::BufRead>> = vec![Box::new(record.as_bytes())];
+    let (drained, _) = drain_opened(&["record.ndjson"], source, &mut few);
+    let grown = PEAK.load(Ordering::SeqCst) - before;
+    let past = few.past().expect("a fifth column is past it");
+    assert_eq!(past.reason, "record_past_bound");
+    assert!(past.why.contains(&format!("more than {} bytes", 4 * one)));
+    assert!(matches!(drained, Drained::Refused(why) if why.contains(&past.why)));
+    assert!(
+        grown < record.len() / 8,
+        "{grown} held against a bound of four columns"
+    );
+
+    // One position over and over holds one column.
+    let first = record.lines().nth(1).expect("a column");
+    let again = format!("{first}\n").repeat(5);
+    let mut same = Gathering::within(one);
+    grown_over(&again, &mut same);
+    assert!(same.past().is_none());
+    assert_eq!(same.capture().columns.len(), 1);
+}
+
+/// **What is judged as it lands is what two held captures come to**, the
+/// verdict of the first position in order among them, wherever the right
+/// record holds its columns.
+///
+/// Perturbation: answer with the first that landed, pass over a position that
+/// one side lacks, drop the check of widths, or take the judgments whatever
+/// the left is, and this fails.
+#[test]
+fn a_column_judged_as_it_lands_says_what_two_held_captures_do() {
+    let _alone = ALONE.lock().unwrap();
+    let record = |columns: &[(u64, &str)]| {
+        let load = r#"{"composer":{"binary":"worker"},"loops":[],"state_member":true}"#;
+        let mut text = line(0, "load", load);
+        for (at, (position, values)) in columns.iter().enumerate() {
+            let payload = format!("{{\"position\":{position},\"values\":{values}}}");
+            text.push_str(&line(at + 1, "residual.column", &payload));
+        }
+        let drawn: Vec<usize> = (0..columns.len()).collect();
+        let payload = format!("{{\"output_tokens\":{drawn:?}}}");
+        text + &line(columns.len() + 1, "model.measurement", &payload)
+    };
+    fn gathered<'a>(text: &str, mut gathering: Gathering<'a>) -> Capture<'a> {
+        grown_over(text, &mut gathering);
+        gathering.capture()
+    }
+    let (a, b) = ("[[1.0,2.0],[3.0,4.0]]", "[[5.0,6.0],[7.0,8.0]]");
+    let left = gathered(&record(&[(3, a), (4, b)]), Gathering::default());
+    let said = |columns: &[(u64, &str)]| {
+        let text = record(columns);
+        let landed = compare(&left, &gathered(&text, Gathering::beside(&left)));
+        let held = compare(&left, &gathered(&text, Gathering::default()));
+        assert_eq!(landed, held, "{columns:?}");
+        landed
+    };
+    let whole = Comparison::Identical {
+        positions: 2,
+        values: 8,
+    };
+    assert_eq!(said(&[(3, a), (4, b)]), whole);
+    // Judged against one capture, it says nothing of another.
+    let right = gathered(&record(&[(3, a), (4, b)]), Gathering::beside(&left));
+    let mut other = left.clone_shallow();
+    other.columns.values_mut().next().unwrap()[0][0] = 9.0;
+    let against = compare(&other, &right);
+    assert!(matches!(against, Comparison::Incomparable { detail } if detail.contains("another")));
+    assert_eq!(said(&[(4, b), (3, a)]), whole);
+    let first = said(&[(4, a), (3, b)]);
+    assert!(
+        matches!(
+            first,
+            Comparison::Diverged {
+                position: 3,
+                layer: 0,
+                left: 1.0,
+                right: 5.0,
+                ..
+            }
+        ),
+        "{first:?}"
+    );
+    for (columns, why) in [
+        (&[(3, a), (5, b)][..], "the token paths differ"),
+        (&[(3, a), (4, "[[5.0,6.0]]")], "the layer counts differ"),
+        (&[(3, a), (4, "[[5.0,6.0],[7.0]]")], "the widths differ"),
+        (&[(3, a)], "the token paths differ"),
+        (&[], "the token paths differ"),
+    ] {
+        let verdict = said(columns);
+        assert!(
+            matches!(&verdict, Comparison::Incomparable { detail } if detail.contains(why)),
+            "{why}: {verdict:?}"
+        );
+    }
+    // A right record that says neither what it drew nor any column.
+    let bare = record(&[]).lines().next().expect("a load").to_owned() + "\n";
+    let verdict = compare(&left, &gathered(&bare, Gathering::beside(&left)));
+    let detail = "a record holds no residual column".to_owned();
+    assert_eq!(verdict, Comparison::Incomparable { detail });
 }

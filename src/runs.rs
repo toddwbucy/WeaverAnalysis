@@ -342,6 +342,14 @@ fn quoted(path: &str) -> String {
     serde_json::json!(path).to_string()
 }
 
+/// Why two runs are not taken for one loop's, with the sentence that says so.
+pub(crate) enum Unmatched {
+    /// A composer does not name its loop's bytes, so nothing is known of the two.
+    NotNamed(String),
+    /// The two loops are not one.
+    Differ(String),
+}
+
 /// Whether one loop composed both runs, per `weaver-analysis-Spec` section
 /// 5 as of 2026-12-24, or the sentence that says why not.
 ///
@@ -361,7 +369,7 @@ fn quoted(path: &str) -> String {
 /// refuses too**, named as spelled ([`Provenance::no_object`]), ahead of
 /// any member. A pair that does not name a sum on both sides, two compiled
 /// loops among them, compares whole as it did before that date.
-pub(crate) fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
+pub(crate) fn same_loop(left: &Held, right: &Held) -> Result<(), Unmatched> {
     fn raw(held: &Held) -> &str {
         held.composer.as_ref().map_or("", |raw| raw.get())
     }
@@ -381,37 +389,42 @@ pub(crate) fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     // compared.
     for (held, composer) in [(left, &a), (right, &b)] {
         if let Some(spelled) = composer.as_ref().and_then(Provenance::no_object) {
-            return Err(format!(
+            return Err(Unmatched::NotNamed(format!(
                 "run {}'s {}",
                 held.run,
                 Provenance::no_object_refusal(&spelled)
-            ));
+            )));
         }
     }
     let (Some(l), Some(r)) = (
         a.as_ref().and_then(Json::as_object),
         b.as_ref().and_then(Json::as_object),
     ) else {
-        return if a == b { Ok(()) } else { Err(whole()) };
+        return if a == b {
+            Ok(())
+        } else {
+            Err(Unmatched::Differ(whole()))
+        };
     };
     for (held, composer) in [(left, l), (right, r)] {
         if let Sum::Other(spelled) = Sum::of(composer.get("sha256")) {
-            return Err(format!(
+            return Err(Unmatched::NotNamed(format!(
                 "run {}'s composer names the sha256 {spelled}, which is not 64 lowercase hexadecimal characters, so the bytes of its loop are not named",
                 held.run
-            ));
+            )));
         }
         if let File::Other(spelled) = File::of(composer.get("file")) {
-            return Err(format!("run {}'s {}", held.run, File::refusal(&spelled)));
+            let why = format!("run {}'s {}", held.run, File::refusal(&spelled));
+            return Err(Unmatched::NotNamed(why));
         }
         if let Some(file) = file_of(composer)
             && sum_of(composer).is_none()
         {
-            return Err(format!(
+            return Err(Unmatched::NotNamed(format!(
                 "run {}'s composer names the file {} and no sha256, so the bytes of its loop are not named and a path does not stand for them",
                 held.run,
                 quoted(file)
-            ));
+            )));
         }
     }
     // **The rule is `capture::parted`, which `capture::compare` asks too**,
@@ -419,7 +432,7 @@ pub(crate) fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     // composed both. The sentences are this verb's, as they were.
     match parted(l, r) {
         None => Ok(()),
-        Some(Parted::Whole) => Err(whole()),
+        Some(Parted::Whole) => Err(Unmatched::Differ(whole())),
         Some(Parted::Sums {
             left: left_sum,
             right: right_sum,
@@ -430,17 +443,17 @@ pub(crate) fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
                     |file| format!("at {}", quoted(file)),
                 )
             };
-            Err(format!(
+            Err(Unmatched::Differ(format!(
                 "the loops differ: sha256 {left_sum} names the left run's loop file {} and sha256 {right_sum} the right's {}, so the prompts are two loops'",
                 at(l),
                 at(r)
-            ))
+            )))
         }
-        Some(Parted::Member { key, left, right }) => Err(format!(
+        Some(Parted::Member { key, left, right }) => Err(Unmatched::Differ(format!(
             "the composers differ at {key}: {} on the left run and {} on the right, over one loop file by its sha256, so the prompts are two composers'",
             member(left),
             member(right)
-        )),
+        ))),
     }
 }
 
@@ -492,7 +505,7 @@ pub fn compare_runs(left: &Held, right: &Held) -> RunComparison {
             ));
         }
     }
-    if let Err(why) = same_loop(left, right) {
+    if let Err(Unmatched::NotNamed(why) | Unmatched::Differ(why)) = same_loop(left, right) {
         return refuse(why);
     }
     // **Every loop the two loads laid is compared, after the composer**, per

@@ -738,7 +738,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             cut.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
         ) {
             Ok(plan) => (plan, None),
-            Err(why) => return refused(why),
+            Err(why) => return refuse(why),
         }
     };
     let projection = weaver_analysis::project::project_beside(
@@ -782,6 +782,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             });
             if let Some(under) = under {
                 report["over"] = serde_json::json!(under);
+                if let Some((run, turn)) = over_at {
+                    report["change"] =
+                        serde_json::json!(weaver_analysis::over::change(&events, run, turn));
+                }
             }
             let lost = lost_in(&events, &plan);
             if !lost.is_empty() {
@@ -914,36 +918,54 @@ fn run_read(trace: &str) -> std::process::ExitCode {
     }
 }
 
+/// The bytes of columns that `compare` holds at once, 2 GiB. The largest real
+/// capture met, a file of 3.6 GB, has about half of it.
+const COLUMNS_BOUND: usize = 2 << 30;
+
 /// Two captures differenced, per `weaver-analysis-Spec` section 5: this is
 /// certification step 3's own check performed where both records are held,
 /// and what it licenses is the discard.
 fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
-    // **Neither record is held whole**: each side gathers its capture as it
-    // drains, and the header's facts run over the left and then the right.
+    // **Neither record is held whole, and of the two captures the left's
+    // columns alone**: each of the right's is judged as it lands. The header's
+    // facts run over the left and then the right.
+    use weaver_analysis::capture::Gathering;
+    use weaver_analysis::refusal::Refusal;
     let mut facts = weaver_analysis::header::Facts::default();
-    let mut a = weaver_analysis::capture::Gathering::default();
-    let mut b = weaver_analysis::capture::Gathering::default();
-    let drained = weaver_analysis::input::open_all(&[left, right]).and_then(|sources| {
-        let mut inputs = weaver_analysis::input::Inputs::default();
-        let sides = [(left, &mut a), (right, &mut b)];
-        for ((path, gathering), source) in sides.into_iter().zip(sources) {
-            let mut both = weaver_analysis::header::Both {
-                facts: &mut facts,
-                reader: gathering,
-            };
-            let one = drain_input(path, source, &mut both)?;
-            inputs.entries.extend(one.entries);
-            inputs.records.extend(one.records);
-        }
-        Ok(inputs)
-    });
-    let inputs = match drained {
-        Ok(inputs) => inputs,
-        Err(why) => {
-            eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-            return std::process::ExitCode::FAILURE;
-        }
+    let mut inputs = weaver_analysis::input::Inputs::default();
+    fn refuse(refusal: Refusal) -> std::process::ExitCode {
+        let said = serde_json::json!({
+            "analysis_refusal": refusal.why, "reason": refusal.reason,
+        });
+        eprintln!("{said}");
+        std::process::ExitCode::FAILURE
+    }
+    let mut gather = |path, source, gathering: &mut Gathering<'_>| {
+        let mut both = weaver_analysis::header::Both {
+            facts: &mut facts,
+            reader: &mut *gathering,
+        };
+        let drained = drain_input(path, source, &mut both);
+        let one = drained.map_err(|why| gathering.past().unwrap_or(Refusal::record(why)))?;
+        inputs.entries.extend(one.entries);
+        inputs.records.extend(one.records);
+        Ok(())
     };
+    let mut sources = match weaver_analysis::input::open_all(&[left, right]) {
+        Ok(sources) => sources.into_iter(),
+        Err(why) => return refuse(Refusal::record(why)),
+    };
+    let mut next = || sources.next().expect("a source for each path");
+    let mut held = Gathering::within(COLUMNS_BOUND);
+    if let Err(refusal) = gather(left, next(), &mut held) {
+        return refuse(refusal);
+    }
+    let left = held.capture();
+    let mut beside = Gathering::beside(&left);
+    if let Err(refusal) = gather(right, next(), &mut beside) {
+        return refuse(refusal);
+    }
+    let right = beside.capture();
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
     if let Some(why) = inputs.refusal("compare", true) {
@@ -958,8 +980,6 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
     let header = weaver_analysis::header::Header::new("compare")
         .inputs(&inputs)
         .facts(&facts);
-    let left = a.capture();
-    let right = b.capture();
     // **A verdict over one loop file kept at two paths says so**, per
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two records name one path or no loop file.

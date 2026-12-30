@@ -40,7 +40,7 @@ Turn t-1   28 December 2026, 16:40:49 UTC
 The person typed:
     /remember when do I water the tomatoes
 
-The agent searched its record for: tomatoes, water. It found 1 entry. The agent was shown it whole.
+The agent's program searched the agent's memory for: tomatoes, water, with caller operator. It found 1 entry. The agent was shown it whole.
 
 Also shown to the agent, not typed by the person:
   | [From the record]
@@ -61,7 +61,7 @@ Turn t-2   28 December 2026, 16:41:22 UTC
 The person typed:
     /remember what I paid for the greenhouse
 
-The agent searched its record for: greenhouse, paid. It found nothing.
+The agent's program searched the agent's memory for: greenhouse, paid, with caller operator. It found nothing.
 
 The agent's program answered with a sentence of its own. The record does not keep the words.
 
@@ -83,7 +83,7 @@ Also shown to the agent, not typed by the person:
   | user: /remember when do I water the tomatoes
   | assistant: On Tuesday and Friday, before breakfast. You told me so on 20 December.
 
-The agent used a tool, read_thermometer:
+The agent called a tool, read_thermometer:
     {"place":"garden"}
 
 The tool gave back:
