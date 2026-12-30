@@ -490,16 +490,24 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         );
         return std::process::ExitCode::FAILURE;
     };
-    let mut whole = match weaver_analysis::input::read_all(&[trace.as_str()]) {
-        Ok(mut wholes) => wholes.remove(0),
+    // **The record is drained and not held**: what is kept decides the cut and
+    // the declaration as the whole of it would.
+    let turn = cut
+        .as_ref()
+        .and_then(|(run, turn)| Some((run.as_str(), (*turn)?)));
+    let mut gathered = weaver_analysis::declare::Gathered::through(turn);
+    let drained = weaver_analysis::input::open_all(&[trace.as_str()])
+        .and_then(|mut sources| drain_input(&trace, sources.remove(0), &mut gathered));
+    let held = match drained {
+        Ok(held) => held,
         Err(why) => return refused(why),
     };
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
-    if let Some(why) = whole.entry.refusal("derive", true) {
+    if let Some(why) = held.refusal("derive", true) {
         return refused(why);
     }
-    let (mut events, _) = whole.events();
+    let mut events = gathered.events;
     // **A cut declares one run, whole or as it stood at a turn**, per
     // `weaver-analysis-Spec` section 3 as of 2026-12-30, so a setting changed
     // after it does not refuse the derivation, nor another run beside it.
@@ -514,7 +522,6 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         }
         events.retain(|event| event.envelope.run == *run);
     }
-    let held = wholes_read(std::slice::from_ref(&whole));
     let dropped = held.dropped().names();
     match weaver_analysis::derive(&events, &inputs) {
         Ok(declaration) => match out {
@@ -801,7 +808,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     }
 }
 
-/// One opened input of `read` or `compare`, drained to its end.
+/// One opened input of `derive`, `read` or `compare`, drained to its end.
 fn drain_input(
     path: &str,
     source: Box<dyn std::io::BufRead>,
