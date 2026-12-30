@@ -667,8 +667,10 @@ refused, with its lines written.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
   64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of both
   sides as numbers. **`preload` holds its record**, at about two and a half times its size, and
-  refuses more than 268,435,456 bytes of it, all its inputs together, before a file of them is
-  read: the refusal has the `reason` `record_past_bound`. An input of it that does not open
+  refuses more than 268,435,456 bytes of it, all its inputs together, with the `reason`
+  `record_past_bound`. **Files are refused by their sizes, before one of them is read. A pipe has
+  no size to ask**, so it is refused once it has given more, and a file named before it may have
+  been read by then. An input of it that does not open
   or read has `record_not_read`. No other verb refuses a record for its size.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
@@ -855,6 +857,7 @@ below for a refused mark, and else it is one of these:
 | `record_open` | a file that the replay needs has no `end` | |
 | `record_broken` | a file that the replay needs holds a break | |
 | `run_in_pieces` | the run stands in more than one of the files given | |
+| `record_past_bound` | the files that the replay needs hold more together than `preload` reads (section 2.7): the run given alone, out of a file of many, may fit | |
 | `not_replayable` | the record holds something that a replay refuses, and `why` says what | |
 
 - **`runs_not_held` is a list and names every run of the prompt that is missing**, each once. So

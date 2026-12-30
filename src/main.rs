@@ -1874,10 +1874,9 @@ fn left_out(
     let apart = lineage::played_on(events);
     for run in runs {
         let own = || events.iter().filter(|event| event.envelope.run == run);
-        if apart.contains(&run) {
-            if !plan.events.iter().any(|event| event.envelope.run == run) {
-                left.played_on.push(run.into());
-            }
+        // One that the cut picked is told of as any other run is.
+        if apart.contains(&run) && !plan.events.iter().any(|event| event.envelope.run == run) {
+            left.played_on.push(run.into());
             continue;
         }
         if own().any(|event| event.envelope.kind == "unload") {
@@ -1943,6 +1942,8 @@ struct Records {
     events: Vec<weaver_analysis::Event>,
     /// Where each input's events end.
     ends: Vec<usize>,
+    /// The bytes that a preload reads at once, [`PRELOAD_BOUND`] but in a test.
+    bound: u64,
 }
 
 impl Records {
@@ -1957,6 +1958,7 @@ impl Records {
             wholes,
             events,
             ends,
+            bound: PRELOAD_BOUND,
         }
     }
 
@@ -2017,6 +2019,10 @@ impl Records {
             let why = entry.refusal("a replay", true).unwrap_or_default();
             return Err(Refused::of(reason, why));
         }
+        // The preload named below reads these inputs whole, whatever the cut.
+        let read = needed.iter().map(|at| &self.wholes[*at]);
+        weaver_analysis::input::within(read, self.bound)
+            .map_err(|refusal| Refused::of(refusal.reason, refusal.why))?;
         if fed
             .iter()
             .any(|event| event.envelope.session != fed[0].envelope.session)
@@ -3107,6 +3113,34 @@ fn is_fifo(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use weaver_analysis::signals::{GenerationSummary, Point};
+
+    /// **No preload is named that would refuse its inputs for their size**,
+    /// and an input that the replay does not need is not counted.
+    ///
+    /// Perturbation: ask nothing of the sizes, or count every input, and this
+    /// fails.
+    #[test]
+    fn a_plan_names_no_input_that_a_preload_would_refuse() {
+        const RECORD: &str = include_str!("../tests/fixtures/serving-source.ndjson");
+        let run = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046";
+        let other = RECORD.replace(run, "r-other");
+        let whole = |path, text: &str| {
+            weaver_analysis::input::unwrap_uncounted(path, text.as_bytes().to_vec()).unwrap()
+        };
+        let mut records =
+            super::Records::of(vec![whole("a-run", RECORD), whole("another", &other)]);
+        assert_eq!(records.bound, super::PRELOAD_BOUND);
+        let mut plan = |bound| {
+            records.bound = bound;
+            records.plan(run, "t-2", "again".to_owned(), "0", &[0])
+        };
+        let size = RECORD.len() as u64;
+        assert_eq!(plan(size).unwrap()["state"], "ready");
+        let refused = plan(size - 1).unwrap_err();
+        assert_eq!(refused.reason, "record_past_bound");
+        let why = format!("the input a-run holds {size} bytes");
+        assert!(refused.why.contains(&why), "{}", refused.why);
+    }
 
     /// **An absent member is omitted at the wire and the sentinel is sent**,
     /// per `weaver-analysis-web-contract` sections 2.2 and 7: a reader tells

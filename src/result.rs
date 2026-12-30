@@ -273,6 +273,10 @@ impl Reader for Recorded {
         {
             self.turns.push(turn.clone());
         }
+        // An output that was not measured by then is closed by nothing after.
+        if matches!(envelope.kind.as_str(), "load" | "model.request") {
+            self.written = None;
+        }
         let member = |name| value_at(event.payload.as_deref()?, name);
         if envelope.kind == "model.output" {
             let text = member("emission").and_then(|text| serde_json::from_str(text.get()).ok());
