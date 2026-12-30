@@ -917,3 +917,101 @@ fn the_page_tells_a_play_on_from_a_crash() {
     assert!(page.contains(said), "{page}");
     assert!(!page.contains("without saving"), "{page}");
 }
+
+/// **A run that plays on from another is not gone back into**: neither played
+/// on from nor replayed, with one word for all, before a byte is written. A
+/// page is told on the turn. The run it was cut from is as free as before.
+///
+/// Perturbation: take the check from any one of the asks and this fails.
+#[test]
+fn a_run_that_plays_on_is_not_gone_back_into() {
+    let every = every_kind();
+    let mut lineage = saved("a", 3);
+    let one = load("one", &every, &json!({"lineage": lineage})) + &turns("one", 3);
+    lineage["built_from"] = json!({"parent": "s", "run": "one", "through": 1});
+    let played = json!({"lineage": lineage, "changes": changes("one", 3, 3)});
+    let two = one.clone() + &load("two", &every, &played) + &turns("two", 2) + &half("two", 7);
+    let scratch = Scratch::new();
+    let file = scratch.write("record", &two);
+    let replay = ["--diagnostic", "--as", "other"];
+    for more in [
+        &["--through", "two:1", "--over-save-point"][..],
+        &["--through", "two:9", "--over-save-point"],
+        &[&replay[..], &["--through", "two:1"]].concat(),
+        &[&replay[..], &["--run", "two"]].concat(),
+        &replay,
+    ] {
+        let mut asked = vec!["preload", &file, "-"];
+        asked.extend(more);
+        let (wire, said, well) = ask(&asked);
+        assert!(!well && wire.is_empty(), "{more:?}: {wire}");
+        let said: Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+        assert_eq!(said["reason"], "run_plays_on", "{more:?}");
+    }
+    for more in [
+        &["--through", "one:1", "--over-save-point"][..],
+        &[&replay[..], &["--through", "one:1"]].concat(),
+    ] {
+        rebuilt(&[&file], more).unwrap();
+    }
+
+    let (lines, _, _) = ask(&["chat", &file]);
+    let lines: Vec<Value> = lines
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let of = |run: &str| {
+        let held = lines.iter().filter(|line| line["line"] == "exchange");
+        let held = held.filter(|line| line["run"] == run);
+        held.map(|line| line["no_replay"]["reason"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(of("one").iter().all(|reason| reason != "run_plays_on"));
+    // A turn that takes no mark says that first.
+    assert_eq!(of("two"), ["run_plays_on", "run_plays_on", "not_ended"]);
+    // The save point is told before a cut is chosen, and of no other run.
+    let runs = lines.iter().filter(|line| line["line"] == "run");
+    assert!(runs.clone().count() == 2 && runs.clone().all(|line| line["save_point"] == "aa"));
+    let bare = scratch.write("bare", &(load("z", &every, &json!({})) + &turns("z", 1)));
+    let (lines, _, _) = ask(&["chat", &bare]);
+    assert!(!lines.contains("save_point"), "{lines}");
+}
+
+/// **The report names what a play-on changes**: the turn after the cut and the
+/// digest of the source's own message there, `null` where it holds no later
+/// turn, and nothing where the message does not read.
+///
+/// Perturbation: take the digest of the cut's own message, of the JSON and not
+/// the text, or call a message that does not read none at all, and this fails.
+#[test]
+fn a_play_on_s_report_names_the_message_it_changes() {
+    let every = every_kind();
+    let named = json!({"lineage": saved("a", 3)});
+    let say = |sequence, turn, request: Value| {
+        line("c", sequence, "turn.started", Some(turn), &request)
+            + &line("c", sequence + 1, "turn.closed", Some(turn), &json!({}))
+    };
+    let record = load("c", &every, &named)
+        + &say(1, "t-1", json!({"request": "one"}))
+        + &say(3, "t-2", json!({"request": "a \"b\"\n\u{e9}"}))
+        + &say(5, "t-3", json!({"request": 7}));
+    let scratch = Scratch::new();
+    let file = scratch.write("record", &record);
+    let change = |cut: &str| {
+        let (_, said, well) = ask(&["preload", &file, "-", "--through", cut, "--over-save-point"]);
+        assert!(well, "{said}");
+        let report: Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+        report["change"].clone()
+    };
+    let sha = "7ddedd5f1d8f635faec456d7998dffde775702ad8f744f9adbee848a54887d1d";
+    assert_eq!(change("c:1"), json!({"at": 2, "from_sha256": sha}));
+    assert_eq!(change("c:2"), json!({"at": 3}));
+    assert_eq!(change("c:3"), json!({"at": 4, "from_sha256": null}));
+    // Only such a stream has a change to name.
+    let bare = scratch.write("bare", &(load("z", &every, &json!({})) + &turns("z", 1)));
+    let (_, said, _) = ask(&["preload", &bare, "-", "--through", "z:1", "--as", "other"]);
+    assert!(
+        said.contains("preloaded") && !said.contains(r#""change""#),
+        "{said}"
+    );
+}
