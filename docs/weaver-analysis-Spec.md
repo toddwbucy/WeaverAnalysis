@@ -1122,7 +1122,15 @@ the identity step reads the run's turn-context election from the same `load`: un
 turn and composes no re-entry, so a flush in such a run owes no recall, and a `load`
 landed without the member would refuse that run at identity, naming its first flush. A
 `load` written before the member existed lacks the path, and the projection skips an
-elected path the source event lacks, so such a record projects as it did.
+elected path the source event lacks, so such a record projects as it did. **`model.output`
+is elected with its `capacity` alone**, as of 2026-12-30: admin holds the context's size of
+the agent's declaration to the one the source ran in, and refuses a replay where they
+differ (WeaverAgent's `weaver-admin-operator-contract` section 8.21). The text of the
+answer does not cross, since the recorded tokens do. **`model.measurement` is elected with
+`engine.backend`, `engine.build.ggml_version` and `engine.build.ggml_commit` too, and
+`loop.ask` with its `ask`**, as of the same day: the replay is held to the engine that drew
+the tokens, and a loop that cleared the context and asked for no recall owes none. A record
+that names no engine projects as it did.
 
 **This document is authoritative for the election's content**, per G5, and
 `diagnostic-replay-loop` section 2's step 2 sketches it for a reader walking the
@@ -1516,11 +1524,11 @@ anything is sent, naming it, and a turn named without its run is refused for the
 reason the floor's `Cut` carries one: a turn's number recurs across runs. `--as
 <session>` lands the projection under another session name, every distillate's session
 member rewritten as it crosses and run and sequence as recorded, which is what a branch
-needs, because the member bounds every answer to the session its opener declared. Under
-a restoring load this verb is the door's driver as it is under the diagnostic binding,
-per `weaver-analysis-state-contract` section 1: admin names the
-door and dials it never, the load's enter parks until this verb's seal, and the operator
-runs the two side by side as the diagnostic flow already does. **The cut is the named
+needs, because the member bounds every answer to the session its opener declared. For
+the offline save-point builder this verb is the door's driver as it is under the
+diagnostic binding, per `weaver-analysis-state-contract` section 1, and the operator runs
+the two side by side in either. Under the binding admin names the door and dials it never,
+and the load's enter parks until this verb's seal. **The cut is the named
 turn's close event**, every event through it crossing and none after, and a turn the
 record holds without its close refuses naming the turn, because a cut inside a
 generation is what the cut-by-turn rule exists to refuse and a run that died mid-turn

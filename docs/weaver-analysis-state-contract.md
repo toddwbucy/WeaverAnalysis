@@ -28,21 +28,20 @@ The agent holds no end of it: the harness never dials
 this door, the model has no path to it, and the door refuses the agent's own credential
 at the accept. The one ruled crossing into the agent that is not the two external
 contracts of 2026-08-01, per `weaver-agent-PRD` section 0 as amended 2026-08-24, and it
-exists only where the load declared the diagnostic kind or elected a restore, per
-section 1.
+exists only under a diagnostic binding or for the operator's offline save-point builder,
+per section 1.
 
 **This seam is a wire.** A named Unix socket on the state member, the member's one named
 door since the first lost its name to the operator's ruling of 2026-08-26, stood under a
-diagnostic binding or a serving load that elects a restore, per section 1, and
+diagnostic binding or for the operator's offline save-point builder, per section 1, and
 authenticated by credential per the first invariant's rule for a channel with a name.
 Its name stands in the member's own territory on the operator's side, per the same
 ruling: the party at the door is the operator's side and traverses, the admin service
 under the relay stated below, the worker's identity holds nothing there, and the squat
 an agent-writable directory invited is unrepresentable rather than defended. The door's
-absence under a serving load that elects no restore is the charter's cheap refusal made
-structural: a preload carried to such an agent finds no door, and a serving load that
-elects a restore is distinct from one by that election alone, admin having named the
-door on the vector for it.
+absence under every serving load is the charter's cheap refusal made structural: a preload
+carried to such an agent finds no door. **No serving load elects a restore here**: until
+2026-12-30 this copy still said that one may.
 
 **The wire is relayed, as of 2026-12-03.** On the Loop page design the operator ratified
 on 2026-12-02, the driver runs as its own program on the Weaver Web host and never
@@ -116,9 +115,9 @@ to: canonical-event
 ## 1. What this contract governs
 
 The second door on the state member: the preload traffic that flows when a diagnostic
-binding stands or a serving load elects a restore, per `weaver-state-PRD` section 4,
-the condition under which the door exists being that admin named it on the member's
-vector under either, what each party owes, the cut and the session rewrite the driver
+binding stands or the operator's offline save-point builder rebuilds state from a record,
+per `weaver-state-PRD` sections 3 and 4, the condition under which the door exists being
+that it was named for one of the two, what each party owes, the cut and the session rewrite the driver
 may apply to what it projects, what each party owes, how the seam fails, and what
 neither party may do. It is read alongside `weaver-analysis-PRD` and `weaver-state-PRD`
 section 3, and none of the three is complete without the others.
