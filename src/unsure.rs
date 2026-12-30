@@ -21,15 +21,15 @@ pub const LIMIT: u32 = 1;
 /// What a page says beside every such reading.
 const NOTE: &str = "Unsure does not mean wrong, and sure does not mean right.";
 
-const NO_LENGTHS: Why = Why {
+pub(crate) const NO_LENGTHS: Why = Why {
     reason: "no_lengths",
     words: "The record does not say which words these pieces are.",
 };
-const NOT_FITTING: Why = Why {
+pub(crate) const NOT_FITTING: Why = Why {
     reason: "not_fitting",
     words: "The lengths in the record do not fit the text, so no word is named.",
 };
-const NO_TEXT: Why = Why {
+pub(crate) const NO_TEXT: Why = Why {
     reason: "no_text",
     words: "The record does not hold the text that these pieces wrote.",
 };
@@ -52,7 +52,7 @@ pub struct Written {
 
 /// The text in the parts its tokens wrote, by the length in bytes of each, or
 /// nothing where the lengths are not the text's.
-fn written(text: &str, lengths: &[usize], bits: &[f64]) -> Option<Vec<Written>> {
+pub(crate) fn written(text: &str, lengths: &[usize], bits: &[f64]) -> Option<Vec<Written>> {
     if lengths.len() != bits.len() {
         return None;
     }

@@ -6748,6 +6748,21 @@ is refused too.
   close writes 0 for it. **A close that names two tokens over a replay whose every token is
   the record's is refused**, since the agent writes a generation's tokens before it compares
   them.
+- **`turns`**, as of 2026-12-30, holds each turn of the run up to the one asked for, in the
+  order the record first names them, with its `state`: `not_asked` where the run holds no
+  generation of it, `differed` for the one the replay parted in, `same` where every
+  generation of it came out whole and equal, `not_whole` where the replay holds a part of
+  it, and `not_reached`. The replay closes at the generation where it parted, so its last
+  one is the place, also where a `layer` differed.
+- **`parted`**, as of the same day, is that place in words: `what`, the `output` whose text it
+  is, the `piece` of `pieces`, the recorded text `before` it, the `recorded` piece, and the
+  one `replayed`. **The text is the record's**, cut by `output_token_bytes` as section 13.2
+  cuts it and never inside a character, because WeaverAgent's replay feeds the recorded
+  token after a difference and writes the recorded text. The piece it chose is read from the
+  close's `recomputed_text` alone, and `recorded_text` stands in where the record cannot be
+  cut (`weaver-admin-operator-contract` section 8.21). **No agent writes those two yet**, so
+  the tests of them are made up. What is absent has a word for its reason, and no sentence:
+  what a person reads is Weaver Web's.
 - **`reason`** on one that stopped is the close's own word, and `why` what stood beside it.
 - **`generations` and `of`**: how many the replay holds, of how many the record holds up to
   the turn's close. `turn_sha256` is the turn's as `chat` gives it (section 13), and
