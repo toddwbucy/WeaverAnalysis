@@ -7,10 +7,12 @@
 
 use std::collections::HashMap;
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::chat::{Exchange, Line as Chat, NOT_ENDED};
+use crate::refusal::{MARKS_LINE_NOT_KNOWN, Refusal};
 
 /// What a mark says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -465,7 +467,7 @@ impl<'a> Turns<'a> {
 /// file is refused: **a line that is no mark refuses the whole**, since a
 /// judgement passed over in silence is one nobody misses. An empty line is
 /// none.
-pub fn read(text: &str) -> Result<Vec<(usize, Mark, &str)>, String> {
+pub fn read(text: &str) -> Result<Vec<(usize, Mark, &str)>, Refusal> {
     let mut marks = Vec::new();
     for (at, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
@@ -473,22 +475,25 @@ pub fn read(text: &str) -> Result<Vec<(usize, Mark, &str)>, String> {
         }
         let no_mark = |why: String| format!("line {} of the marks is no mark: {why}", at + 1);
         let mark: Mark = serde_json::from_str(line).map_err(|why| {
+            // A line that was cut may name an unknown member before its cut.
+            if let Err(damage) = serde_json::from_str::<IgnoredAny>(line) {
+                return no_mark(damage.to_string()).into();
+            }
             let why = why.to_string();
             // What a later version may add is a member or a mark.
             let newer = ["unknown field ", "unknown variant "];
             if newer.iter().any(|start| why.starts_with(start)) {
-                no_mark(format!(
-                    "{why}; a newer version of this program may have written it"
-                ))
+                let why = format!("{why}; a newer version of this program may have written it");
+                Refusal::of(MARKS_LINE_NOT_KNOWN, no_mark(why))
             } else {
-                no_mark(why)
+                no_mark(why).into()
             }
         })?;
         if let Some(why) = mark.unfit() {
-            return Err(no_mark(why));
+            return Err(no_mark(why).into());
         }
         if mark.by.trim().is_empty() {
-            return Err(format!("line {} of the marks names nobody", at + 1));
+            return Err(format!("line {} of the marks names nobody", at + 1).into());
         }
         marks.push((at + 1, mark, line));
     }

@@ -47,6 +47,8 @@ diagnostic load, below.
     src/input.rs      the inputs a verb reads, by path or standard input, sections 1, 2, 5
     src/feed.rs       the feed's envelope, a run's file from Weaver Web's store, section 2
     src/record.rs     the parse of a serving record, section 2
+    src/refusal.rs    the fixed word of a refused ask, section 5
+    build.rs          the commit that the version names, section 5
     src/project.rs    the election and the projection, section 3
     src/selection.rs  the recorded rule and preflight, sections 3 and 4
     src/lineage.rs    the lineage chain an ordinary preload rebuilds along, section 4
@@ -3028,12 +3030,55 @@ The header is the member `header`, put first on the verb's own first line. It is
 in front of the line's serialization, so every member the line carried crosses after it
 byte for byte. It names:
 - `verb`;
-- `emitter`, the crate and its version;
+- `emitter`, the crate and its version, and the commit of the build where it is known;
 - `records`, each input's sha256 and length;
 - `runs`, the runs the reading covers, where the verb names them;
 - `facts`, the record's own facts once per run, as of 2026-12-10 (#11).
 - `feeds`, each input's form and what the feed's envelope showed, as of 2026-12-21
   (below).
+
+**The version names its build**, as of 2026-12-30, since `0.1.0` was the same for every one.
+`build.rs` asks `git` for the commit as the crate is built, and takes no crate for it: the
+version is then `0.1.0+` and the commit's first twelve digits, more where twelve name two.
+**`.changed` behind it says that what the program is built from is not the commit's**: `src`,
+`build.rs`, the manifest, the lock or the toolchain. A changed document or test says nothing,
+since the program is the same. **Outside a checkout of this repository the version is the
+crate's alone**, as where there is no `git`, no commit, or an archive unpacked inside another
+repository, whose commit is not this source's. A build is made again where `HEAD` moves, so
+the name does not go stale. **One build folder is for one copy of the source**: cargo takes two
+copies that share one for the same crate, and may give one's program, with its name, for the
+other's. The program itself runs no other program.
+
+```graph
+node: analysis-a-build-names-its-commit
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-build-names-its-commit
+```
+
+**A refused ask says why by a fixed word beside its sentence**, as of 2026-12-30, in
+`src/refusal.rs`: `reason` on the line of `analysis_refusal`, from the closed list that
+`weaver-analysis-web-contract` section 2.8 holds. It is given by `mark-kinds`, `chat`, `mark`,
+`marks`, `replay-plan` and `replay-result`, the asks of a page, and by the program where it
+knows no such verb. A run or a turn that is not held, and a turn that takes no mark, have the
+words that a refused mark has (section 14). **A line of a marks file is `marks_line_not_known`
+only where its member or its mark is unknown**, which a later version alone writes. A line
+that is damaged is `other`, so that nobody is told to look for a newer program. A usage, a
+mark's name among it, is `ask_not_known`. The other verbs give the sentence alone, as they
+did.
+
+```graph
+node: analysis-a-refused-ask-says-its-word
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-refused-ask-says-its-word
+```
 
 **`records` is present only where every input was read to its end before the first
 line.** The inputs drained from a stream pass through a counting reader that hashes what
@@ -4318,6 +4363,8 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
 | `analysis-one-turn-says-how-unsure` | perturbation: `src/unsure.rs`, `src/chat.rs`, `src/main.rs`, `tests/unsure.rs` |
+| `analysis-a-refused-ask-says-its-word` | perturbation: `src/refusal.rs`, `src/main.rs`, `src/marks.rs`, `src/chat.rs`, `tests/a_page.rs` |
+| `analysis-a-build-names-its-commit` | perturbation: `build.rs`, `src/header.rs`, `tests/version.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
@@ -6170,13 +6217,20 @@ does not hold is absent, and a `null` is spliced as one.
 
 **`steps` are what happened in the turn, in landing order**, each with its `kind`, its
 `sequence` and its payload's members spliced: the five message kinds, `model.request`
-with `rendered`, which is what was put in front of the model, `model.output`, the two
+with `rendered`, which is what that ask put in front of the model anew, `model.output`, the two
 tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, the three records of a
 changed row (section 8.9), and each `loop.ask` but a
 `decode`, whose output and message stand already. A query's name, its words and the rows
 it brought are its `arguments` and `value`. A turn's path, its matches and what they
 saved are `transcript`'s. An event that names no turn while a turn is open is that
 turn's.
+
+**`rendered` is not all that the model was shown**, corrected 2026-12-30, since this section
+said that it was. Where the turn's `model.measurement` labels it `turn-delta` in `blocks`, as
+the real records read for this do, it is the part that was new. The standing instructions that
+the run opened with then stand in front of it and in no `rendered`, the first turn's among
+them, and `prompt` names them. What earlier asks put there, and what the model wrote,
+may stand between the two. `chat` does not carry the label.
 
 **`reply_end` is what became of the turn's reply**, as of 2026-12-29 (`weaver-trace-Spec`
 section 3, `reply.ended`): the `sequence` of that event, its `end` and, where it has one, its
@@ -6231,6 +6285,13 @@ digests the run's `recall` names under `seated`, or else its own `message.system
 stands in no turn. A load authors no prompt text, so the text stands where any input
 holds a system message of that digest, and is absent otherwise. A run that says of no
 prompt carries no `prompt`.
+
+**`runs_not_held` on the `run` line names the runs that would bring the missing words**, as of
+2026-12-30: each other run that the `returned` of the run's first `identity` recall names and
+that no input holds, once each. It is the list a refused plan gives (section 15), but that it
+stands only where words are missing: a run whose `seated` digests all find their text needs
+no other run to be read, though a replay of it does. A recall with no `seated` cannot say
+that the words are at hand, so its runs are named.
 
 **`turn_sha256` ties a reading to the record.** It is the sha256 over the run's lines from
 the turn's `turn.started` to its `turn.closed` as they landed, each as the record spelled

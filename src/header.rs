@@ -38,9 +38,10 @@ use sha2::{Digest, Sha256};
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
-/// The emitter, named by the crate and its version.
+/// The emitter, named by the crate and its version, which `build.rs` gives with
+/// the commit it was built from where it knows one.
 pub fn emitter() -> String {
-    format!("weaver-analysis/{}", env!("CARGO_PKG_VERSION"))
+    format!("weaver-analysis/{}", env!("WEAVER_ANALYSIS_VERSION"))
 }
 
 /// One input as the header names it: what was read of it, whole.

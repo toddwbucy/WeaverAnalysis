@@ -337,7 +337,8 @@ fn the_readings_of_each_run_s_file_are_pinned() {
             let mut all = vec![arguments[0], run.as_str()];
             all.extend(&arguments[1..]);
             let out = verb(&all);
-            // Standard output by its digest; standard error, at most one
+            // Standard output by its digest, with the emitter's commit set
+            // aside; standard error, at most one
             // short line, as it reads, with the scratch path set aside, and
             // after it the line of what the crate does not know by its digest.
             let err = String::from_utf8_lossy(&out.stderr).replace(run.as_str(), "<run>");
@@ -353,7 +354,7 @@ fn the_readings_of_each_run_s_file_are_pinned() {
                 "{name} {} {:?} {} {}",
                 arguments[0],
                 out.status.code(),
-                sha(&out.stdout),
+                sha(plain(&out.stdout).as_bytes()),
                 err.trim_end()
             );
             said.push(line.trim_end().to_owned());
@@ -361,6 +362,20 @@ fn the_readings_of_each_run_s_file_are_pinned() {
     }
     let pinned: Vec<String> = PINNED.trim().lines().map(str::to_owned).collect();
     assert_eq!(said, pinned, "{}", said.join("\n"));
+}
+
+/// A reading as a build that knows no commit writes it, so that the digests
+/// below are the same at every commit.
+fn plain(stdout: &[u8]) -> String {
+    let own = format!(r#""emitter":"{}""#, weaver_analysis::header::emitter());
+    let of = concat!(
+        r#""emitter":"weaver-analysis/"#,
+        env!("CARGO_PKG_VERSION"),
+        "\""
+    );
+    String::from_utf8(stdout.to_vec())
+        .unwrap()
+        .replacen(&own, of, 1)
 }
 
 const PINNED: &str = r#"

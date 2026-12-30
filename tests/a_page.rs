@@ -227,3 +227,148 @@ fn mark_and_chat_give_one_reason() {
         assert!(said.contains(why), "{said}");
     }
 }
+
+/// **A refused ask says why by a fixed word beside its sentence**, one line
+/// with the two members and nothing on standard output, for every ask of the
+/// section. A page that knows no word still has the sentence.
+///
+/// Perturbation: give any ground below another word, or leave the word out,
+/// and this fails.
+#[test]
+fn a_refused_ask_says_its_word() {
+    let dir = std::env::temp_dir().join(format!("weaver-refused-asks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let record = std::fs::read_to_string(RECORD).unwrap();
+    let (list, _, _) = ask(&["chat", RECORD, "--brief"], "");
+    let turn = of(&list, "exchange")[0];
+    let run = turn["run"].as_str().unwrap();
+    let turn = turn["turn"].as_str().unwrap();
+    let who = ["--run", run, "--turn", turn];
+    let says = ["--as", "replay", "--by", "Robin"];
+    let to = ["--as", "again", "--devices", "0"];
+
+    let (made, _, _) = ask(&[&["mark", RECORD][..], &who, &says].concat(), "");
+    let made = made[0].to_string();
+    let marks = write("marks", &format!("{made}\n"));
+    let later = made.replacen('{', r#"{"of_a_later_version":1,"#, 1);
+    let later = write("later", &format!("{made}\n{later}\n"));
+    let kind = write("kind", &made.replace(r#""replay""#, r#""a_later_mark""#));
+    let cut = write("cut", &made[..made.len() / 2]);
+    let cut_later = write("cut-later", r#"{"of_a_later_version":"#);
+    let cut_kind = made.replace(r#""replay""#, r#""a_later_mark""#);
+    let cut_kind = write("cut-kind", cut_kind.strip_suffix('}').unwrap());
+    let gone = dir.join("gone");
+    let gone = gone.to_str().unwrap();
+    let junk = write("junk", "no record\n");
+    let empty = write("empty", "");
+    let replay = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/diagnostic-certified.ndjson"
+    );
+    let started = |line: &&str| line.contains(r#""turn.started""#);
+    let first = record.lines().find(started).unwrap();
+    let part = write("part", &record.replacen(&format!("{first}\n"), "", 1));
+    let start = record
+        .lines()
+        .take_while(|line| !line.contains(r#""turn.closed""#));
+    let open = write(
+        "open",
+        &start.map(|line| format!("{line}\n")).collect::<String>(),
+    );
+
+    let mut asks: Vec<(&str, Vec<&str>)> = vec![
+        ("ask_not_known", vec![]),
+        ("ask_not_known", vec!["an-ask-of-a-later-version"]),
+        ("ask_not_known", vec!["mark-kinds", "--later"]),
+        ("ask_not_known", vec!["chat", RECORD, "--later"]),
+        ("ask_not_known", vec!["chat", RECORD, "--turn", turn]),
+        ("ask_not_known", vec!["mark", RECORD]),
+        ("ask_not_known", vec!["marks"]),
+        ("ask_not_known", vec!["replay-plan", &marks, RECORD]),
+        ("ask_not_known", vec!["replay-result", replay, RECORD]),
+        ("marks_line_not_known", vec!["marks", &later]),
+        ("marks_line_not_known", vec!["marks", &kind, RECORD]),
+        ("other", vec!["marks", &cut]),
+        ("other", vec!["marks", &cut_later]),
+        ("other", vec!["marks", &cut_kind]),
+        ("other", vec!["marks", gone]),
+        ("run_not_held", vec!["chat", RECORD, "--run", "r-gone"]),
+        (
+            "run_not_held",
+            vec!["marks", &marks, RECORD, "--run", "r-gone"],
+        ),
+        (
+            "turn_not_held",
+            vec!["chat", RECORD, "--run", run, "--turn", "t-99"],
+        ),
+        ("record_not_read", vec!["chat", gone]),
+        ("record_not_read", vec!["chat", &empty]),
+        ("record_not_read", vec!["marks", &marks, gone]),
+        ("record_is_replay", vec!["chat", replay]),
+        ("record_is_replay", vec!["marks", &marks, replay]),
+    ];
+    let plan = |marks, record, more: &[&'static str]| {
+        [&["replay-plan", marks, record][..], &to, more].concat()
+    };
+    asks.extend([
+        ("marks_line_not_known", plan(&later, RECORD, &[])),
+        ("run_not_held", plan(&marks, RECORD, &["--run", "r-gone"])),
+        ("record_not_read", plan(&marks, gone, &[])),
+        ("record_not_read", plan(&marks, &empty, &[])),
+        ("record_is_replay", plan(&marks, replay, &[])),
+    ]);
+    let mut devices = plan(&marks, RECORD, &[]);
+    *devices.last_mut().unwrap() = "a-card";
+    asks.push(("other", devices));
+    let mark = |record, who: &[&'static str], more: &[&'static str]| {
+        [&["mark", record][..], &says, who, more].concat()
+    };
+    let none = ["--run", "r-gone", "--turn", "t-1"];
+    asks.extend([
+        ("run_not_held", mark(RECORD, &none, &[])),
+        ("record_not_read", mark(gone, &none, &[])),
+        ("record_is_replay", mark(replay, &none, &[])),
+        ("other", mark(RECORD, &none, &["--by-id", "Robin"])),
+        ("ask_not_known", mark(RECORD, &none, &["--texts", "words"])),
+        ("ask_not_known", mark("-", &none, &["--texts", "-"])),
+        (
+            "ask_not_known",
+            mark(RECORD, &none, &["--note", "a", "--texts", "-"]),
+        ),
+    ]);
+    asks.push((
+        "turn_not_held",
+        [&["mark", RECORD, "--run", run, "--turn", "t-99"][..], &says].concat(),
+    ));
+    asks.push(("not_whole", [&["mark", &part][..], &who, &says].concat()));
+    asks.push(("not_ended", [&["mark", &open][..], &who, &says].concat()));
+    let later_mark = ["--as", "a_later_mark", "--by", "Robin"];
+    asks.push((
+        "ask_not_known",
+        [&["mark", RECORD][..], &who, &later_mark].concat(),
+    ));
+    let result = |replay, record, who: &[_]| [&["replay-result", replay, record][..], who].concat();
+    asks.extend([
+        ("record_not_read", result(gone, RECORD, &who)),
+        ("record_not_read", result(&junk, gone, &who)),
+        ("record_is_replay", result(replay, replay, &who)),
+        ("run_not_held", result(replay, RECORD, &none)),
+        ("not_whole", result(replay, &part, &who)),
+        ("other", result(replay, RECORD, &who)),
+    ]);
+    for (word, arguments) in &asks {
+        let (lines, status, said) = ask(arguments, "");
+        assert!(lines.is_empty() && status == Some(1), "{arguments:?}");
+        assert_eq!(said.lines().count(), 1, "{arguments:?}: {said}");
+        let line: Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(line["reason"], *word, "{arguments:?}: {said}");
+        assert!(!line["analysis_refusal"].as_str().unwrap().is_empty());
+        assert_eq!(line.as_object().unwrap().len(), 2, "{said}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
