@@ -1127,6 +1127,13 @@ so it may still be written. The `note` says whether the rebuild left finished tu
 or holds what there is of it. A run that was unloaded is in neither, though a later run
 may have begun from an older save point.
 
+**The files of failed loads belong to what an ordinary `preload` is given**, as of 2026-12-30
+(`weaver-analysis-Spec` section 4), each in its place in the order. After a crash a `load` can
+fail before the next good one, and only the failed run's own file then names the run before
+it. So the reader gives every run's file from the crashed run on, one that holds nothing but
+its `load` among them. Where one is missing, the refusal of a file with no `end` names the run
+that no input holds. That sentence is for a person, and no member carries the name.
+
 **A change to what the emitter emits is a documents act through this
 contract**, not a code act that the contract follows. That is the direction
 of the ask in section 3, which is why it is named there rather than

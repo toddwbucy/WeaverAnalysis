@@ -651,14 +651,31 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // **A crashed run's file may lack its `end`**, as of 2026-12-29: a later
     // `load` that names the run proves it over, by what it took of it or by the
     // `reset` it recorded. A replay asks for the `end`.
-    let open = wholes.iter().map(|whole| &whole.entry).filter(|entry| {
-        let over = |run: &String| {
-            weaver_analysis::lineage::is_over(&events, run)
-                || weaver_analysis::lineage::is_reset(&events, run)
+    let over = |run: &String| {
+        weaver_analysis::lineage::is_over(&events, run)
+            || weaver_analysis::lineage::is_reset(&events, run)
+    };
+    for entry in wholes.iter().map(|whole| &whole.entry) {
+        if !diagnostic && !entry.runs.is_empty() && entry.runs.iter().all(over) {
+            continue;
+        }
+        let Some(mut why) = entry.refusal("preload", true) else {
+            continue;
         };
-        diagnostic || entry.runs.is_empty() || !entry.runs.iter().all(over)
-    });
-    if let Some(why) = weaver_analysis::input::refusal(open, "preload", true) {
+        // **The run that a later `reset` names and no input holds is said**, as
+        // of 2026-12-30: its file may be the one that proves this run over.
+        let not_held = entry
+            .runs
+            .iter()
+            .filter(|run| !diagnostic && !over(run))
+            .find_map(|run| weaver_analysis::lineage::not_held_after(&events, run));
+        if let Some((by, prior)) = not_held {
+            why += &format!(
+                ". The `load` of run {by:?} names run {prior:?} in its `reset`, and no input \
+                 holds that run: where this input's run is over, the file of run {prior:?} may \
+                 say so, given between the two"
+            );
+        }
         return refused(why);
     }
     let inputs = wholes_read(&wholes);

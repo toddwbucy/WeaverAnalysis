@@ -1451,6 +1451,16 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   report then names the run in `runs_open`, with a `note`, and none of its turns in
   `turns_lost`: where the rebuild leaves finished turns of it out, and where the rebuild ends
   with the run's last event and its file holds no `end`.
+- **The files of failed loads belong to the inputs**, as of 2026-12-30, each in its place in
+  the order. After a crash a `load` can fail before the next good one stands. The good run's
+  `reset` then names the failed run, and the failed run's own `load` names the run before it,
+  so the names go back step by step to the run that crashed. With each failed run's file
+  given, the crashed run is proved over and its lost turns are said. With one left out, the
+  crashed run's file is refused where it holds no `end` (section 5), and a bare record of it
+  is named in `runs_open`. **A step that no record holds stays open**: an agent that dies
+  after admin moved its mark and before its first record leaves no `load` to read, and the
+  refusal is right there. The failed run's own `reset` was read in WeaverAgent's code and
+  not yet in a real record: the test's records are made up.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -3139,7 +3149,12 @@ in its `reset`**, whose `prior_run` names the run that ended with no clean unloa
 the files nor their `started` is taken for proof, since a run still being written looks the
 same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
 keeps on its own drive, so no clock decides it. Where the next run's file is not among the
-inputs, the open file is refused. A break in it is refused as before. A replay
+inputs, the open file is refused. **The refusal then names the run that is missing**, as of
+2026-12-30, where a `load` after the open run names in its `reset` a run that no input
+holds, the first such `load` being read: ". The `load` of run {run} names run {prior} in its
+`reset`, and no input holds that run: where this input's run is over, the file of run
+{prior} may say so, given between the two". It is a hint and no proof, since that file may
+name another run. A break in it is refused as before. A replay
 asks for the `end` still. A
 bare record has no `end` line, so the missing-end refusal is the feed form's alone.
 `compare-runs` answers incomparable over the same. Each would otherwise be correct to a

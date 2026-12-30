@@ -586,3 +586,89 @@ fn an_open_file_that_no_later_load_says_is_over_is_refused() {
         assert!(why.contains("holds no `end`"), "{reset}: {why}");
     }
 }
+
+/// **The files of failed loads belong to the inputs**, in both forms: after a
+/// crash a `load` can fail before the next good one, and each names the run
+/// before it in its `reset`. So the crashed run is proved over through every
+/// failed one. Where one is left out, a file with no `end` is refused and the
+/// refusal names the run that is missing, and a bare record says the run is
+/// open. A run that a `load` before the open one names is not said, nor is one
+/// where the replay asks for the `end`.
+///
+/// Perturbation: name no missing run, one that an input holds, one that the open
+/// run or an older one names, or the last in place of the first, and this fails.
+#[test]
+fn the_files_of_failed_loads_lead_back_to_the_crashed_run() {
+    let scratch = Scratch::new();
+    let every = every_kind();
+    let after = |run: &str, prior: &str| {
+        let reset = json!({"reset": {"prior_run": prior, "reason": "no-clean-unload"}});
+        load(run, &every, &reset)
+    };
+    // The open run's own `load` names one that is not held either.
+    let crashed = after("b", "gone") + &turns("b", 2) + &half("b", 7);
+    let good = after("d", "f2") + &turns("d", 1) + &line("d", 4, "unload", None, &json!({}));
+    let both = |name: &str, record: &str, end| {
+        let file = scratch.write(&format!("{name}-file"), &run_file(record, end));
+        (file, scratch.write(name, record))
+    };
+    let (b, bare_b) = both("b", &crashed, false);
+    let (f1, bare_f1) = both("f1", &after("f1", "b"), false);
+    let (f2, bare_f2) = both("f2", &after("f2", "f1"), true);
+    let (d, bare_d) = both("d", &good, true);
+    let turn = |turn: &str| ("b".to_owned(), turn.to_owned());
+
+    for files in [[&b, &f1, &f2, &d], [&bare_b, &bare_f1, &bare_f2, &bare_d]] {
+        let files = files.map(String::as_str);
+        assert_eq!(rebuilt(&files, &[]).unwrap(), through("d", 4));
+        assert_eq!(lost(&files, &[]), [turn("t-1"), turn("t-2")]);
+        assert_eq!(open(&files, &[]), []);
+    }
+
+    let says = |by: &str, prior: &str| {
+        format!(r#"The `load` of run \"{by}\" names run \"{prior}\" in its `reset`"#)
+    };
+    let no_end = format!("the input {b} holds no `end`");
+    for (files, by, prior) in [
+        (vec![b.as_str(), &f2, &d], "f2", "f1"),
+        (vec![&b, &d], "d", "f2"),
+    ] {
+        let why = rebuilt(&files, &[]).unwrap_err();
+        assert!(why.contains(&no_end), "{why}");
+        assert!(why.contains(&says(by, prior)), "{why}");
+    }
+    // Two are missing, and the one nearest to the open run is said.
+    let e = scratch.write("e", &run_file(&after("e", "f3"), true));
+    let why = rebuilt(&[&b, &d, &e], &[]).unwrap_err();
+    assert!(why.contains(&says("d", "f2")), "{why}");
+    assert!(!why.contains("f3"), "{why}");
+    // A `load` between them that names a run among the inputs is passed over.
+    let y = scratch.write("y", &run_file(&load("y", &every, &json!({})), true));
+    let x = scratch.write("x", &run_file(&after("x", "y"), true));
+    let why = rebuilt(&[&y, &b, &x, &d], &[]).unwrap_err();
+    assert!(why.contains(&says("d", "f2")), "{why}");
+    // None is said by a `load` that the open run does not stand before, nor in
+    // a replay, which asks for the `end` whatever proves the run over.
+    let replay = ["--diagnostic", "--as", "other"];
+    for (files, more) in [
+        (vec![b.as_str()], &[][..]),
+        (vec![&d, &b], &[]),
+        (vec![&b, &d], &replay),
+    ] {
+        let why = rebuilt(&files, more).unwrap_err();
+        assert!(why.contains(&no_end), "{why}");
+        assert!(!why.contains("in its `reset`"), "{why}");
+    }
+    // One with nothing but its `load` does not name its own forerun.
+    let only = scratch.write("only", &run_file(&after("b", "gone"), false));
+    let why = rebuilt(&[&only], &[]).unwrap_err();
+    assert!(!why.contains("gone"), "{why}");
+
+    for files in [
+        vec![bare_b.as_str(), &bare_f2, &bare_d],
+        vec![&bare_b, &bare_d],
+    ] {
+        assert_eq!(open(&files, &[]), [("b".to_owned(), true)]);
+        assert_eq!(lost(&files, &[]), []);
+    }
+}
