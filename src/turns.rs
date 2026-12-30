@@ -110,7 +110,8 @@ struct Turn {
     /// Its `turn.started` stands, and every line of the run from there on
     /// follows the one before it.
     whole: bool,
-    /// It holds a `loop.ask`, or its start names a source or a loop.
+    /// It holds a `loop.ask`, or its start names a source, a loop or the
+    /// request that opened it, or its close names that request.
     asked: bool,
     /// It holds a `message.user`.
     message: bool,
@@ -218,17 +219,22 @@ impl Turns {
             }
         };
         let held = &mut self.turns[at];
+        // **What a turn's start or close names of the request proves that one
+        // opened it**, and its absence proves nothing: an older record names
+        // none of them.
+        let names = |members: &[&str]| {
+            let said = |member: &&str| payload.and_then(|p| value_at(p, member));
+            let mut said = members.iter().filter_map(said);
+            said.any(|value| value.get() != "null")
+        };
         match kind {
             "turn.started" => {
                 held.whole = new && sequence.is_some();
-                held.asked |= ["source", "loop"].iter().any(|member| {
-                    payload
-                        .and_then(|p| value_at(p, member))
-                        .is_some_and(|v| v.get() != "null")
-                });
+                held.asked |= names(&["source", "loop", "exchange"]);
                 self.open = Some(at);
             }
             "turn.closed" => {
+                held.asked |= names(&["exchange"]);
                 held.close = Some(Close::read(payload));
                 self.open = None;
             }

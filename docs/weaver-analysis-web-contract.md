@@ -238,7 +238,8 @@ entries do not move. As of 2026-12-24 every line that names a turn that is not a
 carries `turn_kind`: `wind_down` for the turn the harness runs for itself at an unload,
 and `unsettled` for a turn the record does not settle, which is a run's last turn where
 the record does not say which of the two it is, and an earlier turn in the wind-down's
-shape that another turn follows (`weaver-analysis-Spec` section 5). **Its absence means
+shape that another turn follows (`weaver-analysis-Spec` section 5). As of 2026-12-30 a turn
+that names the request it was opened by is never `unsettled`. **Its absence means
 a loop's turn, or a replay's, or a line that names no turn, or an emitter older than
 this clause.** The `runs` reading tells the last apart: an entry of a serving run
 carries `loop_turns`, `wind_down_turns` and `unsettled_turns` beside `turns`, always all
