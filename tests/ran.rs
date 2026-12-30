@@ -200,6 +200,32 @@ fn an_output_borrows_nothing_of_another() {
     let unmeasured = json!([{"adapter": null, "temperature": 1, "outputs": ["2"]}]);
     assert_eq!(ran(&[3, 4, 5]), unmeasured);
     assert_eq!(ran(&[3, 5]), unmeasured);
+    // Nor over a line lost before an ask, or before a line of no turn.
+    for between in ["loop.ask", "recall"] {
+        let ask = json!({"ask": "decode", "value": {"text": "x"}});
+        let events = [
+            request(json!(1), Value::Null),
+            ("fault", json!({})),
+            (between, ask),
+            output(),
+        ];
+        let ran = |lost: &[usize]| {
+            let text: String = record(&events, lost)
+                .lines()
+                .map(|line| {
+                    let mut line: Value = serde_json::from_str(line).unwrap();
+                    if line["kind"] == "recall" {
+                        line.as_object_mut().unwrap().remove("turn");
+                    }
+                    format!("{line}\n")
+                })
+                .collect();
+            turn(&text, &[])["ran_on"].clone()
+        };
+        let own = json!([{"adapter": null, "temperature": 1, "outputs": ["4"]}]);
+        assert_eq!(ran(&[]), own, "{between}");
+        assert_eq!(ran(&[2]), json!([{"outputs": ["4"]}]), "{between}");
+    }
     // No output, so nothing ran.
     assert_eq!(ran(&[2, 5]), Value::Null);
 }

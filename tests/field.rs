@@ -240,6 +240,18 @@ fn a_named_run_ends_the_read_and_an_unnamed_one_answers_per_run() {
     assert_eq!(answers[0].run, "r-2");
     assert_eq!(answers[0].drawn, Some(56));
 
+    // So does a `load` that ends the wait for its token.
+    let load =
+        r#"{"session":"s","run":"r-1","sequence":"100","kind":"load","payload":{"field":3}}"#;
+    let text = record();
+    let at = text.find(r#"{"session":"s","run":"r-1","turn":"t-2","sequence":"10""#);
+    let anew = format!("{}{load}\n", &text[..at.unwrap()]);
+    for (run, ends) in [(Some("r-1"), Drained::Stopped), (None, Drained::Exhausted)] {
+        let (answers, drained, _, _) = read(&anew, "t-2:31", run);
+        assert_eq!((answers.len(), drained), (1, ends));
+        assert_eq!(answers[0].drawn, None);
+    }
+
     let (answers, drained, _, _) = read(&record(), "t-1:10", None);
     assert_eq!(drained, Drained::Exhausted);
     let seen: Vec<(&str, Option<u32>)> =

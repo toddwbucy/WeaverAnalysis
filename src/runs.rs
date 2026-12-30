@@ -68,6 +68,9 @@ use crate::stream::{Reader, Step};
 pub struct Held {
     pub run: String,
     pub loaded: bool,
+    /// Whether a `load` stood after another, or after a generation, so what the
+    /// run ran on cannot be told of it as one.
+    pub misplaced: bool,
     /// The `load` event's `composer`, as the record spelled it.
     pub composer: Option<Box<RawValue>>,
     /// The loops the `load` laid, as `capture::Laid` reads its `loops`.
@@ -165,6 +168,7 @@ impl Reader for Collector {
             .observe(&envelope.kind, turn.as_deref(), &envelope.sequence, payload);
         match envelope.kind.as_str() {
             "load" => {
+                held.misplaced = held.loaded || !held.generations.is_empty();
                 if held.loaded {
                     return Step::Refuse(format!("run {} has a repeated load", envelope.run));
                 }

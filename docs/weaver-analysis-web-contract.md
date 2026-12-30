@@ -699,7 +699,8 @@ refused, with its lines written.
 - **`preload <record>... - --through <run>:<turn> --over-save-point`, added 2026-12-30**, gives
   the second stream of a play-on, what the run landed over the save point it opened on. It
   goes with no `--as` and no `--diagnostic`. It needs the run's file, and after a crash those
-  of the runs whose changes its `load` landed. The report's `over` names the save point:
+  of the runs whose changes its `load` landed, and once in a while one from before the save
+  point, asked for by `run_not_held`. The report's `over` names the save point:
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
   `tables_carried`, `run_plays_on`, `run_not_held`, `turn_not_held`, `not_ended`,
   `ask_not_known`, or `other`.
@@ -788,7 +789,7 @@ run's before the second's:
 | `shared` | the names of the turns that both stand on |
 | `changed` | `first` and `second`, each a `turn` and its `request`, absent where that run has no such turn, or only the agent's own at its shutdown, which nobody typed; `same`, absent where it cannot be told; `recorded`, the run's `replay.changed` |
 | `unlike` | what else is not the same: `weights`, `sampling`, `loop` |
-| `not_known` | those of the three that the records do not say enough of |
+| `not_known` | those of the three that the records do not say enough of, and all three where a `load` stands out of its place |
 | `fed` | the run's `replay.fed`, absent where the record holds none. Its `tools` is `off` for now, and this will likely change, so a page reads it each time |
 
 **A page may not call an answer after the changed line a difference or a fault, nor say that

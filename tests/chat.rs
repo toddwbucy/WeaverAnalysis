@@ -301,6 +301,21 @@ fn the_answer_is_the_one_the_close_names() {
     );
 }
 
+/// **Each member of an exchange is one that the Spec names**, so what
+/// this program counts for itself does not reach a page.
+///
+/// Perturbation: give a member of the reader's own, and this fails.
+#[test]
+fn an_exchange_gives_no_member_the_spec_does_not_name() {
+    let spec = include_str!("../docs/weaver-analysis-Spec.md");
+    let record = fixture();
+    for held in exchanges(&read(&record)) {
+        for member in held.as_object().unwrap().keys() {
+            assert!(spec.contains(&format!("`{member}`")), "{member}");
+        }
+    }
+}
+
 /// **A decode's answer is no output from before its last request or a `load`**,
 /// and the answer's text is no message of a later request.
 ///

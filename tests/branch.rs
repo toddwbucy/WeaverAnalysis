@@ -248,6 +248,30 @@ fn another_reason_to_be_unlike_is_said() {
     }
 }
 
+/// **What a run ran on is not known where its `load` does not stand before it
+/// all**: what came before was under another.
+///
+/// Perturbation: compare such a run by what it holds, and this fails.
+#[test]
+fn a_run_loaded_out_of_its_place_is_not_compared() {
+    let one = first().turns(1, &["a", "b"]);
+    let mut other = second(1);
+    (other.weights, other.heat) = ("v", 0.9);
+    let two = other.turns(2, &["c", "d"]);
+    let all = json!(["weights", "sampling", "loop"]);
+    let lines: Vec<&str> = two.lines().collect();
+    let late = [&lines[1..6], &lines[..1], &lines[6..]].concat();
+    let twice = [&lines[..6], &lines[..1], &lines[6..]].concat();
+    for moved in [late, twice] {
+        let moved = moved.join("\n") + "\n";
+        let read = branch("place", &[&one, &moved], RUN).unwrap();
+        assert_eq!(
+            (&read[0]["unlike"], &read[0]["not_known"]),
+            (&json!([]), &all)
+        );
+    }
+}
+
 /// **What is no such pair is refused by a word.**
 ///
 /// Perturbation: leave any of the checks out and this fails.

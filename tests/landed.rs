@@ -839,6 +839,51 @@ fn a_play_on_lands_what_came_after_its_save_point() {
     assert_eq!(report["over"], under);
 }
 
+/// **A save point that a run on the way names must be on the way too**, as in
+/// an ordinary rebuild, or that run held what the stream does not say. Where
+/// the save point under the stream may lead on to it, the runs behind say so.
+///
+/// Perturbation: ask for none of them, refuse the one that stands behind, or
+/// take one that is not reached far enough, and this fails.
+#[test]
+fn a_save_point_named_on_the_way_must_be_reached() {
+    let every = every_kind();
+    let z = load("z", &every, &json!({})) + &turns("z", 1);
+    let a = load("a", &every, &json!({"lineage": saved("z", 3)})) + &turns("a", 2);
+    let rest = |lineage: Value| {
+        let named = json!({"lineage": lineage, "changes": changes("a", 6, 6)});
+        let own = json!({"lineage": saved("a", 3), "changes": changes("b", 6, 6)});
+        load("b", &every, &named)
+            + &turns("b", 2)
+            + &half("b", 7)
+            + &load("c", &every, &own)
+            + &turns("c", 1)
+    };
+    let landed = [from("a", 4, 6), through("b", 6), through("c", 3)].concat();
+    for (lineage, held) in [
+        (saved("a", 3), true),
+        (saved("z", 3), true),
+        (saved("z", 4), false),
+        (saved("elsewhere", 1), false),
+    ] {
+        let rest = rest(lineage.clone());
+        let whole = [&*z, &*a, &*rest].concat();
+        assert_eq!(one(&whole).is_ok(), held, "the rebuild: {lineage}");
+        let said = over(&whole, "c:1");
+        let stands = if held {
+            Ok(landed.clone())
+        } else {
+            Err("other".to_owned())
+        };
+        assert_eq!(said, stands, "{lineage}");
+    }
+    // The run under the save point names the one owed, so its file is not
+    // needed. Where only that file could tell, it is asked for.
+    let without = |lineage| over(&(a.clone() + &rest(lineage)), "c:1");
+    assert_eq!(without(saved("z", 3)), Ok(landed));
+    assert_eq!(without(saved("y", 1)), Err("run_not_held".to_owned()));
+}
+
 /// **A stream that would come out short is refused by a word**, and so is one
 /// that a page asks for wrongly.
 ///

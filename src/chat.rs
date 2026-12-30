@@ -352,6 +352,9 @@ pub struct Exchange {
     pub ran_on: Vec<Ran>,
     #[serde(skip)]
     ran: ran::Reading,
+    /// The gaps of the run by the line that `ran` read last.
+    #[serde(skip)]
+    gaps: usize,
     /// Whether the turn put anything to the model: absent where the copy
     /// holds no sign of it and does not hold the turn whole.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -490,6 +493,8 @@ struct Run {
     /// Each turn's exchange, by its place in `lines`.
     at: HashMap<String, usize>,
     open: Option<Open>,
+    /// How many times lines were lost so far, before a line of any kind.
+    gaps: usize,
     /// The exchange whose `turn.closed` is the run's last line so far.
     closed: Option<usize>,
     /// The digests a `recall` says the open seated.
@@ -607,6 +612,7 @@ impl Run {
             self.opened_under = Some(prompt_runs(spliced("returned").as_deref()));
         }
         self.closed = None;
+        self.gaps += usize::from(!follows);
         if !follows || line.kind == "turn.started" {
             self.open = None;
         }
@@ -641,6 +647,7 @@ impl Run {
                         answer: None,
                         ran_on: Vec::new(),
                         ran: ran::Reading::default(),
+                        gaps: 0,
                         model_asked: None,
                         reply_end: None,
                         state_short: None,
@@ -749,11 +756,13 @@ impl Run {
                 ASK
             }
             kind => {
+                let gaps = self.gaps;
                 // One past the close is not in the turn's digest.
                 if let Some(held) = at.map(|at| self.exchange(at))
                     && held.closed.is_none()
                 {
-                    if !follows {
+                    if held.gaps != gaps {
+                        held.gaps = gaps;
                         held.ran.broken();
                     }
                     held.ran.read(kind, &line.sequence, line.payload.as_deref());
