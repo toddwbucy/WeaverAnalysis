@@ -138,6 +138,15 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
             "\n",
         ),
     );
+    let messages = std::fs::read_to_string(fixture("herobench-messages.ndjson")).unwrap();
+    let message: serde_json::Value =
+        serde_json::from_str(messages.lines().next().unwrap()).unwrap();
+    let game = scratch.file(
+        "game.ndjson",
+        serde_json::json!({"session": "s", "run": "one", "turn": "t-1", "sequence": "0",
+            "kind": "turn.started", "payload": {"request": message["text"]}})
+        .to_string(),
+    );
     let run_name = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046".to_string();
     let mark = [
         "mark",
@@ -187,6 +196,7 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         vec!["transcript", &serving],
         vec!["chat", &serving],
         vec!["branch", &played, "--run", "two"],
+        vec!["herobench", &game, "--run", "one"],
         vec![
             "mark", &serving, "--run", &run, "--turn", "t-1", "--as", "correct", "--by", "Robin",
         ],
