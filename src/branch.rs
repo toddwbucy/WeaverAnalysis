@@ -187,6 +187,8 @@ pub fn branch(
     let (mut unlike, mut not_known) = (Vec::new(), Vec::new());
     let held = |run: &str| gathered.runs.runs.iter().find(|held| held.run == run);
     if let (Some(one), Some(other)) = (held(&from.run), held(run)) {
+        // The collector refused such a `load`, and what it holds is of two.
+        let told = !one.misplaced && !other.misplaced;
         // The first's own turn after the cut, or where it has none its last.
         let turn = changed.first.as_ref().map_or(&last, |next| &next.turn);
         for (what, alike) in [
@@ -194,7 +196,7 @@ pub fn branch(
             ("sampling", sampling(one, turn, other)),
             ("loop", loops(one, other)),
         ] {
-            match alike {
+            match alike.filter(|_| told) {
                 Some(true) => {}
                 Some(false) => unlike.push(what),
                 None => not_known.push(what),

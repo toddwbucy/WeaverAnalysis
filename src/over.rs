@@ -85,6 +85,10 @@ pub fn over<'a>(
     // The position's own run ends with the prefix, and any other where the
     // changes that were landed of it end.
     let mut bound: Option<u64> = None;
+    // Each run on the way with how far it is held, and each save point that a
+    // run on the way landed changes over, which must be on the way too.
+    let mut reached: Vec<(String, u64)> = Vec::new();
+    let mut under: Vec<(&str, Named)> = Vec::new();
     loop {
         let here = prefix[at].envelope.run.as_str();
         let mut last = None;
@@ -132,6 +136,7 @@ pub fn over<'a>(
                  not lead back to that one"
             )));
         };
+        under.extend(lineage.map(|lineage| (here, lineage)));
         if changes.run == target.run && changes.sequence <= target.sequence {
             return Err(no_way(format!(
                 "run {here:?} names changes of run {:?} up to sequence {}, which its save point \
@@ -153,7 +158,10 @@ pub fn over<'a>(
                 )
             })?;
         bound = Some(changes.sequence);
+        reached.push((changes.run, changes.sequence));
     }
+    reached.push((target.run.clone(), target.sequence));
+    leads_to(prefix, reached, &under)?;
 
     let source = prefix[first].envelope.session.as_str();
     // With the lines that the save point holds, since the rule for the rest
@@ -189,6 +197,49 @@ pub fn over<'a>(
         sequence: target.sequence,
     };
     Ok((plan, under))
+}
+
+/// **A save point named on the way must be on the way too**, as in an ordinary
+/// rebuild (`lineage`), or a run held what this stream does not say. The state
+/// under the stream was itself built from the runs behind it, so one that is
+/// not reached yet is looked for there, as far as it takes.
+fn leads_to(
+    prefix: &[Event],
+    mut reached: Vec<(String, u64)>,
+    under: &[(&str, Named)],
+) -> Result<(), Refusal> {
+    let mut before = prefix.len();
+    while let Some((by, owed)) = under.iter().find(|(_, owed)| {
+        let holds = |(run, held): &(String, u64)| *run == owed.run && *held >= owed.sequence;
+        !reached.iter().any(holds)
+    }) {
+        let behind = &reached.last().expect("the save point is reached").0;
+        let load = prefix[..before]
+            .iter()
+            .position(|event| event.envelope.run == *behind && event.envelope.kind == "load")
+            .ok_or_else(|| {
+                Refusal::of(
+                    RUN_NOT_HELD,
+                    format!(
+                        "run {by:?} landed changes over a save point of run {:?}, and only the \
+                         load of run {behind:?}, which the record does not hold in its place, \
+                         could say whether the way leads there",
+                        owed.run
+                    ),
+                )
+            })?;
+        let (lineage, changes) = named(&prefix[load]).map_err(no_way)?;
+        let next = changes.or(lineage).ok_or_else(|| {
+            no_way(format!(
+                "run {by:?} landed changes over a save point of run {:?} at sequence {}, and the \
+                 changes do not lead back to it",
+                owed.run, owed.sequence
+            ))
+        })?;
+        reached.push((next.run, next.sequence));
+        before = load;
+    }
+    Ok(())
 }
 
 /// `tee.carried` names tables that the operator's rules fill. This program

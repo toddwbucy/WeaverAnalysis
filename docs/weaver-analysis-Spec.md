@@ -1514,11 +1514,16 @@ to: analysis-rebuild-follows-the-lineage
 **`--over-save-point` gives what a run landed over the save point it opened on**, as of
 2026-12-30: the second stream of a play-on (`weaver-admin-operator-contract` section
 8.21.1). The agent restores that save point itself, so the walk back ends there, and no
-file from before it is asked for. `src/over.rs` holds it.
+file from before it is asked for, but in the one case below. `src/over.rs` holds it.
 
 - **It stands with `--through <run>:<turn>` alone**, the turn that is the last to be kept.
   Neither `--as` nor `--diagnostic` goes with it: the agent's state is found by the
   session's own name, so the stream keeps that name.
+- **A save point that a run on the way names must be on the way too**, as in an ordinary
+  rebuild, or that run held what the stream does not say. The save point under the stream was
+  itself built from the runs behind it, so one that is not met on the way is looked for there.
+  That alone may ask for a file from before the save point: without it the answer is
+  `run_not_held`, and `other` where the way does not lead there.
 - **What lands** is the run's own lines up to the turn's close. Where its `load` landed the
   changes of a crashed run, that run's lines come first, up to the last one landed. Where a
   run on the way had taken the save point itself, only its lines past it land.
@@ -6489,7 +6494,8 @@ after it stand the lines that `chat` gives of the two, the first run's before th
   `sampling`, or `loop`, the composer's file and the loops laid beside it, each by its bytes.
   Else a reader lays to the message what the weights did. `not_known` holds those of the
   three that a run does not say enough of, and a run that has asked the model nothing yet
-  has said nothing of the first two.
+  has said nothing of the first two. **It holds all three where a `load` of either run stands
+  after another or after a generation**, since what the run ran on is then of two.
 - **`fed`** is the run's `replay.fed` as recorded, `tools` in it. With the tools off the model
   may answer otherwise, so a page has it to say.
 

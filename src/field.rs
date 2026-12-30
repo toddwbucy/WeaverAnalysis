@@ -188,6 +188,9 @@ impl Reader for FieldReader<'_> {
                     .is_some_and(|(held, _)| &held.run == run)
                 {
                     self.finish();
+                    if self.done() {
+                        return Step::Done;
+                    }
                 }
                 if let Some(depth) = event
                     .payload
