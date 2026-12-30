@@ -2232,6 +2232,10 @@ already has this crate read the device model from a deposit to bound a licence.
   by the record and needs no loop (section 1).
 - **Before this act** every reader passed the member over, since none reads a member it
   does not name (section 2).
+- **Its later name is `shell_con`**, as of 2026-12-30: WeaverAgent #1044, not yet merged,
+  renames the program and writes the same two facts under that name. Old records keep
+  `runner`. Either is read, `shell_con` where both stand, and a `null` as none. It crosses
+  as `runner` under both names, so no reader of the summary has two members to look for.
 
 **The deposit is named by the invocation and never found beside the record.** **A rule
 that looked beside the record would name nothing on standard input**, which section 1
@@ -3517,6 +3521,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
   left out, and when a second cut is taken in silence
   (`one_run_is_picked_out_of_a_record_that_holds_many`, `tests/replay.rs`). These existing cut and rename
   mechanics do not watch the new mode, destination, or preflight refusals.
+- A diagnostic cut at a turn that asked the model for nothing is refused as `not_asked` and
+  writes no stream (`a_cut_at_a_turn_that_asked_nothing_is_refused`, `tests/replay.rs`), as of
+  2026-12-30, watched to fail when the cut's turn is not asked about, when any line of it is
+  taken for an ask, when another turn's ask is taken for its own, and when a turn is refused by
+  its close.
 - The summary reports the record's identity as spelled: a measurement carrying the
   sentinel crosses as the empty string and one carrying no member crosses absent,
   watched to fail when the reader folds the sentinel into absence, and an absent
@@ -3992,6 +4001,9 @@ trace dependency, rather than through a new link from this crate.
   and when an `on_full` that does not parse leaves the setting known. A `skip` leaves
   the setting and the window out of the copy, watched to fail when the skip keeps
   either, and an `on_full` in the copy after the hole names the setting again.
+- The runner crosses under its member's name from a `load` that calls it `shell_con`, as of
+  2026-12-30 (`tests/runner.rs`), watched to fail when one of the two names alone is read,
+  when a `null` is taken for a value, and when the earlier name is taken first.
 - The runner crosses whole (`tests/runner.rs`), as of 2026-12-21, over
   `load-runner.ndjson`: `two-loads.ndjson` with `runner` added to its first run's
   `load`, every other byte the real record's, and the tree digest a made one. The member
@@ -6746,7 +6758,16 @@ the records given do not hold is refused, naming each run that is missing. A dia
 preload with no cut carries what it did, and `seated` with the recall (section 3).
 
 **A replay that cannot work is refused before it is set up.** A marked turn that asked the
-model for nothing has nothing to generate again. **A generation that drew no token is fed
+model for nothing has nothing to generate again. **`preload --diagnostic --through` refuses
+such a turn too**, as of 2026-12-30, by the same word, `not_asked`, and writes no stream: what
+crossed would end at an earlier turn, and nothing would say so. What decides is the turn's
+`model.request` and not its close. A turn that a person stopped while the model wrote has
+one, and is fed. A turn that its loop answered alone has none, nor has one whose ask was
+refused, though a line of either may cross. **Such a turn before the cut is passed over, and the
+model lacks nothing by it**: WeaverAgent's engine judges an ask before it takes in a word of
+it, so a refused one left nothing in the context, and a later turn that was told of it was
+told in its own `rendered`, which is fed. This was read in WeaverAgent's code and not tried on
+an agent. **A generation that drew no token is fed
 again as it ran**, its input and the end mark, so an empty `output_tokens` is no refusal.
 The rest is what WeaverAgent's replay
 refuses of a record: a request and a measurement that do not pair, a member the replay

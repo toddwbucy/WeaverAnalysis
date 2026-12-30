@@ -396,7 +396,9 @@ record spelled it, in the code identity as `runner`, present only where the reco
 carries one. The member is the operator's approval of 2026-12-21. WeaverAgent writes it
 in #879, a draft into its runner act and not yet merged, and `weaver-trace-Spec` section
 3 does not carry it yet. Its absence means a run with no runner, or an emitter older
-than 2026-12-21
+than 2026-12-21. **A `load` that calls it `shell_con` crosses as `runner` too, as of
+2026-12-30**: the program's later name for the same two facts. An emitter from before that
+date leaves the member out for such a record
 - **the task's verdict** where the record carries one, the predicate the task answered,
   `passed`, whether it held, and `ratio`, the run's `measured` count over the task's
   `denominator`, per issue #523. **The ratio crosses as its two terms and never as a
@@ -686,6 +688,11 @@ refused, with its lines written.
 
 - **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
   opened under from an earlier run. Its election names `recall`'s `seated` too.
+- **It refuses a turn that asked the model for nothing, as of 2026-12-30**, with the `reason`
+  `not_asked`, the word that `replay-plan` has for it, and writes no stream. An emitter from
+  before writes one that ends at an earlier turn and answers 0. A turn that was stopped while
+  the model wrote is fed as any other. A play-on through such a turn is refused by this, its
+  first stream. `--over-save-point` does not refuse it.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.

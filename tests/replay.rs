@@ -483,6 +483,58 @@ fn a_replay_is_fed_no_change_of_a_row() {
     assert!(why.contains("asked the model for nothing"), "{why}");
 }
 
+/// **A cut at a turn that asked the model nothing is refused, and no stream is
+/// written**: what crosses would end at an earlier turn and nothing would say so.
+/// Such a turn before the cut is passed over, and one that a person stopped is
+/// fed like any other, since the model had begun.
+///
+/// Perturbation: ask nothing of the cut's turn, take any line of the turn for an
+/// ask, take another turn's ask for its own, or refuse a turn by its close, and
+/// this fails.
+#[test]
+fn a_cut_at_a_turn_that_asked_nothing_is_refused() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let cut = |record: &str, turn: &str| {
+        let through = format!("{CHAT}:{turn}");
+        let mut all = vec!["preload", &seed, record, "-", "--diagnostic"];
+        all.extend(["--through", &through, "--as", "again"]);
+        verb(&all)
+    };
+    let own_words = |kind: &str| matches!(kind, "turn.started" | "turn.closed");
+    let refused_ask = |kind: &str| own_words(kind) || kind == "message.user";
+    let cases: [&dyn Fn(&str) -> bool; 2] = [&own_words, &refused_ask];
+    for keeps in cases {
+        let mut events = chat();
+        events.retain(|(kind, turn, _)| *turn != Some("t-2") || keeps(kind));
+        // A line that crosses and is no ask of the model.
+        let at = place(&events, "turn.closed", Some("t-2"));
+        let looked = json!({"ask": "query", "value": []});
+        events.insert(at, ("loop.ask", Some("t-2"), looked));
+        let record = scratch.write("chat", &lines(CHAT, &events));
+
+        let out = cut(&record, "2");
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        let said: Value = serde_json::from_str(&refusal(&out)).unwrap();
+        assert_eq!(said["reason"], "not_asked", "{said}");
+        let why = said["analysis_refusal"].as_str().unwrap();
+        assert!(why.starts_with("turn t-2 asked the model"), "{why}");
+
+        for turn in ["1", "3"] {
+            assert!(cut(&record, turn).status.success(), "{turn}");
+        }
+    }
+    let mut events = chat();
+    let at = place(&events, "turn.closed", Some("t-2"));
+    events[at].2 = json!({"close": "stopped", "reason": "directive"});
+    let record = scratch.write("chat", &lines(CHAT, &events));
+    let out = cut(&record, "2");
+    assert!(out.status.success(), "{out:?}");
+    let stream = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(stream.matches("model.request\"").count(), 3, "{stream}");
+}
+
 /// **The fault crosses with the turn it follows and with no earlier one**, in
 /// the call the plan prints, and the plan counts its bytes.
 ///
