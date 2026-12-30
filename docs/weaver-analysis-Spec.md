@@ -3007,7 +3007,9 @@ tokens read, `output_count` and `generation`. **`generation` is the index of the
 read is an entry and one whose tokens do not is not. So the transcript and the series
 join on the run and that index, with no alignment of tokens to characters. An output no
 measurement closed shows its text with no index. A measurement with no output before it
-in its turn stands where it landed.
+in its turn stands where it landed. **An output is a measurement's only where neither a
+`load` nor a `model.request` stands between them**, as of 2026-12-30: one left unmeasured
+before either would else give its text to a later answer.
 
 **A generation line carries what its measurement prefilled and how long each phase took,
 as of 2026-12-22**, for the bare harness baseline: `input_count`, the number of
@@ -3800,7 +3802,7 @@ crate depending on this one, read from cargo's declared dependencies of every me
     elision is ignored, when every context is keyed as one, when the chain is kept past
     an unclosed output or past one carried into another turn's measurement, when a
     residual below zero is dropped, when a count is kept past a measurement with no
-    output, when a cut inside a generation is applied before it closes, when a scale is
+    output, when an output is kept over a `model.request`, when a cut inside a generation is applied before it closes, when a scale is
     keyed by its spelling, and when a `null` scale inside an adapter is keyed apart from a
     flush's;
   - a cut that names no scale cuts the load's context, as of 2026-12-22, watched to fail

@@ -217,6 +217,64 @@ fn generations_stand_where_they_landed_and_index_as_signals_does() {
     );
 }
 
+/// **An output that was not measured by the next request is no later
+/// measurement's.** It keeps its text and no index, and the measurement
+/// stands where it landed with no text. No count stands past it but one that
+/// a cut stated after it.
+///
+/// Perturbation: keep the output over the request, keep the count from before
+/// it, or drop the cut that landed in it, and this fails.
+#[test]
+fn an_output_before_a_request_is_not_closed_by_what_follows() {
+    let turn = |sequence, kind, payload: &str| line("r", sequence, kind, Some("t-1"), payload);
+    let measured = |sequence| {
+        turn(
+            sequence,
+            "model.measurement",
+            r#"{"input_tokens":[1],"output_tokens":[2]}"#,
+        )
+    };
+    let output = |sequence, text: &str, resident: u64| {
+        let payload = format!(r#"{{"emission":"{text}","resident":{resident}}}"#);
+        turn(sequence, "model.output", &payload)
+    };
+    let of = |cut: &str| {
+        let text = [
+            line("r", 0, "load", None, "{}"),
+            turn(1, "turn.started", "{}"),
+            output(2, "one", 20),
+            measured(3),
+            output(4, "left", 30),
+            cut.to_owned(),
+            turn(6, "model.request", "{}"),
+            measured(7),
+            turn(8, "turn.closed", r#"{"close":"clean"}"#),
+        ];
+        lines(&verb(&["transcript", "-"], &text.concat())).0
+    };
+    let list = of("");
+    let sequences: Vec<&str> = list
+        .iter()
+        .map(|l| l["sequence"].as_str().unwrap())
+        .collect();
+    assert_eq!(sequences, ["1", "2", "4", "7", "8"]);
+    let (left, own) = (&list[2], &list[3]);
+    assert_eq!(left["emission"], "left");
+    for absent in ["measured", "generation", "output_count"] {
+        assert!(left.get(absent).is_none(), "{absent}: {left}");
+    }
+    assert_eq!(
+        (&own["measured"], &own["generation"]),
+        (&"7".into(), &1.into())
+    );
+    for absent in ["emission", "resident", "resident_before"] {
+        assert!(own.get(absent).is_none(), "{absent}: {own}");
+    }
+    let cut = turn(5, "flush", r#"{"resident_before":30,"resident_after":12}"#);
+    let list = of(&cut);
+    assert_eq!(list[3]["resident_before"], 12, "{}", list[3]);
+}
+
 /// **A generation line carries what its measurement prefilled and how long
 /// each phase took, as the record spelled them, and the context's count
 /// before it.** On the real records: `serving-source.ndjson`'s two turns

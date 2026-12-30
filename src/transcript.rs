@@ -21,6 +21,8 @@
 //! sequence as `measured`. A generation whose measurement never landed still
 //! shows its text, with no index, since `signals` wrote no entry for it, and
 //! a measurement with no output before it in its turn stands where it landed.
+//! **An output before a `model.request` or a `load` is none of a measurement
+//! after it**, as of 2026-12-30.
 //!
 //! **A generation line carries what its measurement prefilled and how long
 //! each phase took**, as of 2026-12-22: `input_count`, and `prefill_ns` and
@@ -555,14 +557,10 @@ impl Transcript {
                     None => self.cut(cut),
                 }
             }
+            // What the model is asked next is no part of an output before it.
+            "model.request" => self.leave(),
             "model.output" => {
-                // An output no measurement closed changed some context's count
-                // by an amount the record does not state, and its context is
-                // the measurement's to name, so no count stands after it.
-                if let Some(open) = self.open.take() {
-                    self.forget();
-                    open.cuts.into_iter().for_each(|cut| self.cut(cut));
-                }
+                self.leave();
                 let mut line = Line::new("generation", envelope.turn.clone(), envelope.sequence);
                 line.emission = spliced("emission");
                 line.invalid_utf8 = spliced("invalid_utf8");
@@ -764,6 +762,17 @@ impl Transcript {
             return None;
         }
         held.and_then(|(count, _)| *count)
+    }
+
+    /// An output that no measurement closed stays as it is. It changed some
+    /// context's count by an amount the record does not state, and its context
+    /// is the measurement's to name, so no count stands after it but one that a
+    /// cut stated since.
+    fn leave(&mut self) {
+        if let Some(open) = self.open.take() {
+            self.forget();
+            open.cuts.into_iter().for_each(|cut| self.cut(cut));
+        }
     }
 
     /// No count stands in any context.
