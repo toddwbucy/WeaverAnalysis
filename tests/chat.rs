@@ -220,7 +220,9 @@ fn what_was_added_is_told_from_what_was_typed() {
     let lines = read(&untyped);
     let step = &exchanges(&lines)[0]["steps"][0];
     assert!(step.get("added").is_none() && step.get("around").is_none());
-    assert!(page(&untyped).contains("Shown to the agent:\n  | found\n"));
+    assert!(page(&untyped).contains(
+        "Written for the agent (the model was asked nothing after this in this turn):\n  | found\n"
+    ));
 }
 
 /// **The answer is the decode the close names**, counted among those the loop
@@ -649,7 +651,7 @@ fn each_ending_is_said() {
 /// **A turn whose loop asked past its limit names the limit**, from the ask
 /// that was turned away, and that ask is no step and no output. A turn that
 /// then ended with a reply names it too, and its page says that the agent's
-/// program answered with what it had.
+/// program gave an answer all the same.
 ///
 /// Perturbation: drop the member, read it of another ask, of a value with a
 /// member beside it or of an ask past the close, leave the number off the
@@ -676,7 +678,7 @@ fn a_turn_that_met_its_loop_s_limit_names_it() {
         let words: Vec<String> = page(record).split_whitespace().map(str::to_owned).collect();
         words.join(" ").contains(
             "The agent's program reached its limit for asking the model in one exchange (1), \
-             and answered with what it had.",
+             and gave an answer all the same.",
         )
     };
     assert!(!answered(&record));
@@ -739,7 +741,7 @@ fn a_search_says_what_came_back() {
         (json!({"value": {"rows": []}}), "It found nothing."),
         (
             json!({"value": {"refused": "interrupted"}}),
-            "The search did not run (interrupted).",
+            "It was refused (interrupted), so nothing came back.",
         ),
         (json!({"value": null}), "No answer came back."),
         (
@@ -754,7 +756,9 @@ fn a_search_says_what_came_back() {
             .extend(value.as_object().unwrap().clone());
         let record = turn("q", &[("loop.ask", ask.clone())], json!({"close": "clean"}));
         let page = page(&record);
-        let whole = format!("The agent searched its record by \"find\" with about dogs. {said}");
+        let whole = format!(
+            "The agent's program searched the agent's memory by \"find\" with about dogs. {said}"
+        );
         assert!(page.contains(&whole), "{page}");
         let lines = read(&record);
         let step = &exchanges(&lines)[0]["steps"][0];
@@ -924,8 +928,8 @@ fn a_value_that_does_not_read_costs_the_page_only_itself() {
         assert!(page.contains("t-1   time not in the record\n"), "{page}");
         assert!(page.contains("The person typed:\n    hello\n"), "{page}");
         let used = match odd.starts_with('[') {
-            true => "The agent used a tool, odd:\n    [[[[[\"(not readable)\"]]]]]\n",
-            false => "The agent used a tool, odd.",
+            true => "The agent called a tool, odd:\n    [[[[[\"(not readable)\"]]]]]\n",
+            false => "The agent called a tool, odd.",
         };
         assert!(page.contains(used), "{page}");
         assert!(page.contains("Ended normally.\n"), "{page}");
@@ -1007,7 +1011,7 @@ fn nothing_shown_is_left_off_the_page() {
         "Shown to the agent, as its own earlier words:\n  | an earlier word\n",
         "The agent wrote:\n    own\n",
         "The tool did not finish (killed):\n  | too slow\n  | half\n",
-        "Shown to the agent, as a tool's result:\n  | cut off\n",
+        "Written for the agent, as a tool's result (the model was asked nothing after this in this turn):\n  | cut off\n",
         "The tool gave back:\n  | shut\n",
         "A part of the agent's working memory was removed here.",
         "Shown to the agent, from an earlier conversation:\n  | of before\n",
@@ -1464,7 +1468,9 @@ fn a_search_is_told_with_the_time_it_was_bound_to() {
         let params = json!({"words": "[\"dog\"]", "since": since, "until": until});
         let ask = json!({"ask": "query", "arguments": {"name": "find", "params": params}, "value": {"rows": []}});
         let page = page(&turn("q", &[("loop.ask", ask)], json!({"close": "clean"})));
-        let whole = format!("The agent searched its record for: dog{said}. It found nothing.");
+        let whole = format!(
+            "The agent's program searched the agent's memory for: dog{said}. It found nothing."
+        );
         assert!(page.contains(&whole), "{page}");
     }
 }
@@ -2359,4 +2365,204 @@ fn the_columns_the_harness_fills_stand_last() {
     let due = "  | note: Buy seeds.\n  | zone: shed\n  | at: 2026-12-30T08:00:00Z\n  \
                | origin: loop\n  | turn: r/t-1\n";
     assert!(page.contains(due), "{page}");
+}
+
+/// **A message is told as shown only where the model was asked after it**, and
+/// a copy that lacks a line of the turn does not say that it was not.
+///
+/// Perturbation: call every message shown, or say that nothing was asked in a
+/// turn with a line lost, a fault or a stop, and this fails.
+#[test]
+fn a_message_no_ask_follows_is_not_told_as_shown() {
+    let said = |text: &str| ("message.user", message("user", &[text]));
+    let output = ("model.output", json!({"emission": "one"}));
+    let close = json!({"close": "clean", "reply": null});
+    let steps = [said("early"), output, said("late")];
+    let record = turn("typed", &steps, close.clone());
+    let page_of = |record: &str| page(record);
+    let whole = page_of(&record);
+    let early = "Also shown to the agent, not typed by the person:\n  | early\n";
+    assert!(whole.contains(early), "{whole}");
+    let late = "Also written for the agent, not typed by the person (the model was asked nothing \
+                after this in this turn):\n  | late\n";
+    assert!(whole.contains(late), "{whole}");
+    // The output's own line is lost, so neither is settled.
+    let holed: Vec<&str> = record
+        .lines()
+        .filter(|line| !line.contains("model.output"))
+        .collect();
+    let holed = page_of(&(holed.join("\n") + "\n"));
+    for text in ["early", "late"] {
+        let one = format!("Also written for the agent, not typed by the person:\n  | {text}\n");
+        assert!(holed.contains(&one), "{holed}");
+    }
+    assert!(!holed.contains("The model was not asked."), "{holed}");
+    let none = page_of(&turn("typed", &[said("early")], close.clone()));
+    assert!(none.contains("The model was not asked."), "{none}");
+    // An ask that failed leaves no line of its own, so nothing is denied here.
+    let fault = ("fault", json!({"case": "organ"}));
+    let stopped = json!({"close": "stopped", "reason": "directive"});
+    for (steps, close) in [
+        (vec![said("early"), fault], close),
+        (vec![said("early")], stopped),
+    ] {
+        let page = page_of(&turn("typed", &steps, close));
+        let one = "Also written for the agent, not typed by the person:\n  | early\n";
+        assert!(page.contains(one), "{page}");
+        assert!(!page.contains("The model was not asked."), "{page}");
+    }
+}
+
+/// **What the record does not hold of a row is told as not held**, and never
+/// as an empty row or as a row of the new values alone.
+///
+/// Perturbation: read an absent `before` or `values` as a row with nothing in
+/// it and this fails.
+#[test]
+fn a_row_the_record_does_not_hold_is_not_told_as_empty() {
+    let missing = "(not in the record)";
+    for (kind, payload, said) in [
+        (
+            "state.append",
+            json!({"table": "t"}),
+            vec![format!("The entry:\n  | {missing}\n")],
+        ),
+        (
+            "state.remove",
+            json!({"table": "t"}),
+            vec![format!("The entry:\n  | {missing}\n")],
+        ),
+        (
+            "state.change",
+            json!({"table": "t", "values": {"a": "new"}}),
+            vec![
+                format!("The entry:\n  | {missing}\n"),
+                format!("What it would have become:\n  | {missing}\n"),
+            ],
+        ),
+        (
+            "state.change",
+            json!({"table": "t", "before": {"a": "old"}}),
+            vec![
+                "The entry:\n  | a: old\n".to_owned(),
+                format!("What it would have become:\n  | {missing}\n"),
+            ],
+        ),
+    ] {
+        let page = page(&turn("q", &[(kind, payload)], json!({"close": "clean"})));
+        for said in said {
+            assert!(page.contains(&said), "{kind} {said}\n{page}");
+        }
+    }
+}
+
+/// **A tool that did not run is not told as one that did not finish**, nor is
+/// one whose end nobody saw.
+///
+/// Perturbation: say one sentence of every outcome but `result`, or leave off
+/// what ended a killed one, and this fails.
+#[test]
+fn a_tool_s_end_is_told_for_what_it_was() {
+    for (payload, said) in [
+        (
+            json!({"outcome": "refused", "reason": "no such tool"}),
+            "The tool was refused, and did not run:\n  | no such tool\n",
+        ),
+        (
+            json!({"outcome": "errored", "detail": "no pipe"}),
+            "The tool did not finish (errored):\n  | no pipe\n",
+        ),
+        (
+            json!({"outcome": "killed", "partial": "half", "by": "clock"}),
+            "The tool did not finish (killed, clock):\n  | half\n",
+        ),
+        (
+            json!({"outcome": "killed", "partial": null, "by": "fault"}),
+            "What became of the tool is not known (killed, fault).\n",
+        ),
+    ] {
+        let steps = [("tool.call.completed", payload)];
+        let page = page(&turn("q", &steps, json!({"close": "clean"})));
+        assert!(page.contains(said), "{said}\n{page}");
+    }
+}
+
+/// **A search for words tells every other thing it was bound by.**
+///
+/// Perturbation: tell the words and the time alone, or the count beside them,
+/// and this fails.
+#[test]
+fn a_search_for_words_tells_what_else_bound_it() {
+    let params =
+        json!({"words": "[\"dog\"]", "since": "", "until": "~", "most": 5, "platform": "x"});
+    let ask = json!({"ask": "query", "arguments": {"name": "find", "params": params},
+        "value": {"rows": []}});
+    let page = page(&turn("q", &[("loop.ask", ask)], json!({"close": "clean"})));
+    let said = "memory for: dog, with platform x. It found nothing.";
+    assert!(page.contains(said), "{page}");
+}
+
+/// **An output that was cut off is told so**, once and after its words, and an
+/// answer without words is told as one.
+///
+/// Perturbation: leave the end off, say it of one that completed, or pass an
+/// empty answer over, and this fails.
+#[test]
+fn an_output_that_was_cut_off_says_so() {
+    let clean = json!({"close": "clean", "reply": {"decode": 1}});
+    let decode = || {
+        (
+            "loop.ask",
+            json!({"ask": "decode", "value": {"emission": "one"}}),
+        )
+    };
+    let of = |emission: &str, finish: &str| {
+        let output = json!({"emission": emission, "finish": finish});
+        page(&turn(
+            "q",
+            &[("model.output", output), decode()],
+            clean.clone(),
+        ))
+    };
+    let cut = "The agent's writing was cut off there, at its limit of length.\n";
+    let long = of("one", "length");
+    assert!(long.contains(&format!("    one\n\n{cut}")), "{long}");
+    assert_eq!(long.matches(cut).count(), 1);
+    assert!(of("one", "stopped").contains("    one\n\nThe agent's writing was stopped there.\n"));
+    let done = of("one", "completed");
+    assert!(!done.contains("writing was"), "{done}");
+    assert!(!done.contains("holds no words"), "{done}");
+    let bare = of("", "length");
+    assert!(
+        bare.contains(cut) && bare.contains("The answer holds no words."),
+        "{bare}"
+    );
+}
+
+/// **An answer that could not be sent is told so**, and one the record says
+/// nothing of is not.
+///
+/// Perturbation: pass `reply_end` over, or read its absence as either, and
+/// this fails.
+#[test]
+fn the_page_says_what_became_of_the_answer() {
+    let output = ("model.output", json!({"emission": "one"}));
+    let record = turn(
+        "q",
+        &[output],
+        json!({"close": "clean", "reply": {"decode": 1}}),
+    );
+    let (sent, failed) = ("The answer was delivered.", "The answer could not be sent.");
+    let silent = page(&record);
+    assert!(
+        !silent.contains(sent) && !silent.contains(failed),
+        "{silent}"
+    );
+    let at = record.lines().count();
+    for (end, said, not) in [("delivered", sent, failed), ("failed", failed, sent)] {
+        let event = json!({"session": "s", "run": "r", "turn": null, "sequence": at.to_string(),
+            "kind": "reply.ended", "payload": {"turn": "t-1", "end": end}});
+        let page = page(&format!("{record}{event}\n"));
+        assert!(page.contains(said) && !page.contains(not), "{page}");
+    }
 }

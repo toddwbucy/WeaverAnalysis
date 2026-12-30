@@ -227,7 +227,8 @@ fn the_page_says_where_the_memory_was_short() {
     assert!(at(&unknown, maybe) < at(&unknown, began));
     assert!(at(&unknown, began) < at(&unknown, "Turn t-3"));
     let none = page(None);
-    assert!(!none.contains("memory"), "{none}");
+    let counts = [began, found, maybe, empty, perhaps].map(|what| none.matches(what).count());
+    assert_eq!(counts, [0; 5], "{none}");
     assert!(none.contains("Something went wrong here (made_up)."));
 }
 

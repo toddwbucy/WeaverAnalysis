@@ -1320,8 +1320,9 @@ of the whole stream it wrote to standard output.
 **So is `built_from` on `chat`'s `run` line, as of 2026-12-30** (`weaver-analysis-Spec` section
 4): `parent`, `run` and `through` as the run's `load` spelled them. **It means that a person
 cut the named run at that turn and played on from there**, so the run is no part of the
-agent's own line of runs, and a page must show it apart. Its absence means a run of the
-agent's own. No agent writes it yet.
+agent's own line of runs, and a page must show it apart. **Such a run's `load` holds `changes`
+too, with no crash behind them**, so a page that finds `built_from` says nothing of a crash.
+Its absence means a run of the agent's own. No agent writes it yet.
 
 **So are `reason` beside `analysis_refusal` and `runs_not_held` on `chat`'s `run` line, as of
 2026-12-30** (sections 2.8 and 2.5). `analysis_refusal` is the sentence that it was and stands

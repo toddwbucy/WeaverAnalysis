@@ -216,15 +216,23 @@ fn sought(arguments: &Value) -> String {
     let list = params["words"]
         .as_str()
         .and_then(|words| serde_json::from_str::<Vec<String>>(words).ok());
-    if let Some(list) = list {
-        return format!(" for: {}{}", list.join(", "), bound(params));
-    }
+    // Beside the words, the time and the most entries are told in their place.
+    let told = ["words", "since", "until", "most"];
     let given: Vec<String> = params
         .as_object()
         .into_iter()
         .flatten()
+        .filter(|(name, _)| list.is_none() || !told.contains(&name.as_str()))
         .map(|(name, value)| format!("{name} {}", words(value)))
         .collect();
+    if let Some(list) = list {
+        let with = if given.is_empty() {
+            String::new()
+        } else {
+            format!(", with {}", given.join(", "))
+        };
+        return format!(" for: {}{}{with}", list.join(", "), bound(params));
+    }
     let name = arguments["name"].as_str();
     let name = name.map_or(String::new(), |name| format!(" by \"{name}\""));
     if given.is_empty() {
@@ -301,7 +309,10 @@ fn search(page: &mut String, step: &Value, short: Option<&str>) {
         None => "The record does not keep what came back.".to_owned(),
         Some(Value::Null) => "No answer came back.".to_owned(),
         Some(value) if value.get("refused").is_some() => {
-            format!("The search did not run ({}).", words(&value["refused"]))
+            format!(
+                "It was refused ({}), so nothing came back.",
+                words(&value["refused"])
+            )
         }
         Some(value) => match value["rows"].as_array().map(Vec::len) {
             None => format!("What came back is no list of entries: {value}."),
@@ -336,7 +347,7 @@ fn search(page: &mut String, step: &Value, short: Option<&str>) {
     let looked = sought(&step["arguments"]);
     say(
         page,
-        &format!("The agent searched its record{looked}. {found}"),
+        &format!("The agent's program searched the agent's memory{looked}. {found}"),
     );
 }
 
@@ -361,10 +372,17 @@ fn row(columns: &Map<String, Value>) -> String {
 /// **or tried to**: its record stands before the change is made, so what came
 /// of it is said with it.
 fn change(page: &mut String, step: &Value) {
-    let columns = |name: &str| step[name].as_object().cloned().unwrap_or_default();
+    let columns = |name: &str| step[name].as_object();
     let (before, values) = (columns("before"), columns("values"));
-    let mut after = before.clone();
-    after.extend(values.clone());
+    // A row is told from what the record holds of it, or not at all.
+    let held = |columns: Option<&Map<String, Value>>| {
+        columns.map_or_else(|| "(not in the record)".to_owned(), row)
+    };
+    let after = before.zip(values).map(|(before, values)| {
+        let mut after = before.clone();
+        after.extend(values.clone());
+        after
+    });
     let table = match &step["table"] {
         Value::Null => "a table that the record does not name".to_owned(),
         name => format!("its table \"{}\"", words(name)),
@@ -397,12 +415,12 @@ fn change(page: &mut String, step: &Value) {
         (_, false) => ("The entry:", None),
     };
     let shown = match step["kind"].as_str() {
-        Some("state.append") => &values,
-        _ => &before,
+        Some("state.append") => values,
+        _ => before,
     };
-    under(page, &format!("{said} {first}"), SHOWN, &row(shown));
+    under(page, &format!("{said} {first}"), SHOWN, &held(shown));
     if let Some(then) = then {
-        under(page, then, SHOWN, &row(&after));
+        under(page, then, SHOWN, &held(after.as_ref()));
     }
 }
 
@@ -447,6 +465,8 @@ struct Told {
     answer: Option<String>,
     /// An output's words have not been given yet.
     owed: Option<String>,
+    /// How the last output ended, where it did not end by itself.
+    cut: Option<&'static str>,
     /// What the last tool call gave back.
     tool: Option<String>,
     /// Whether the agent's state was short in this turn, as its line says.
@@ -455,6 +475,37 @@ struct Told {
     since: bool,
     /// The sequences of the changes told so far.
     changes: Vec<String>,
+    /// Whether the model was asked anything after the step at hand.
+    read: Read,
+}
+
+/// Whether what stands in a message was put to the model. **A message lands
+/// before the model is asked**, so one with no ask after it was only written.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Read {
+    #[default]
+    Shown,
+    /// The turn holds no ask after it.
+    Written,
+    /// Nor can it have had one, since the turn is whole and nothing in it failed.
+    Unasked,
+}
+
+impl Read {
+    fn heading(self, heading: &str) -> String {
+        if self == Read::Shown {
+            return format!("{heading}:");
+        }
+        let heading = heading
+            .replacen("Shown to the agent", "Written for the agent", 1)
+            .replacen("Also shown to the agent", "Also written for the agent", 1);
+        match self {
+            Read::Unasked => {
+                format!("{heading} (the model was asked nothing after this in this turn):")
+            }
+            _ => format!("{heading}:"),
+        }
+    }
 }
 
 impl Told {
@@ -462,9 +513,15 @@ impl Told {
     /// message of it landed.
     fn wrote(&mut self, page: &mut String, text: &str) {
         self.owed = None;
-        if text.trim().is_empty() {
-            return;
+        if !text.trim().is_empty() {
+            self.words(page, text);
         }
+        if let Some(cut) = self.cut {
+            say(page, cut);
+        }
+    }
+
+    fn words(&self, page: &mut String, text: &str) {
         let heading = if self.answer.is_some() && self.answer == self.output {
             "The agent answered:"
         } else {
@@ -482,18 +539,19 @@ impl Told {
     fn message(&mut self, page: &mut String, step: &Value) {
         let blocks = blocks(step);
         let text = blocks.join("\n");
+        let read = self.read;
         let mut shown = |heading: &str, text: &str| {
             if !text.trim().is_empty() {
-                under(page, heading, SHOWN, text);
+                under(page, &read.heading(heading), SHOWN, text);
             }
         };
         match step["kind"].as_str().unwrap_or_default() {
-            "message.system" => shown("Instructions given to the agent:", &text),
-            "message.restored" => shown("Shown to the agent, from an earlier conversation:", &text),
+            "message.system" => shown("Instructions given to the agent", &text),
+            "message.restored" => shown("Shown to the agent, from an earlier conversation", &text),
             // What the tool gave back already stands.
             "message.tool_result" if self.tool.as_deref() == Some(&*text) => {}
-            "message.tool_result" => shown("Shown to the agent, as a tool's result:", &text),
-            "message.user" if !self.typed => shown("Shown to the agent:", &text),
+            "message.tool_result" => shown("Shown to the agent, as a tool's result", &text),
+            "message.user" if !self.typed => shown("Shown to the agent", &text),
             "message.user" => {
                 for (place, text) in blocks.iter().enumerate() {
                     let listed = |name: &str| {
@@ -501,11 +559,11 @@ impl Told {
                         places.any(|held| held.as_u64() == Some(place as u64))
                     };
                     if listed("added") {
-                        shown("Also shown to the agent, not typed by the person:", text);
+                        shown("Also shown to the agent, not typed by the person", text);
                     } else if listed("around") {
-                        shown("Shown to the agent, with the typed line inside it:", text);
+                        shown("Shown to the agent, with the typed line inside it", text);
                     } else if listed("part") {
-                        shown("Shown to the agent, a part of the typed line:", text);
+                        shown("Shown to the agent, a part of the typed line", text);
                     }
                 }
             }
@@ -521,7 +579,7 @@ impl Told {
                     self.wrote(page, &own);
                 }
             }
-            _ => shown("Shown to the agent, as its own earlier words:", &text),
+            _ => shown("Shown to the agent, as its own earlier words", &text),
         }
     }
 
@@ -538,6 +596,13 @@ impl Told {
             "model.output" => {
                 self.output = step["sequence"].as_str().map(str::to_owned);
                 self.owed = Some(step["emission"].as_str().unwrap_or_default().to_owned());
+                self.cut = match step["finish"].as_str() {
+                    Some("length") => {
+                        Some("The agent's writing was cut off there, at its limit of length.")
+                    }
+                    Some("stopped") => Some("The agent's writing was stopped there."),
+                    _ => None,
+                };
             }
             "loop.ask" if step["ask"] == "query" => search(page, step, self.short.as_deref()),
             "state.append" | "state.change" | "state.remove" => {
@@ -572,10 +637,10 @@ impl Told {
                     name => words(name),
                 };
                 match &step["arguments"] {
-                    Value::Null => say(page, &format!("The agent used a tool, {name}.")),
+                    Value::Null => say(page, &format!("The agent called a tool, {name}.")),
                     given => under(
                         page,
-                        &format!("The agent used a tool, {name}:"),
+                        &format!("The agent called a tool, {name}:"),
                         PLAIN,
                         &words(given),
                     ),
@@ -589,7 +654,16 @@ impl Told {
                     .collect();
                 let heading = match step["outcome"].as_str() {
                     Some("result") => "The tool gave back".to_owned(),
-                    Some(other) => format!("The tool did not finish ({other})"),
+                    Some("refused") => "The tool was refused, and did not run".to_owned(),
+                    // What the tool did by then nobody knows.
+                    Some("killed") if step["by"] == "fault" => {
+                        "What became of the tool is not known (killed, fault)".to_owned()
+                    }
+                    Some(other) => {
+                        let by = step["by"].as_str();
+                        let by = by.map_or(String::new(), |by| format!(", {by}"));
+                        format!("The tool did not finish ({other}{by})")
+                    }
                     None => "The tool ended".to_owned(),
                 };
                 self.tool = step["content"].as_str().map(str::to_owned);
@@ -679,7 +753,18 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
         since,
         ..Told::default()
     };
-    for held in steps {
+    let asks = |step: &Value| step["kind"] == "model.output" || step["kind"] == "model.request";
+    let last = steps.iter().rposition(asks);
+    // An ask that failed leaves no request, so only a turn that shows no
+    // failure proves that there was none (`chat.rs`, on `model_asked`).
+    let failed = |step: &Value| step["kind"] == "fault" || step["kind"] == "refusal";
+    let sound = whole && line["close"] == "clean" && !steps.iter().any(failed);
+    for (at, held) in steps.iter().enumerate() {
+        told.read = match last {
+            Some(last) if at < last => Read::Shown,
+            _ if sound => Read::Unasked,
+            _ => Read::Written,
+        };
         told.step(page, held);
     }
     told.settle(page);
@@ -705,11 +790,19 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
                      not keep the words.",
                 );
             }
-            if line["model_asked"] == false {
-                say(page, "The model was not asked.");
-            }
+        }
+        (Some("model"), Some(text)) if text.trim().is_empty() => {
+            say(page, "The answer holds no words.");
         }
         (Some("none"), _) => say(page, "No answer was sent."),
+        _ => {}
+    }
+    if line["model_asked"] == false {
+        say(page, "The model was not asked.");
+    }
+    match line["reply_end"]["end"].as_str() {
+        Some("delivered") => say(page, "The answer was delivered."),
+        Some("failed") => say(page, "The answer could not be sent."),
         _ => {}
     }
     // The reply may be an earlier decode's, so a reader is told.
@@ -722,7 +815,7 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
             page,
             &format!(
                 "The agent's program reached its limit for asking the model in one exchange \
-                 ({cap}), and answered with what it had."
+                 ({cap}), and gave an answer all the same."
             ),
         );
     }
@@ -787,7 +880,26 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     &mut page,
                     &format!("Its name in the record: {}", words(&line["run"])),
                 );
-                if line["changes"]["run"].is_string() {
+                // A play-on's `load` names changes too, and no crash is behind them.
+                let from = &line["built_from"];
+                if !from.is_null() {
+                    let turn = &from["through"];
+                    let turn = match turn {
+                        Value::Null => "a turn".to_owned(),
+                        turn => format!("turn t-{}", words(turn)),
+                    };
+                    let run = match &from["run"] {
+                        Value::Null => "a conversation that the record does not name".to_owned(),
+                        run => format!("the one named {}", words(run)),
+                    };
+                    say(
+                        &mut page,
+                        &format!(
+                            "It was cut from another: it plays on from {turn} of {run}. The turns \
+                             up to there stand in that one."
+                        ),
+                    );
+                } else if line["changes"]["run"].is_string() {
                     say(
                         &mut page,
                         &format!(

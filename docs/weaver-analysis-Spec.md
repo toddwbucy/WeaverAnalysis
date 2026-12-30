@@ -6399,7 +6399,7 @@ output, and takes no decode's number, so the exchange holds the `n` of the first
 that landed before the close. A turn that then gives no reply closes `stopped` with the
 reason `capped`, and the page says the limit was reached and names it. **One that still
 gave a reply closes `clean` and carries `capped` all the same**, and the page says that
-the program answered with what it had, since the reply may be an earlier decode's. A turn
+the program gave an answer all the same, since the reply may be an earlier decode's. A turn
 closed for `capped` is a loop's (section 5). The member is absent where no ask says so,
 as where the record keeps the asks' values by digest alone.
 
@@ -6495,7 +6495,14 @@ to: analysis-branch-calls-nothing-a-difference
 agent was shown apart from it, the searches and what each came back with, what the agent
 wrote and which of it was the answer, the time in UTC and how the turn ended, in plain
 words. It says nothing the lines do not say, and leaves off no text the agent was shown
-in a message. It says that a person typed a line only of a turn that is a loop's: not of
+in a message. **A message lands before the model is asked, so the page says "shown" only
+where the turn asked the model something after it**, and "written for the agent"
+elsewhere. It says that a tool did not run where it was refused, and that what became of
+it is not known where the gate died with it. An output that its limit of length cut off,
+or a stop, is told so. A row of a change that the record does not hold is told as not
+held, and never as empty. A `reply_end` is told as the answer delivered, or not sent.
+A run with `built_from` is told as cut from another, and not as one after a crash, though
+its `load` names `changes` as well. It says that a person typed a line only of a turn that is a loop's: not of
 one the system ran for itself, nor of one the record does not settle (section 5).
 A search whose answer the record keeps by digest is not told as finding nothing. The
 rendered prompt with its template's marks is on the lines and not on the page. **Control
