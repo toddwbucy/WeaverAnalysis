@@ -38,7 +38,7 @@
 //! compares refuses on one ([`Inputs::unread_refusal`]) and any other says
 //! how many beside its reading ([`Inputs::passed_over`]).
 
-use std::io::BufRead;
+use std::io::{BufRead, Read};
 
 use serde::Serialize;
 
@@ -46,6 +46,7 @@ use crate::dropped::Dropped;
 use crate::feed::{self, Checker, Form};
 use crate::header::{Counted, RecordRead};
 use crate::record::Event;
+use crate::refusal::{RECORD_PAST_BOUND, Refusal};
 use crate::stream::{Drained, Reader, Step};
 
 /// One input as read: its form, what the envelope showed where it is a
@@ -751,25 +752,42 @@ impl Whole {
 }
 
 /// Read every input whole, in order, or refuse naming the first that does
-/// not open or does not read.
-pub fn read_all(paths: &[&str]) -> Result<Vec<Whole>, String> {
-    read_each(paths, true)
-}
-
-/// [`read_all`] with no line counted, each entry's `dropped` left empty, for
-/// the one verb that counts its lines beside what each carried across
-/// (`Dropped::line_past`). The lines are those of each [`Whole::text`], which
-/// is what [`read_all`] counts.
-pub fn read_all_uncounted(paths: &[&str]) -> Result<Vec<Whole>, String> {
-    read_each(paths, false)
-}
-
-fn read_each(paths: &[&str], counted: bool) -> Result<Vec<Whole>, String> {
+/// not open or does not read. **No line is counted**, each entry's `dropped`
+/// left empty, for the one verb that counts its lines beside what each carried
+/// across (`Dropped::line_past`). The lines are those of each [`Whole::text`].
+///
+/// **Inputs that hold more than `bound` bytes together are refused by name**,
+/// as of 2026-12-30, since all of them are held at once: the files before any
+/// is opened, and a pipe, which has no size to ask, once it has given more.
+pub fn read_all_uncounted(paths: &[&str], bound: u64) -> Result<Vec<Whole>, Refusal> {
+    let sizes = paths.iter().filter_map(|path| {
+        let held = std::fs::metadata(path).ok()?;
+        held.is_file().then_some(held.len())
+    });
+    let files: u64 = sizes.sum();
+    if files > bound {
+        return Err(past(paths, &format!("{files} bytes"), bound));
+    }
     let mut wholes = Vec::new();
-    for (path, source) in paths.iter().zip(open_all(paths)?) {
-        wholes.push(unwrapped(path, bytes_of(path, source)?, counted)?);
+    let mut left = bound;
+    let sources = open_all(paths).map_err(Refusal::record)?;
+    for (path, source) in paths.iter().zip(sources) {
+        let bytes = bytes_of(path, Box::new(source.take(left + 1))).map_err(Refusal::record)?;
+        left = left
+            .checked_sub(bytes.len() as u64)
+            .ok_or_else(|| past(paths, "more", bound))?;
+        wholes.push(unwrapped(path, bytes, false).map_err(Refusal::record)?);
     }
     Ok(wholes)
+}
+
+fn past(paths: &[&str], held: &str, bound: u64) -> Refusal {
+    let who = match paths {
+        [path] => format!("the input {} holds", shown(path)),
+        _ => format!("the {} inputs together hold", paths.len()),
+    };
+    let why = format!("{who} {held}, and at most {bound} bytes are read at once");
+    Refusal::of(RECORD_PAST_BOUND, why)
 }
 
 /// An opened input's bytes to its end, **for a verb that reads one input in two

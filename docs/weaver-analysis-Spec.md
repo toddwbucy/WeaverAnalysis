@@ -1495,6 +1495,12 @@ from: weaver-analysis
 to: analysis-rebuild-follows-the-lineage
 ```
 
+**A preload holds at most 268,435,456 bytes of record**, all its inputs together, as of
+2026-12-30, since it holds them at once in about two and a half times the memory. More is
+refused as `record_past_bound`: the files by their sizes before one is opened, and a pipe
+once it has given more. The largest real run met is under a megabyte. A record of many runs
+may pass the bound, and the run that is wanted is then given alone.
+
 **The completed preload reports what it selected.** The report names mode, source
 session, destination session, effective election, projected count, seal, and, as of
 2026-12-30, the stream's own `bytes` and `sha256`, over every byte written, opener and seal

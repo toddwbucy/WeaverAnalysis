@@ -13,6 +13,8 @@ pub const ASK_NOT_KNOWN: &str = "ask_not_known";
 pub const MARKS_LINE_NOT_KNOWN: &str = "marks_line_not_known";
 /// A record cannot be opened or read, or holds no run.
 pub const RECORD_NOT_READ: &str = "record_not_read";
+/// The records hold more than the ask reads at once.
+pub const RECORD_PAST_BOUND: &str = "record_past_bound";
 /// A record given as the conversation is a replay's.
 pub const RECORD_IS_REPLAY: &str = "record_is_replay";
 /// Any ground that has no word of its own.
