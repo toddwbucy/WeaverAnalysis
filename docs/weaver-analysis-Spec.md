@@ -1260,7 +1260,9 @@ wrote it would be refused whole.
 2026-12-28: the members are read from that run's events through the turn's close and
 from nothing else, so a setting changed later does not refuse a replay that ends before
 it, nor does another run in the same record. The cut is `preload`'s and refuses as it
-does (section 4).
+does (section 4). **`derive --run <run>` declares one run whole**, as of 2026-12-30, out of a
+record that holds many, as a real agent's does. Without either, a record of several runs is
+refused as before, since which one is meant is the caller's to say.
 
 **`derive` requires `--as <session>` for the diagnostic destination.** The name is
 nonempty and differs from the one source session whose evidence is being derived. The
@@ -1516,6 +1518,15 @@ holds exactly that. The rename touches the envelope's session member alone. The
 perturbation is two-sided and each side names its removal: drop the cut and events
 past the named turn cross, drop the rename and every distillate keeps the record's
 session under an opener that declared another.
+
+**`--run <run>` picks one run, whole**, as of 2026-12-30, for a record that holds many. It is a
+cut that names no turn, so everything said of a cut holds for it, the distinct destination
+too, and one cut is taken and not two. In ordinary mode the position is the run's last
+event: the rebuild follows that run's lineage (above), and a run that began later lands
+nothing and refuses nothing. In diagnostic mode what crosses is the run and the prompt it
+opened under, as with a turn (section 15). **What follows its last close crosses too**, so a run
+that ended inside a turn is fed with that half turn, which WeaverAgent's replay refuses:
+`--through` names the last whole one.
 
 ```graph
 node: analysis-preload-cuts-and-renames
@@ -3405,7 +3416,10 @@ crate depending on this one, read from cargo's declared dependencies of every me
 - The preload cuts and renames: a `--through` projects every event through the named
   turn's last event and none after, watched to fail when the cut is dropped, and a
   `--as` rewrites every envelope's session, watched to fail when the rewrite is
-  dropped and a distillate keeps the record's name. These existing cut and rename
+  dropped and a distillate keeps the record's name. A `--run` does it for a whole run, in
+  `derive` as well, watched to fail when another run's events stay in, when the prompt is
+  left out, and when a second cut is taken in silence
+  (`one_run_is_picked_out_of_a_record_that_holds_many`, `tests/replay.rs`). These existing cut and rename
   mechanics do not watch the new mode, destination, or preflight refusals.
 - The summary reports the record's identity as spelled: a measurement carrying the
   sentinel crosses as the empty string and one carrying no member crosses absent,
