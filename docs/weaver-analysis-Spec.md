@@ -122,8 +122,7 @@ reading verb but one accepts its record on standard input as `-`: `signals`, `ru
 `transcript`, `chat`, `compare-runs`, `read`, `compare` and `field`. `lens` does not, its
 reading running on the appliance by the same design (section 7). `preload` writes its
 stream to standard output for Weaver Web to carry, and **this crate dials nothing and
-listens nowhere**. The admin crossing that would carry the stream on to the state
-member's door does not exist yet and is WeaverAgent's (section 4).
+listens nowhere**. The road on to the agent is WeaverAgent's, and is built (section 4).
 
 **Standard error may hold more than one line, and the first line keeps its meaning**, on
 the planning seat's ruling of 2026-12-24. This holds for every verb. A verb's reading
@@ -1655,14 +1654,13 @@ target other than `-` refuses before a byte is written, and so does every prefli
 refusal, so a refusal leaves the channel empty. This crate opens no socket and presents no
 credential.
 
-**Weaver Web carries the stream, and the rest of the road is WeaverAgent's.** Under the
-program model of section 1, Weaver Web carries what `preload` writes over admin-con to the
-admin service, which reaches the state member's door, and the credential at the door is
-the one the admin service presents. WeaverAgent owns the door and that relay. **The
-crossing that would carry a preload or a diagnostic reload in does not exist yet**:
-WeaverAgent's admin-operator contract binds its command lines, the trace's feed and the
-service's socket, and no preload. The Loop page design proposes it as
-WeaverAgent's later act.
+**Weaver Web carries the stream, and the rest of the road is WeaverAgent's**, built as of
+2026-12-30. The stream of a replay crosses admin-con in frames, under the ask `replay` of
+`weaver-admin-operator-contract` section 8.21, and so does the second stream of playing on
+(section 8.21.1). Both go through the root program to the worker, and neither comes to the
+state member's own door. What still comes to that door is the preload of a load whose own
+declaration is diagnostic, which the operator carries there by hand
+(`weaver-analysis-state-contract`, Parties).
 
 ```graph
 node: analysis-preload-writes-to-standard-output
