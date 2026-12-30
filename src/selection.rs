@@ -156,6 +156,11 @@ pub fn preflight<'a>(
     let (events, election, mode) = if diagnostic {
         (selected, Election::diagnostic(), Mode::Diagnostic)
     } else {
+        // A cut names its run. Without one the rebuild is of the agent.
+        let events = match through {
+            Some(_) => events,
+            None => crate::lineage::own(events),
+        };
         let chain = crate::lineage::chain(events)?;
         crate::clear::check(events, &chain)?;
         let (election, without) = recorded(&chain)?;

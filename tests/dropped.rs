@@ -879,10 +879,8 @@ fn preloaded(scratch: &Scratch, text: &str, more: &[&str]) -> (String, Vec<Strin
     let out = verb(&arguments);
     let said = said(&out);
     assert!(out.status.success(), "{said:?}");
-    assert!(
-        said[0].starts_with(r#"{"destination_session":"#),
-        "{said:?}"
-    );
+    let report: serde_json::Value = serde_json::from_str(&said[0]).unwrap();
+    assert!(report["destination_session"].is_string(), "{said:?}");
     assert!(said.len() <= 2, "{said:?}");
     let named = said.get(1).map_or(Vec::new(), |line| names(line));
     let stream = String::from_utf8(out.stdout).unwrap();

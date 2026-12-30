@@ -708,12 +708,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         plan.mode,
     );
     let distillates = &projection.distillates;
+    let mut told = weaver_analysis::preload::Told::new(std::io::stdout().lock());
     let outcome = (|| {
-        let mut sender = weaver_analysis::preload::open_with(
-            std::io::stdout().lock(),
-            plan.destination,
-            &plan.election,
-        )?;
+        let mut sender =
+            weaver_analysis::preload::open_with(&mut told, plan.destination, &plan.election)?;
         for distillate in distillates {
             sender.send(distillate)?;
         }
@@ -736,6 +734,8 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     },
                     "election": plan.election,
                     "sealed": true,
+                    "bytes": told.bytes,
+                    "sha256": told.sha256(),
                     "feeds": feeds,
             });
             let lost = lost_in(&events, &plan);
@@ -743,7 +743,11 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                 report["state_lost"] = lost.into();
             }
             let left = left_out(&events, &plan, &wholes);
-            for (member, lines) in [("turns_lost", left.lost), ("runs_open", left.open)] {
+            for (member, lines) in [
+                ("turns_lost", left.lost),
+                ("runs_open", left.open),
+                ("runs_played_on", left.played_on),
+            ] {
                 if !lines.is_empty() {
                     report[member] = lines.into();
                 }
@@ -1785,6 +1789,8 @@ struct LeftOut {
     lost: Vec<serde_json::Value>,
     /// The runs of which the record does not say that they are over.
     open: Vec<serde_json::Value>,
+    /// The runs that play on from another, which are none of the agent's.
+    played_on: Vec<serde_json::Value>,
 }
 
 /// Each run that holds no `unload`, as far as the rebuild reaches past it.
@@ -1816,8 +1822,15 @@ fn left_out(
             runs.push(run);
         }
     }
+    let apart = lineage::played_on(events);
     for run in runs {
         let own = || events.iter().filter(|event| event.envelope.run == run);
+        if apart.contains(&run) {
+            if !plan.events.iter().any(|event| event.envelope.run == run) {
+                left.played_on.push(run.into());
+            }
+            continue;
+        }
         if own().any(|event| event.envelope.kind == "unload") {
             continue;
         }

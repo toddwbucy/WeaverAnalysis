@@ -24,6 +24,12 @@
 //! that run and sequence, with or without a `lineage` beside it, and the walk
 //! goes on from that run's own `load`.
 //!
+//! **A run that plays on from another is none of the agent's own**, as of
+//! 2026-12-30: its `load` names the run and the turn it was cut from in
+//! `lineage.built_from`, and the agent went on without it. So such a `load`
+//! says nothing of what became of the run it names, and a rebuild with no cut
+//! ends with the agent's own last run.
+//!
 //! **A diagnostic preload does not come here.** It is the replay's input, and
 //! the replay reads the record as recorded.
 
@@ -33,7 +39,7 @@ use crate::record::{Event, value_at};
 
 /// The members of `load.lineage` the chain reads, per `weaver-trace-Spec`
 /// section 3. The others (`save_point`, `turn`, `named_at_restore`,
-/// `built_from`) choose nothing here.
+/// `built_from`) choose nothing of the state here.
 #[derive(Deserialize)]
 #[serde(remote = "Self")]
 struct Named {
@@ -76,6 +82,38 @@ fn named(load: &Event) -> Result<(Option<Named>, Option<Named>), String> {
     Ok((read(load, "lineage")?, changes))
 }
 
+/// Whether a `load` says that its run plays on from a turn of another.
+fn plays_on(load: &Event) -> bool {
+    let from = |payload| value_at(payload, "lineage.built_from");
+    load.envelope.kind == "load"
+        && load
+            .payload
+            .as_deref()
+            .and_then(from)
+            .is_some_and(|from| from.get() != "null")
+}
+
+/// The runs that play on from another, in the order they stand.
+pub fn played_on(events: &[Event]) -> Vec<&str> {
+    let mut runs: Vec<&str> = Vec::new();
+    for load in events.iter().filter(|event| plays_on(event)) {
+        if !runs.contains(&load.envelope.run.as_str()) {
+            runs.push(&load.envelope.run);
+        }
+    }
+    runs
+}
+
+/// The record through the last event of the agent's own runs, or whole where it
+/// holds none of them.
+pub fn own(events: &[Event]) -> &[Event] {
+    let apart = played_on(events);
+    let last = events
+        .iter()
+        .rposition(|event| !apart.contains(&event.envelope.run.as_str()));
+    last.map_or(events, |last| &events[..=last])
+}
+
 /// Whether a `load` that stands after all of `run` names it, so the run is
 /// over though its file holds no `end`: a machine that went down wrote none.
 pub fn is_over(events: &[Event], run: &str) -> bool {
@@ -84,7 +122,7 @@ pub fn is_over(events: &[Event], run: &str) -> bool {
     };
     events[last..]
         .iter()
-        .filter(|event| event.envelope.kind == "load")
+        .filter(|event| event.envelope.kind == "load" && !plays_on(event))
         .filter_map(|load| named(load).ok())
         .any(|(lineage, changes)| [lineage, changes].iter().flatten().any(|by| by.run == run))
 }
@@ -103,7 +141,7 @@ pub fn is_reset(events: &[Event], run: &str) -> bool {
 
 /// The run that a `load` names in its `reset`.
 fn prior_run(load: &Event) -> Option<String> {
-    if load.envelope.kind != "load" {
+    if load.envelope.kind != "load" || plays_on(load) {
         return None;
     }
     let prior = value_at(load.payload.as_deref()?, "reset.prior_run")?;
@@ -139,7 +177,7 @@ pub fn lost_turns(events: &[Event], run: &str) -> Vec<LostTurn> {
     let last = events.iter().rposition(|event| event.envelope.run == run);
     let kept = events[last.unwrap_or(events.len())..]
         .iter()
-        .filter(|event| event.envelope.kind == "load")
+        .filter(|event| event.envelope.kind == "load" && !plays_on(event))
         .filter_map(|load| named(load).ok())
         .flat_map(|(lineage, changes)| [lineage, changes])
         .flatten()
