@@ -1417,7 +1417,7 @@ naming a run the record does not hold, a run on the chain with no `load`, a `lin
 or `changes` whose run's `load` does not stand before the `load` naming it (which also ends every
 walk), a malformed `lineage`, and a bound run whose sequence is not a number. **A save
 point built from another record (`built_from`) is refused by the first of these when its
-run is not here.** That is the current bound, because the merged text carries no chain
+run is not here and the rebuild is of the run that stands on it.** That is the current bound, because the merged text carries no chain
 across records, and not a rule for all time. A diagnostic preload does not follow the
 lineage: it is the replay's input, and the replay reads the record as recorded. With a
 cut it carries one run and its prompt (section 15).
@@ -1465,6 +1465,14 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   after admin moved its mark and before its first record leaves no `load` to read, and the
   refusal is right there. The failed run's own `reset` was read in WeaverAgent's code and
   not yet in a real record: the test's records are made up.
+- **A run that plays on from another is none of the agent's own**, as of 2026-12-30. A person
+  may cut a run at a turn and play on from there with a changed message, and the new run's
+  `load` says so in `lineage.built_from` (`parent`, `run`, `through`). The agent went on
+  without it, so that `load` proves no run over and no turn lost, whatever else it names. A
+  rebuild with no cut ends with the last run of the agent's own, and the report names each
+  run passed over in `runs_played_on`. A cut that names a turn of a played run rebuilds that
+  run's state. A record of played runs alone is read as before. **No agent has written the
+  member yet**, so every record of it here is made up.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -1480,7 +1488,9 @@ to: analysis-rebuild-follows-the-lineage
 ```
 
 **The completed preload reports what it selected.** The report names mode, source
-session, destination session, effective election, projected count, and seal. It reports
+session, destination session, effective election, projected count, seal, and, as of
+2026-12-30, the stream's own `bytes` and `sha256`, over every byte written, opener and seal
+among them, so that whoever carries it on can say what it is before its first frame. It reports
 the rule used rather than claiming the destination was unused. The wire still carries
 only the existing opener, distillates, and seal, with no policy added to state.
 
@@ -2768,7 +2778,8 @@ picker. One JSON line per run, in the order each run first landed:
 - the `load`'s `composer`, `declaration` digest and `lineage`, each spliced as the record
   spelled it and absent where the record lacks it or wrote `null`, and so its `changes`, as
   of 2026-12-29, which name the crashed run whose finished turns this one began with
-  (section 4). `chat` gives them on its `run` line too;
+  (section 4). `chat` gives them on its `run` line too, and there `built_from` beside them,
+  as of 2026-12-30, where the run plays on from a turn of another;
 - `loaded` and `unloaded`;
 - `whole`, and the run's `digest` when whole;
 - the count of distinct `turns`, and beside it `loop_turns`, `wind_down_turns` and
@@ -3201,7 +3212,8 @@ ordinary `preload` takes a file with no `end` where a later `load` in its inputs
 run**, as of 2026-12-29, by its `changes` or its `lineage`: the run is over then, and the
 machine that went down with it wrote no `end`. **It is over too where a later `load` says so
 in its `reset`**, whose `prior_run` names the run that ended with no clean unload
-(`weaver-trace-Spec` section 3), and section 4 says what then counts. Neither the order of
+(`weaver-trace-Spec` section 3), and section 4 says what then counts. **A `load` with
+`built_from` proves neither** (section 4). Neither the order of
 the files nor their `started` is taken for proof, since a run still being written looks the
 same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
 keeps on its own drive, so no clock decides it. Where the next run's file is not among the
