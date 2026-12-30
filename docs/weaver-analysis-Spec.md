@@ -87,9 +87,10 @@ diagnostic load, below.
     src/ran.rs        what each output of a turn ran on, section 13
     src/over.rs       a preload cut at a save point of its run, section 4
     src/branch.rs     a run that plays on beside the run it was cut from, section 13
+    src/herobench.rs  one game of a benchmark, read from its messages, section 18
 
-Forty-four rows for the forty-four files the tree holds: `src/lib.rs` and the
-forty-two modules it declares beside itself, forty-three library files in all, and
+Forty-five rows for the forty-five files the tree holds: `src/lib.rs` and the
+forty-three modules it declares beside itself, forty-four library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -122,8 +123,7 @@ reading verb but one accepts its record on standard input as `-`: `signals`, `ru
 `transcript`, `chat`, `compare-runs`, `read`, `compare` and `field`. `lens` does not, its
 reading running on the appliance by the same design (section 7). `preload` writes its
 stream to standard output for Weaver Web to carry, and **this crate dials nothing and
-listens nowhere**. The admin crossing that would carry the stream on to the state
-member's door does not exist yet and is WeaverAgent's (section 4).
+listens nowhere**. The road on to the agent is WeaverAgent's, and is built (section 4).
 
 **Standard error may hold more than one line, and the first line keeps its meaning**, on
 the planning seat's ruling of 2026-12-24. This holds for every verb. A verb's reading
@@ -1495,8 +1495,14 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   without it, so that `load` proves no run over and no turn lost, whatever else it names. A
   rebuild with no cut ends with the last run of the agent's own, and the report names each
   run passed over in `runs_played_on`. A cut that names a turn of a played run rebuilds that
-  run's state, and names the run in `runs_open` as any other where it may still be written. A record of played runs alone is read as before. **No agent has written the
-  member yet**, so every record of it here is made up.
+  run's state, and names the run in `runs_open` as any other where it may still be written. A
+  record of played runs alone is read as before. **A rebuild goes through such a run only
+  where nothing is left out in silence**, as of 2026-12-30. Its `load` names in `changes` what it
+  landed over its save point, and the walk follows that. Where it names none, and the record
+  does not show that it was cut where its save point stands, the turns between the two would be
+  missing, and the rebuild refuses with `run_plays_on`. It is so for a run that went on from it
+  after a crash too. **No agent has written the member yet**, so every record of it here is
+  made up.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -1649,14 +1655,13 @@ target other than `-` refuses before a byte is written, and so does every prefli
 refusal, so a refusal leaves the channel empty. This crate opens no socket and presents no
 credential.
 
-**Weaver Web carries the stream, and the rest of the road is WeaverAgent's.** Under the
-program model of section 1, Weaver Web carries what `preload` writes over admin-con to the
-admin service, which reaches the state member's door, and the credential at the door is
-the one the admin service presents. WeaverAgent owns the door and that relay. **The
-crossing that would carry a preload or a diagnostic reload in does not exist yet**:
-WeaverAgent's admin-operator contract binds its command lines, the trace's feed and the
-service's socket, and no preload. The Loop page design proposes it as
-WeaverAgent's later act.
+**Weaver Web carries the stream, and the rest of the road is WeaverAgent's**, built as of
+2026-12-30. The stream of a replay crosses admin-con in frames, under the ask `replay` of
+`weaver-admin-operator-contract` section 8.21, and so does the second stream of playing on
+(section 8.21.1). Both go through the root program to the worker, and neither comes to the
+state member's own door. What still comes to that door is the preload of a load whose own
+declaration is diagnostic, which the operator carries there by hand
+(`weaver-analysis-state-contract`, Parties).
 
 ```graph
 node: analysis-preload-writes-to-standard-output
@@ -4521,6 +4526,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
+| `analysis-a-game-is-read-from-its-messages` | perturbation: `src/herobench.rs`, `src/main.rs`, `tests/herobench.rs` |
 | `analysis-one-turn-says-how-unsure` | perturbation: `src/unsure.rs`, `src/chat.rs`, `src/main.rs`, `tests/unsure.rs` |
 | `analysis-an-output-names-what-it-ran-on` | perturbation: `src/ran.rs`, `src/chat.rs`, `src/page.rs`, `tests/ran.rs` |
 | `analysis-a-refused-ask-says-its-word` | perturbation: `src/refusal.rs`, `src/main.rs`, `src/marks.rs`, `src/chat.rs`, `tests/a_page.rs` |
@@ -6470,7 +6476,10 @@ board. The program knows no game: where a move is a shell command the asker name
 how the command begins, and a tool of its own needs its name alone. A call matches where its
 `name` is the tool's and, with `--begins`, an argument begins with the text: a member that is
 a string of the object that `arguments` holds, as a string or as itself, or the whole string
-where it holds no object. **No call has an id, so it is matched with its result by order**
+where it holds no object. **The two steps `tool.call.started` and `tool.call.completed` give the
+record's own `exchange`**, the ID of the one execution that both tell of, unique in its run: on
+every answer of `chat`, and absent on a call that was never sent and in a record from before
+the member. **A `message.tool_result` names no call, so a call is matched with its result by order**
 within a batch, the steps from one `model.request` to the next. Of a matching call stand its
 `tool.call.started`, the `tool.call.completed` before the next call, its
 `message.tool_result`, and the nearest `message.assistant` before it in its batch, or where
@@ -6975,4 +6984,57 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-a-replay-is-held-to-its-turn
+```
+
+## 18. A game of a benchmark, read from its messages
+
+**`herobench <record>... --run <run>` gives one game of HeroBench as the agent was told it**,
+as of 2026-12-30, in `src/herobench.rs`, on the operator's approval of that day. The driver of
+the game sends the agent its state as a message and takes one action from each reply, so the
+record of the run holds the game. The verb reads those messages, holds no map, asks no server
+and reads nothing the driver keeps. **It is the one verb here that knows a benchmark**: it
+stands in a file of its own and nothing else reads it. `weaver-analysis-web-contract` section
+2.9 holds the lines.
+
+- **A message is read whole or not at all.** It is what came of the last action, the state,
+  the task, the places, and a fixed block on how to reply, each line of one form and in one
+  order. A turn whose message holds a line of no form is an `other` line, without its text,
+  and spoils nothing beside it. The closing message is one line of its own.
+- **The form is named by the digest of the block's fixed lines**, `form` on the `game` line.
+  The two lines of the block's example are free. **The messages carry no version**, since the
+  agent would read it. A driver with another block writes another form, which is `other` until
+  it is taught here. The two are held together by a file of messages that the driver's code
+  wrote for a made-up task, `tests/fixtures/herobench-messages.ndjson`, held by its digest.
+- **No reply is read for its action.** What an action came to is in the message after it, so
+  the newest move `waits`. How a reply is read is the driver's rule, and a second copy could
+  come to differ from it.
+- **A tile that no line names was not told, and the verb says no more of it.** A tile is given
+  as `named` by the task or as `stood` on, with what the message says is there. It is new until
+  a turn that has its answer was told of it, so one told in a turn with no answer is given
+  again. A flush takes no tile away: its line says when the agent's context was emptied.
+- **A run that plays on from another holds the messages after its cut alone.** Those before
+  it are read from the other run up to the cut, by the reading of section 13's `branch`, and
+  each line names its run. A run cut from one that plays on itself is refused, as in section 4.
+- **What a person put into the changed message stands apart**, in `beside`, also where it has
+  the words of a fact. The message is held against the one that stood there, line by line, and
+  one that changes a line of the state is `other`, since the driver plays on with no such. So
+  is a closing message in the place of a state, which ends no game. A line of the fixed block
+  that stands there a second time is a person's too.
+
+**What it cannot say.** Not that the driver wrote a message, since a person can type the same
+words: Weaver Web knows the sender. Not which build of the game it was. Not that a tile was
+never told where the copy lost lines, so it writes each `break` in its place. Not what an
+elision of the context took, which is only a part of it.
+
+**No agent has played a real game yet.** The verb was tried on games of the driver against the
+real server with a stand-in for the agent, and gave the state that the server gave.
+
+```graph
+node: analysis-a-game-is-read-from-its-messages
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-game-is-read-from-its-messages
 ```

@@ -46,10 +46,12 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("message.tool_result", &["role", "content"]),
     ("model.request", &["rendered"]),
     ("model.output", &["emission", "finish"]),
-    ("tool.call.started", &["name", "arguments"]),
+    ("tool.call.started", &["name", "arguments", "exchange"]),
     (
         "tool.call.completed",
-        &["outcome", "content", "reason", "detail", "partial", "by"],
+        &[
+            "outcome", "content", "reason", "detail", "partial", "by", "exchange",
+        ],
     ),
     ("recall", &["ask", "returned", "count", "seated"]),
     ("flush", &["resident_before", "resident_after"]),

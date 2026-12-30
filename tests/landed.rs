@@ -924,6 +924,55 @@ fn a_play_on_goes_back_over_no_run_that_plays_on() {
     }
 }
 
+/// **A rebuild goes through a play-on only where nothing of it is left out in
+/// silence**: its `load` names the changes it landed, or it was cut where its
+/// save point stands and had none.
+///
+/// Perturbation: let every play-on through, refuse every one that names no
+/// changes, or take a save point of another run or one before the cut for the
+/// cut's own, and this fails.
+#[test]
+fn a_rebuild_through_a_play_on_leaves_nothing_out_in_silence() {
+    let scratch = Scratch::new();
+    let every = every_kind();
+    let b = |lineage: &Value| load("b", &every, lineage) + &turns("b", 3);
+    let z = load("z", &every, &json!({})) + &turns("z", 3) + &b(&json!({"lineage": saved("z", 9)}));
+    let refused = Err("run_plays_on".to_owned());
+    let of_b = |last| [through("z", 9), through("b", last)].concat();
+    for (save, cut, landed, held) in [
+        (saved("b", 6), 2, None, Ok(of_b(6))),
+        (saved("b", 3), 2, Some(changes("b", 3, 6)), Ok(of_b(6))),
+        (saved("b", 3), 2, None, refused.clone()),
+        (saved("z", 9), 1, None, refused.clone()),
+        (saved("z", 9), 9, None, refused),
+    ] {
+        let mut lineage = save.clone();
+        lineage["built_from"] = json!({"parent": "s", "run": "b", "through": cut});
+        let mut named = json!({"lineage": lineage});
+        if let Some(landed) = &landed {
+            named["changes"] = landed.clone();
+        }
+        let p = load("p", &every, &named) + &turns("p", 1);
+        // A run that went on from it after a crash is held to the same.
+        let q = json!({"lineage": save, "changes": changes("p", 3, 3)});
+        let q = load("q", &every, &q) + &turns("q", 1);
+        let file = scratch.write("record", &(z.clone() + &p + &q));
+        for (at, after) in [("p:1", vec![]), ("q:1", through("q", 3))] {
+            let said = rebuilt(&[&file], &["--through", at, "--as", "other"]);
+            let said = said.map_err(|said| {
+                let said: Value = serde_json::from_str(&said).unwrap();
+                said["reason"].as_str().unwrap().to_owned()
+            });
+            let whole = |held: Vec<_>| [held, through("p", 3), after.clone()].concat();
+            assert_eq!(
+                said,
+                held.clone().map(whole),
+                "{at} over {save} cut at {cut}"
+            );
+        }
+    }
+}
+
 /// **A stream that would come out short is refused by a word**, and so is one
 /// that a page asks for wrongly.
 ///

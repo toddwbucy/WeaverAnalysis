@@ -101,6 +101,7 @@ fn main() -> std::process::ExitCode {
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("chat", rest)) => run_chat(rest),
         Some(("branch", rest)) => run_branch(rest),
+        Some(("herobench", rest)) => run_herobench(rest),
         Some(("mark-kinds", [])) => run_mark_kinds(),
         Some(("mark", rest)) => run_mark(rest),
         Some(("marks", rest)) => run_marks(rest),
@@ -126,6 +127,7 @@ fn main() -> std::process::ExitCode {
              | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--unsure] \
              [--tool <name> [--begins <text>]] \
              | branch <record>... --run <run> [--brief] \
+             | herobench <record>... --run <run> \
              | mark-kinds \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
@@ -2152,21 +2154,7 @@ const BRANCH: &str = "branch takes <record>... --run <run> [--brief]";
 /// `weaver-analysis-Spec` section 13: the `branch` line, then the lines that
 /// `chat` gives of the two.
 fn run_branch(rest: &[String]) -> std::process::ExitCode {
-    let mut paths: Vec<&str> = Vec::new();
-    let (mut run, mut brief) = (None, false);
-    let mut arguments = rest.iter().map(String::as_str);
-    while let Some(argument) = arguments.next() {
-        match argument {
-            "--run" if run.is_none() => match arguments.next() {
-                Some(value) if !value.starts_with("--") => run = Some(value),
-                _ => return refuse(Refusal::ask(BRANCH)),
-            },
-            "--brief" if !brief => brief = true,
-            path if path == "-" || !path.starts_with("--") => paths.push(path),
-            _ => return refuse(Refusal::ask(BRANCH)),
-        }
-    }
-    let (Some(run), false) = (run, paths.is_empty()) else {
+    let Some((paths, run, brief)) = records_and_run(rest) else {
         return refuse(Refusal::ask(BRANCH));
     };
     let mut gathered = weaver_analysis::branch::Gathered::default();
@@ -2198,6 +2186,60 @@ fn run_branch(rest: &[String]) -> std::process::ExitCode {
             "{}",
             serde_json::to_string(line).expect("a line serializes")
         );
+    }
+    say_held(&read.inputs, &read.inputs.dropped().names());
+    std::process::ExitCode::SUCCESS
+}
+
+/// The records, the one run asked for and whether `--brief` stood there.
+fn records_and_run(rest: &[String]) -> Option<(Vec<&str>, &str, bool)> {
+    let mut paths: Vec<&str> = Vec::new();
+    let (mut run, mut brief) = (None, false);
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        match argument {
+            "--run" if run.is_none() => {
+                run = Some(arguments.next().filter(|value| !value.starts_with("--"))?);
+            }
+            "--brief" if !brief => brief = true,
+            path if path == "-" || !path.starts_with("--") => paths.push(path),
+            _ => return None,
+        }
+    }
+    let run = run.filter(|_| !paths.is_empty())?;
+    Some((paths, run, brief))
+}
+
+/// **One game of a benchmark, as its messages told it**, per
+/// `weaver-analysis-Spec` section 18.
+fn run_herobench(rest: &[String]) -> std::process::ExitCode {
+    let Some((paths, run, false)) = records_and_run(rest) else {
+        return refuse(Refusal::ask("herobench takes <record>... --run <run>"));
+    };
+    let mut gathered = weaver_analysis::branch::Gathered::default();
+    let chat = weaver_analysis::chat::Chat::default();
+    let read = weaver_analysis::input::open_all(&paths)
+        .map_err(Refusal::record)
+        .and_then(|open| conversation_of(&paths, open, "herobench", chat, Some(&mut gathered)));
+    let read = match read {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
+    };
+    let game = match weaver_analysis::herobench::read(read.lines, gathered, run) {
+        Ok(game) => game,
+        Err(why) => return refuse(why),
+    };
+    let header = weaver_analysis::header::Header::new("herobench")
+        .inputs(&read.inputs)
+        .runs(game.runs)
+        .facts(&read.facts);
+    for (at, line) in game.lines.iter().enumerate() {
+        let line = serde_json::to_string(line).expect("a line serializes");
+        if at == 0 {
+            outln!("{}", header.first(&line));
+        } else {
+            outln!("{line}");
+        }
     }
     say_held(&read.inputs, &read.inputs.dropped().names());
     std::process::ExitCode::SUCCESS
