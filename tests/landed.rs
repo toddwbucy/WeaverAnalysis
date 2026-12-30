@@ -1,3 +1,5 @@
+//! conforms: analysis-a-play-on-lands-over-its-save-point
+//!
 //! The changes a `load` landed after a crash, per `weaver-analysis-Spec`
 //! section 4: a rebuild that follows them holds what the agent held. **Every
 //! record here is made up**, since no agent has landed any yet.
@@ -768,5 +770,179 @@ fn the_files_of_failed_loads_lead_back_to_the_crashed_run() {
     ] {
         assert_eq!(open(&files, &[]), [("b".to_owned(), true)]);
         assert_eq!(lost(&files, &[]), []);
+    }
+}
+
+/// What crossed over the save point up to a turn, or the refusal's word.
+fn over(record: &str, cut: &str) -> Result<Vec<(String, u64)>, String> {
+    let scratch = Scratch::new();
+    let file = scratch.write("record", record);
+    rebuilt(&[&file], &["--through", cut, "--over-save-point"]).map_err(|said| {
+        let said: Value = serde_json::from_str(&said).unwrap();
+        said["reason"].as_str().unwrap().to_owned()
+    })
+}
+
+/// What `changes` or a save point let through of a run, from one line on.
+fn from(run: &str, first: u64, last: u64) -> Vec<(String, u64)> {
+    (first..=last).map(|at| (run.to_owned(), at)).collect()
+}
+
+/// **A play-on's stream is what landed over the save point and nothing before
+/// it**, under the agent's own session, and asks for no file from before it. A
+/// crashed run's changes come first, from its save point on where it took one,
+/// and after two crashes both runs' do.
+///
+/// Perturbation: land the save point's own lines, stop at the run's own lines,
+/// or walk on past the save point, and this fails.
+#[test]
+fn a_play_on_lands_what_came_after_its_save_point() {
+    let every = every_kind();
+    let b = load("b", &every, &json!({"lineage": saved("a", 3)})) + &turns("b", 2);
+    assert_eq!(over(&b, "b:1").unwrap(), through("b", 3));
+    assert_eq!(over(&b, "b:2").unwrap(), through("b", 6));
+
+    let crashed = b + &half("b", 7);
+    let c = |lineage| {
+        let named = json!({"lineage": lineage, "changes": changes("b", 6, 6)});
+        load("c", &every, &named) + &turns("c", 2)
+    };
+    let two = crashed.clone() + &c(saved("a", 3));
+    let both = |b, c| [b, c].concat();
+    let whole = both(through("b", 6), through("c", 3));
+    assert_eq!(over(&two, "c:1").unwrap(), whole);
+    // The crashed run had taken a save point of its own.
+    let own = crashed.clone() + &c(saved("b", 3));
+    let after = both(from("b", 4, 6), through("c", 3));
+    assert_eq!(over(&own, "c:1").unwrap(), after);
+
+    let d = json!({"lineage": saved("a", 3), "changes": changes("c", 9, 3)});
+    let three = two + &load("d", &every, &d) + &turns("d", 1);
+    let all = [through("b", 6), through("c", 3), through("d", 3)].concat();
+    assert_eq!(over(&three, "d:1").unwrap(), all);
+
+    let scratch = Scratch::new();
+    let file = scratch.write("record", &own);
+    let (wire, said, _) = ask(&[
+        "preload",
+        &file,
+        "-",
+        "--through",
+        "c:1",
+        "--over-save-point",
+    ]);
+    let opener: Value = serde_json::from_str(wire.lines().next().unwrap()).unwrap();
+    assert!(opener.to_string().contains(r#""session":"s""#), "{opener}");
+    let report: Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+    assert_eq!(report["mode"], "over_save_point");
+    let under = json!({"save_point": "aa", "run": "b", "sequence": 3});
+    assert_eq!(report["over"], under);
+}
+
+/// **A save point that a run on the way names must be on the way too**, as in
+/// an ordinary rebuild, or that run held what the stream does not say. Where
+/// the save point under the stream may lead on to it, the runs behind say so.
+///
+/// Perturbation: ask for none of them, refuse the one that stands behind, or
+/// take one that is not reached far enough, and this fails.
+#[test]
+fn a_save_point_named_on_the_way_must_be_reached() {
+    let every = every_kind();
+    let z = load("z", &every, &json!({})) + &turns("z", 1);
+    let a = load("a", &every, &json!({"lineage": saved("z", 3)})) + &turns("a", 2);
+    let rest = |lineage: Value| {
+        let named = json!({"lineage": lineage, "changes": changes("a", 6, 6)});
+        let own = json!({"lineage": saved("a", 3), "changes": changes("b", 6, 6)});
+        load("b", &every, &named)
+            + &turns("b", 2)
+            + &half("b", 7)
+            + &load("c", &every, &own)
+            + &turns("c", 1)
+    };
+    let landed = [from("a", 4, 6), through("b", 6), through("c", 3)].concat();
+    for (lineage, held) in [
+        (saved("a", 3), true),
+        (saved("z", 3), true),
+        (saved("z", 4), false),
+        (saved("elsewhere", 1), false),
+    ] {
+        let rest = rest(lineage.clone());
+        let whole = [&*z, &*a, &*rest].concat();
+        assert_eq!(one(&whole).is_ok(), held, "the rebuild: {lineage}");
+        let said = over(&whole, "c:1");
+        let stands = if held {
+            Ok(landed.clone())
+        } else {
+            Err("other".to_owned())
+        };
+        assert_eq!(said, stands, "{lineage}");
+    }
+    // The run under the save point names the one owed, so its file is not
+    // needed. Where only that file could tell, it is asked for.
+    let without = |lineage| over(&(a.clone() + &rest(lineage)), "c:1");
+    assert_eq!(without(saved("z", 3)), Ok(landed));
+    assert_eq!(without(saved("y", 1)), Err("run_not_held".to_owned()));
+}
+
+/// **A stream that would come out short is refused by a word**, and so is one
+/// that a page asks for wrongly.
+///
+/// Perturbation: leave any of the checks out and this fails.
+#[test]
+fn a_play_on_that_would_come_out_short_is_refused() {
+    let every = every_kind();
+    let on = |tee: &Value, named: Value| load("c", tee, &named) + &turns("c", 2);
+    let saved_at = |at| json!({"lineage": saved("a", at)});
+    let landed = |lineage, last| json!({"lineage": lineage, "changes": changes("b", last, last)});
+    let crashed = |lineage| load("b", &every, &lineage) + &turns("b", 2) + &half("b", 7);
+    let lost = |first: &str| {
+        let account = json!({"lost": "tee", "first_missing": first});
+        let fault = json!({"case": "state_lost", "account": account});
+        on(&every, saved_at(3)) + &line("c", 7, "fault", None, &fault)
+    };
+    let carried = |tables: Value| json!({"all_kinds": true, "keys": [], "carried": tables});
+    let b = crashed(saved_at(3));
+    let took = |lineage, last| on(&every, landed(lineage, last));
+    for (record, cut, reason) in [
+        (on(&every, json!({})), "c:1", "no_save_point"),
+        (on(&every, saved_at(3)), "z:1", "run_not_held"),
+        (on(&every, saved_at(3)), "c:9", "turn_not_held"),
+        (on(&every, saved_at(3)) + &half("c", 7), "c:9", "not_ended"),
+        (lost("2"), "c:1", "state_lost"),
+        (lost("5"), "c:2", "state_lost"),
+        (
+            on(&carried(json!(["t"])), saved_at(3)),
+            "c:1",
+            "tables_carried",
+        ),
+        (
+            on(&carried(json!("t")), saved_at(3)),
+            "c:1",
+            "tables_carried",
+        ),
+        (took(saved("a", 3), 6), "c:1", "run_not_held"),
+        (b.clone() + &took(saved("a", 3), 9), "c:1", "run_not_held"),
+        (b.clone() + &took(saved("a", 2), 6), "c:1", "other"),
+        (b.clone() + &took(saved("b", 6), 6), "c:1", "other"),
+        (crashed(json!({})) + &took(saved("a", 3), 6), "c:1", "other"),
+    ] {
+        assert_eq!(over(&record, cut).unwrap_err(), reason, "{cut} of {record}");
+    }
+    assert!(
+        over(&lost("5"), "c:1").is_ok(),
+        "the loss came after the cut"
+    );
+    assert!(over(&on(&carried(json!([])), saved_at(3)), "c:1").is_ok());
+
+    let scratch = Scratch::new();
+    let file = scratch.write("record", &on(&every, saved_at(3)));
+    for more in [
+        &["--over-save-point"][..],
+        &["--over-save-point", "--run", "c"],
+        &["--over-save-point", "--through", "c:1", "--as", "s"],
+        &["--over-save-point", "--through", "c:1", "--diagnostic"],
+    ] {
+        let said = rebuilt(&[&file], more).unwrap_err();
+        assert!(said.contains(r#""reason":"ask_not_known""#), "{said}");
     }
 }

@@ -27,6 +27,7 @@ use crate::changes::{self, Came};
 use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
 use crate::lost::{Loss, Losses, Short};
+use crate::ran::{self, Ran};
 use crate::record::{Event, value_at};
 use crate::refusal::Refusal;
 use crate::shown::{self, After, Row};
@@ -64,6 +65,7 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("state.remove", ROW),
     ("fault", &["case"]),
     ("refusal", &["seam", "asked", "refusal", "case"]),
+    ("score", &["predicate", "passed", "ratio"]),
 ];
 
 /// The members of a changed or a removed row's record.
@@ -94,6 +96,9 @@ const ASK: &[&str] = &[
 pub struct Step {
     pub kind: String,
     pub sequence: String,
+    /// The envelope's `wall_ms`, on a step of a turn. One between the turns
+    /// has it on its line.
+    pub wall_ms: Option<Box<RawValue>>,
     pub members: Vec<(&'static str, Box<RawValue>)>,
     /// On a `message.user` in a turn that says what was typed: the places in
     /// `content` of the blocks that are neither it nor of the two below.
@@ -116,6 +121,9 @@ impl Serialize for Step {
         let mut map = to.serialize_map(None)?;
         map.serialize_entry("kind", &self.kind)?;
         map.serialize_entry("sequence", &self.sequence)?;
+        if let Some(wall_ms) = &self.wall_ms {
+            map.serialize_entry("wall_ms", wall_ms)?;
+        }
         for (name, value) in &self.members {
             map.serialize_entry(name, value)?;
         }
@@ -320,6 +328,9 @@ pub struct Exchange {
     pub request: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Steps::left_out")]
     pub steps: Steps,
+    /// The number of steps that `--tool` dropped from `steps` (`calls.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,6 +340,14 @@ pub struct Exchange {
     pub capped: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answer>,
+    /// What its outputs ran on, one entry for each different setting.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ran_on: Vec<Ran>,
+    #[serde(skip)]
+    ran: ran::Reading,
+    /// The gaps of the run by the line that `ran` read last.
+    #[serde(skip)]
+    gaps: usize,
     /// Whether the turn put anything to the model: absent where the copy
     /// holds no sign of it and does not hold the turn whole.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -382,6 +401,13 @@ pub struct Prompt {
     pub text: Option<String>,
 }
 
+/// The lines of a run that a reading for one tool dropped.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct LeftOut {
+    pub turns: usize,
+    pub between: usize,
+}
+
 /// One line of the reading.
 #[derive(Debug, Serialize)]
 #[serde(tag = "line", rename_all = "snake_case")]
@@ -411,6 +437,9 @@ pub enum Line {
         /// The `load`'s own, where the run plays on from a turn of another.
         #[serde(skip_serializing_if = "Option::is_none")]
         built_from: Option<Box<RawValue>>,
+        /// What `--tool` dropped of the run (`calls.rs`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        left_out: Option<LeftOut>,
     },
     Exchange(Box<Exchange>),
     /// What landed in no turn.
@@ -453,6 +482,8 @@ struct Run {
     /// Each turn's exchange, by its place in `lines`.
     at: HashMap<String, usize>,
     open: Option<Open>,
+    /// How many times lines were lost so far, before a line of any kind.
+    gaps: usize,
     /// The exchange whose `turn.closed` is the run's last line so far.
     closed: Option<usize>,
     /// The digests a `recall` says the open seated.
@@ -555,6 +586,8 @@ impl Run {
             for line in &mut self.lines {
                 if let Line::Exchange(held) = line {
                     held.measured = held.steps.len();
+                    held.decoded = held.steps.len();
+                    held.ran.broken();
                 }
             }
         }
@@ -565,6 +598,7 @@ impl Run {
             self.opened_under = Some(prompt_runs(spliced("returned").as_deref()));
         }
         self.closed = None;
+        self.gaps += usize::from(!follows);
         if !follows || line.kind == "turn.started" {
             self.open = None;
         }
@@ -591,10 +625,14 @@ impl Run {
                         person: None,
                         request: None,
                         steps: Steps::default(),
+                        left_out: None,
                         close: None,
                         reason: None,
                         capped: None,
                         answer: None,
+                        ran_on: Vec::new(),
+                        ran: ran::Reading::default(),
+                        gaps: 0,
                         model_asked: None,
                         reply_end: None,
                         state_short: None,
@@ -702,14 +740,28 @@ impl Run {
                 }
                 ASK
             }
-            kind => match SHOWN.iter().find(|(shown, _)| *shown == kind) {
-                Some((_, members)) => members,
-                None => return,
-            },
+            kind => {
+                let gaps = self.gaps;
+                // One past the close is not in the turn's digest.
+                if let Some(held) = at.map(|at| self.exchange(at))
+                    && held.closed.is_none()
+                {
+                    if held.gaps != gaps {
+                        held.gaps = gaps;
+                        held.ran.broken();
+                    }
+                    held.ran.read(kind, &line.sequence, line.payload.as_deref());
+                }
+                match SHOWN.iter().find(|(shown, _)| *shown == kind) {
+                    Some((_, members)) => members,
+                    None => return,
+                }
+            }
         };
         let mut step = Step {
             kind: line.kind,
             sequence: line.sequence,
+            wall_ms: None,
             members: members
                 .iter()
                 .filter_map(|name| Some((*name, spliced(name)?)))
@@ -729,6 +781,7 @@ impl Run {
             });
             return;
         };
+        step.wall_ms = line.wall_ms;
         let held = self.exchange(at);
         step.late = held.closed.is_some();
         // An output that was not measured by then is closed by nothing after.
@@ -794,15 +847,18 @@ impl Exchange {
 
     /// A decode the loop asked for has answered. **Its ask stands after all it
     /// drew**, one output for each round of its tools, and what it gave the
-    /// loop is the last.
+    /// loop is the last. **One that a request follows is not the last**: the
+    /// output of that request is not held.
     fn decode(&mut self) {
         if self.uncounted {
             return;
         }
         let output = self.steps[self.decoded..]
             .iter()
-            .rposition(|step| step.kind == "model.output");
-        self.decodes.push(output.map(|at| self.decoded + at));
+            .rposition(|step| ["model.output", "model.request"].contains(&step.kind.as_str()))
+            .map(|at| self.decoded + at)
+            .filter(|at| self.steps[*at].kind == "model.output");
+        self.decodes.push(output);
         self.decoded = self.steps.len();
     }
 
@@ -834,6 +890,7 @@ impl Exchange {
             false => sound.then_some(false),
         };
         self.unfit();
+        self.ran_on = self.ran.told();
         for at in 0..self.steps.len() {
             let step = &self.steps[at];
             if step.member("ask").is_none_or(|ask| !is_word(ask, "query")) {
@@ -908,7 +965,10 @@ impl Exchange {
             answer.text = output.and_then(|at| {
                 let after = self.steps[at + 1..]
                     .iter()
-                    .take_while(|step| step.kind != "model.output" && !step.late)
+                    .take_while(|step| {
+                        !["model.output", "model.request"].contains(&step.kind.as_str())
+                            && !step.late
+                    })
                     .find(|step| step.kind == "message.assistant")
                     .and_then(Step::text)
                     .filter(|text| !text.is_empty());
@@ -939,7 +999,7 @@ impl Exchange {
 }
 
 impl Line {
-    fn run(&self) -> &str {
+    pub(crate) fn run(&self) -> &str {
         match self {
             Line::Run { run, .. } | Line::Between { run, .. } | Line::Break { run, .. } => run,
             Line::Exchange(held) => &held.run,
@@ -951,6 +1011,7 @@ impl Line {
     pub fn brief(&mut self) {
         if let Line::Exchange(held) = self {
             held.steps.left_out = true;
+            held.ran_on = Vec::new();
             if let Some(answer) = &mut held.answer {
                 answer.text = None;
             }
@@ -1103,6 +1164,7 @@ impl Reader for Chat {
                 state_lost: None,
                 changes: None,
                 built_from: None,
+                left_out: None,
             };
             let mut lines = vec![opened];
             for said in self.early.remove(&line.run).into_iter().flatten() {

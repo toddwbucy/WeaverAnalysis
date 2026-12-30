@@ -979,6 +979,40 @@ fn the_verdict_crosses_once_on_the_closing_generation() {
     );
 }
 
+/// **An output takes the request of no output before it.** The first was not
+/// measured, and the second holds no request of its own.
+///
+/// Perturbation: keep the request over an output, and this fails.
+#[test]
+fn a_second_output_takes_no_request_of_the_first() {
+    let line = |at: u64, kind: &str, turn: &str, payload: &str| {
+        format!(
+            r#"{{"session":"s","run":"r",{turn}"sequence":"{at}","kind":"{kind}","payload":{payload}}}"#
+        ) + "\n"
+    };
+    let own = r#""turn":"t-1","#;
+    let entry = |second: bool| {
+        let left = if second { r#"{"emission":"left"}"# } else { "" };
+        let mut text = line(0, "load", "", "{}")
+            + &line(1, "turn.started", own, "{}")
+            + &line(2, "model.request", own, r#"{"sampling":{"seed":7}}"#);
+        if second {
+            text += &line(3, "model.output", own, left);
+        }
+        text += &line(4, "model.output", own, r#"{"emission":"own"}"#);
+        text += &line(5, "model.measurement", own, r#"{"output_tokens":[1]}"#);
+        let out = signals_from_pipe(&text, &[]);
+        assert!(out.status.success(), "{out:?}");
+        let said = String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap();
+        let first: serde_json::Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+        first["generations"][0].clone()
+    };
+    assert_eq!(entry(false)["effective_sampling"]["seed"], 7);
+    let entry = entry(true);
+    assert_eq!(entry["emission"], "own");
+    assert!(entry.get("effective_sampling").is_none(), "{entry}");
+}
+
 #[test]
 fn sampling_agrees_on_declared_members_and_not_the_generation_seed() {
     let full = prefix_record();

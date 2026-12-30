@@ -282,6 +282,16 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     ),
     ("replay.opened", &["reader_elected"]),
     ("replay.closed", &["outcome"]),
+    (
+        "replay.fed",
+        &[
+            "run", "through", "turns", "tokens", "sha256", "outcome", "tools",
+        ],
+    ),
+    (
+        "replay.changed",
+        &["at", "what", "from_sha256", "to_sha256"],
+    ),
     ("residual.column", &["position", "values"]),
     ("loop.ask", &["*"]),
     // Unread, the whole payload of each.

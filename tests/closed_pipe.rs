@@ -127,6 +127,17 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         .to_string(),
     );
     let failures = scratch.file("failures.jsonl", "");
+    let played = scratch.file(
+        "played.ndjson",
+        concat!(
+            r#"{"session":"s","run":"one","sequence":"0","kind":"load","payload":{}}"#,
+            "\n",
+            r#"{"session":"s","run":"one","turn":"t-1","sequence":"1","kind":"turn.started","payload":{}}"#,
+            "\n",
+            r#"{"session":"s","run":"two","sequence":"0","kind":"load","payload":{"lineage":{"built_from":{"parent":"s","run":"one","through":1}}}}"#,
+            "\n",
+        ),
+    );
     let run_name = "2026-08-29T21:50:19.925Z-karl-93ebb51980edc046".to_string();
     let mark = [
         "mark",
@@ -175,6 +186,7 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         vec!["runs", &loads],
         vec!["transcript", &serving],
         vec!["chat", &serving],
+        vec!["branch", &played, "--run", "two"],
         vec![
             "mark", &serving, "--run", &run, "--turn", "t-1", "--as", "correct", "--by", "Robin",
         ],

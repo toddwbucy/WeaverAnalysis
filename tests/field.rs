@@ -121,6 +121,47 @@ fn the_ranked_list_crosses_as_the_record_spelled_it() {
     );
 }
 
+/// **A measurement that did not draw as many tokens as there are fields before
+/// it names no token**: the fields are not all its own, or not all are here.
+/// So does one past a `load`. The field itself is answered all the same.
+///
+/// Perturbation: take the token by the ordinal alone, or keep the count over a
+/// `load`, and this fails.
+#[test]
+fn a_measurement_of_other_fields_names_no_token() {
+    let measured = r#"{"session":"s","run":"r-1","turn":"t-2","sequence":"10","kind":"model.measurement","payload":{"output_tokens":[7,8000,9],"entropies":[0.1,3.0,0.2]}}"#;
+    assert!(record().contains(measured));
+    let drawn = |put: &str| {
+        let (answers, _, _, _) = read(&record().replace(measured, put), "t-2:31", None);
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0].ranked.get(), RANKED_31);
+        answers[0].drawn
+    };
+    assert_eq!(drawn(measured), Some(8000));
+    let field = |sequence: u64| {
+        format!(
+            r#"{{"session":"s","run":"r-1","turn":"t-2","sequence":"{sequence}","kind":"model.field","payload":{{"position":50,"ranked":[],"realized":0}}}}"#
+        )
+    };
+    // The generation was not measured, and the next one is.
+    let next = [field(100), field(101), field(102), measured.to_owned()].join("\n");
+    assert_eq!(drawn(&next), None);
+    // A field before this one is lost.
+    let short = measured.replace("[7,8000,9]", "[5,7,8000,9]");
+    assert_eq!(drawn(&short), None);
+    let load =
+        r#"{"session":"s","run":"r-1","sequence":"100","kind":"load","payload":{"field":3}}"#;
+    assert_eq!(drawn(&format!("{load}\n{measured}")), None);
+    // Nor is a whole generation past the `load` this field's.
+    let anew = [load, &field(101), &field(102), &field(103), measured].join("\n");
+    assert_eq!(drawn(&anew), None);
+    // And a field before the `load` is not counted with those after it.
+    let own = r#"{"session":"s","run":"r-1","turn":"t-2","sequence":"7","#;
+    let before = record().replace(own, &format!("{}\n{load}\n{own}", field(99)));
+    let (answers, _, _, _) = read(&before, "t-2:31", None);
+    assert_eq!(answers[0].drawn, Some(8000));
+}
+
 /// **A draw past the reported depth takes its token from the measurement**,
 /// at this field's ordinal within its generation: the fields pair with the
 /// drawn tokens one for one in landing order, the stop token being neither
@@ -198,6 +239,18 @@ fn a_named_run_ends_the_read_and_an_unnamed_one_answers_per_run() {
     assert_eq!(answers.len(), 1);
     assert_eq!(answers[0].run, "r-2");
     assert_eq!(answers[0].drawn, Some(56));
+
+    // So does a `load` that ends the wait for its token.
+    let load =
+        r#"{"session":"s","run":"r-1","sequence":"100","kind":"load","payload":{"field":3}}"#;
+    let text = record();
+    let at = text.find(r#"{"session":"s","run":"r-1","turn":"t-2","sequence":"10""#);
+    let anew = format!("{}{load}\n", &text[..at.unwrap()]);
+    for (run, ends) in [(Some("r-1"), Drained::Stopped), (None, Drained::Exhausted)] {
+        let (answers, drained, _, _) = read(&anew, "t-2:31", run);
+        assert_eq!((answers.len(), drained), (1, ends));
+        assert_eq!(answers[0].drawn, None);
+    }
 
     let (answers, drained, _, _) = read(&record(), "t-1:10", None);
     assert_eq!(drained, Drained::Exhausted);

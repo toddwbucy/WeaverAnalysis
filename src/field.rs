@@ -178,6 +178,20 @@ impl Reader for FieldReader<'_> {
         let turn = &event.envelope.turn;
         match event.envelope.kind.as_str() {
             "load" => {
+                // No measurement after it is of a field before it.
+                if self.counter.as_ref().is_some_and(|(of, _, _)| of == run) {
+                    self.counter = None;
+                }
+                if self
+                    .pending
+                    .as_ref()
+                    .is_some_and(|(held, _)| &held.run == run)
+                {
+                    self.finish();
+                    if self.done() {
+                        return Step::Done;
+                    }
+                }
                 if let Some(depth) = event
                     .payload
                     .as_deref()
@@ -254,15 +268,9 @@ impl Reader for FieldReader<'_> {
                 }
             }
             "model.measurement" => {
-                let in_flight = self
-                    .counter
-                    .as_ref()
-                    .is_some_and(|(r, t, _)| r == run && t == turn);
-                if in_flight {
-                    // The generation closed: the next field starts a new
-                    // count.
-                    self.counter = None;
-                }
+                // The generation closed: the next field starts a new count.
+                let in_flight = self.counter.take_if(|(r, t, _)| r == run && t == turn);
+                let fields = in_flight.map(|(_, _, fields)| fields);
                 let pending_here = self.pending.as_ref().is_some_and(|(a, _)| {
                     &a.run == run && Some(a.turn.as_str()) == turn.as_deref()
                 });
@@ -273,6 +281,8 @@ impl Reader for FieldReader<'_> {
                         .as_deref()
                         .and_then(|p| value_at(p, "output_tokens"))
                         .and_then(|r| serde_json::from_str::<Vec<u32>>(r.get()).ok())
+                        // Another number is of other fields, or one is lost.
+                        .filter(|out| Some(out.len()) == fields)
                         .and_then(|out| out.get(ordinal).copied());
                     self.emit_now(answer);
                     if self.done() {

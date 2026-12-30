@@ -68,6 +68,9 @@ use crate::stream::{Reader, Step};
 pub struct Held {
     pub run: String,
     pub loaded: bool,
+    /// Whether a `load` stood after another, or after a generation, so what the
+    /// run ran on cannot be told of it as one.
+    pub misplaced: bool,
     /// The `load` event's `composer`, as the record spelled it.
     pub composer: Option<Box<RawValue>>,
     /// The loops the `load` laid, as `capture::Laid` reads its `loops`.
@@ -87,6 +90,9 @@ pub struct Held {
 pub struct Generation {
     pub turn: Option<String>,
     pub requested: bool,
+    /// The outputs since its request. A second is another generation's, whose
+    /// request is not held, so what is measured next is not this one's.
+    outputs: usize,
     pub rendered: Option<String>,
     pub sampling: Option<Members>,
     pub measured: bool,
@@ -105,6 +111,15 @@ pub struct Collector {
 }
 
 impl Collector {
+    /// Drops the prompt and the numbers of a run's last generation, for a
+    /// reader that asks only what the run stood on.
+    pub(crate) fn forget_texts(&mut self, run: &str) {
+        let held = self.index.get(run).map(|at| &mut self.runs[*at]);
+        if let Some(last) = held.and_then(|held| held.generations.last_mut()) {
+            (last.rendered, last.entropies, last.tokens) = (None, None, None);
+        }
+    }
+
     fn held(&mut self, run: &str) -> &mut Held {
         let at = *self.index.entry(run.to_string()).or_insert_with(|| {
             self.runs.push(Held {
@@ -119,10 +134,9 @@ impl Collector {
     /// The generation a request or a measurement in `turn` belongs to: the
     /// run's last, where it is still open in the same turn, else a new one.
     fn open<'a>(held: &'a mut Held, turn: &Option<String>, by_request: bool) -> &'a mut Generation {
-        let reuse = held
-            .generations
-            .last()
-            .is_some_and(|g| &g.turn == turn && !g.measured && !(by_request && g.requested));
+        let reuse = held.generations.last().is_some_and(|g| {
+            &g.turn == turn && !g.measured && g.outputs < 2 && !(by_request && g.requested)
+        });
         if !reuse {
             held.generations.push(Generation {
                 turn: turn.clone(),
@@ -154,8 +168,12 @@ impl Reader for Collector {
             .observe(&envelope.kind, turn.as_deref(), &envelope.sequence, payload);
         match envelope.kind.as_str() {
             "load" => {
+                held.misplaced = held.loaded || !held.generations.is_empty();
                 if held.loaded {
                     return Step::Refuse(format!("run {} has a repeated load", envelope.run));
+                }
+                if !held.generations.is_empty() {
+                    return Step::Refuse(format!("run {} has a late load", envelope.run));
                 }
                 held.loaded = true;
                 // **A composer that is there and does not read is noted**,
@@ -184,6 +202,13 @@ impl Reader for Collector {
                 generation.requested = true;
                 generation.rendered = rendered;
                 generation.sampling = sampling;
+            }
+            // An output alone opens none: a decode that failed leaves one with
+            // no request and no measurement.
+            "model.output" => {
+                if let Some(last) = held.generations.last_mut() {
+                    last.outputs += 1;
+                }
             }
             "model.measurement" => {
                 let not_read = &mut held.not_read;
@@ -263,7 +288,7 @@ fn refuse(detail: String) -> RunComparison {
 }
 
 /// The run's one weights hash, or why it has none.
-fn weights_of(held: &Held) -> Result<&str, String> {
+pub(crate) fn weights_of(held: &Held) -> Result<&str, String> {
     let mut found: Option<&str> = None;
     for generation in &held.generations {
         if let Some(hash) = generation.weights_hash.as_deref() {
@@ -278,7 +303,7 @@ fn weights_of(held: &Held) -> Result<&str, String> {
 
 /// The declared sampling: the block less its per-generation derived seed,
 /// which `weaver-spu-Spec` section 8.5 derives from the declared one.
-fn declared(sampling: &Members) -> BTreeMap<&str, &Json> {
+pub(crate) fn declared(sampling: &Members) -> BTreeMap<&str, &Json> {
     sampling
         .iter()
         .filter(|(key, _)| key.as_str() != "generation_seed")
@@ -336,7 +361,7 @@ fn quoted(path: &str) -> String {
 /// refuses too**, named as spelled ([`Provenance::no_object`]), ahead of
 /// any member. A pair that does not name a sum on both sides, two compiled
 /// loops among them, compares whole as it did before that date.
-fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
+pub(crate) fn same_loop(left: &Held, right: &Held) -> Result<(), String> {
     fn raw(held: &Held) -> &str {
         held.composer.as_ref().map_or("", |raw| raw.get())
     }

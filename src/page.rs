@@ -340,13 +340,21 @@ fn search(page: &mut String, step: &Value, short: Option<&str>) {
     );
 }
 
-/// A row as a person reads it, a column on each line.
+/// The columns that the harness fills, last on the page.
+const FILLED: [&str; 3] = ["turn", "at", "origin"];
+
+/// A row as a person reads it, a column on each line: what the agent's
+/// program gave first, and then what the harness filled.
 fn row(columns: &Map<String, Value>) -> String {
     let line = |(name, value): (&String, &Value)| match value {
         Value::Null => format!("{name}: (empty)"),
         value => format!("{name}: {}", words(value)),
     };
-    columns.iter().map(line).collect::<Vec<_>>().join("\n")
+    let (filled, given): (Vec<_>, Vec<_>) = columns
+        .iter()
+        .partition(|(name, _)| FILLED.contains(&name.as_str()));
+    let all = given.into_iter().chain(filled);
+    all.map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// One entry of the agent's tables that its loop added, changed or removed,
@@ -543,7 +551,17 @@ impl Told {
                     unrecorded(page, step);
                 }
             }
-            "flush" => say(page, "The agent's working memory was cleared here."),
+            "flush" => {
+                let of = [&step["resident_before"], &step["resident_after"]];
+                let sizes = match of.map(Value::as_u64) {
+                    [Some(before), Some(after)] => format!(", from {before} tokens to {after}"),
+                    _ => String::new(),
+                };
+                say(
+                    page,
+                    &format!("The agent's working memory was cut back here{sizes}."),
+                );
+            }
             "elision" => say(
                 page,
                 "A part of the agent's working memory was removed here.",
@@ -591,6 +609,27 @@ impl Told {
                      is not known. It may have been short in any exchange above."
                 },
             ),
+            "score" => {
+                let passed = match step["passed"].as_bool() {
+                    Some(true) => "passed",
+                    Some(false) => "did not pass",
+                    None => "the record does not say whether it passed",
+                };
+                let ratio = &step["ratio"];
+                let (measured, denominator) = (&ratio["measured"], &ratio["denominator"]);
+                let of = if measured.is_null() || denominator.is_null() {
+                    String::new()
+                } else {
+                    format!(", {} of {}", words(measured), words(denominator))
+                };
+                say(
+                    page,
+                    &format!(
+                        "The run was scored{}: {passed}{of}.",
+                        aside(&step["predicate"])
+                    ),
+                );
+            }
             "fault" => say(
                 page,
                 &format!("Something went wrong here{}.", aside(&step["case"])),

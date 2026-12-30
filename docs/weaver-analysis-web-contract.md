@@ -554,6 +554,12 @@ record are spliced as the record spelled them.
 
 - **A turn is named by `run` and `turn`, and tied to its record by `turn_sha256`**, which
   is absent where the copy does not hold the turn whole.
+- **Each of the `steps` says when it was**, added 2026-12-30: `wall_ms`, the envelope's own,
+  in milliseconds since 1970 as the record spelled it. It is when the event was recorded, by
+  the clock of the agent's machine, which may be set back, so `sequence` and not the time
+  gives the order. **Absent, the record holds no time for that step**, or the emitter is older
+  than the member, and never that it took none. A `between` line has its `wall_ms` beside its
+  `step` and not in it.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
@@ -578,6 +584,23 @@ record are spliced as the record spelled them.
   the steps: a decode that used tools has several outputs. A page finds the answer among
   the steps by `output` and never by counting to `decode`. Absent, the record does not say
   which it was, or the emitter is older than the member.
+- **`ran_on` on an exchange, added 2026-12-30, says what the model's outputs ran on**: a list
+  with one entry for each different setting, in the order used. `outputs` holds the sequences
+  of the `model.output` steps that it gave. **The answer's entry is the one whose `outputs`
+  hold `answer.output`**, and not the first: a loop may choose anew for each ask. With no
+  `answer.output` no entry is the answer's. Beside it stand:
+  - `model`, the name of its file without its folders, with its ending;
+  - `temperature`, as the record spelled it. It is a number of 32 bits written out as one of
+    64, so 0.7 may stand as 0.699999988079071;
+  - `adapter`, with its `name` and its `scale`. **`null`, the record says that no adapter was
+    loaded. Absent, the record says nothing of one**, which is not that there was none. At a
+    `scale` of 0 the base model alone wrote, though an adapter was loaded.
+
+  Each absent, the record does not name it. `ran_on` itself is absent where the turn holds no
+  output, with `--brief`, or where the emitter is older than the member.
+- **A `flush` step is a cut of the model's working memory by the loop**, told here 2026-12-30,
+  and the record gives no cause. `resident_before` and `resident_after` are the tokens that
+  stood before and after, so a page says that it was cleared only where `resident_after` is 0.
 - **`text_unmatched` in `answer`, added 2026-12-28, is `true` where the close holds words
   for a loop's reply that are not its digest's**, and absent otherwise. The words are not
   given: a page says so and shows none.
@@ -612,7 +635,8 @@ record are spliced as the record spelled them.
   person. `no_mark` stands exactly where `turn_sha256` does not. Both absent, nothing on the
   turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
-  and for a list: with `--brief` an exchange carries no `steps` and its `answer` no `text`.
+  and for a list: with `--brief` an exchange carries no `steps` and no `ran_on`, and its
+  `answer` no `text`.
   `steps` stands on every other exchange, so its absence means `--brief`.
 
 It is a new reading, and no line, member or status of an earlier one moves with it.
@@ -664,6 +688,13 @@ refused, with its lines written.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
+- **`preload <record>... - --through <run>:<turn> --over-save-point`, added 2026-12-30**, gives
+  the second stream of a play-on, what the run landed over the save point it opened on. It
+  goes with no `--as` and no `--diagnostic`. It needs the run's file, and after a crash those
+  of the runs whose changes its `load` landed, and once in a while one from before the save
+  point, asked for by `run_not_held`. The report's `over` names the save point:
+  `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
+  `tables_carried`, `run_not_held`, `turn_not_held`, `not_ended`, `ask_not_known`, or `other`.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
   64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of both
   sides as numbers. **`preload` holds its record**, at about two and a half times its size, and
@@ -690,6 +721,8 @@ is. An "ask" here is such a start, and section 1 stands.
 | --- | --- |
 | `mark-kinds` | the marks there are, one line each |
 | `chat <record>... [--run <run>] [--turn <turn>] [--brief] [--unsure]` | the conversation, or one run or turn of it |
+| `chat <record>... [--run <run>] [--turn <turn>] --tool <name> [--begins <text>]` | the same, thinned to the calls of one tool |
+| `branch <record>... --run <run> [--brief]` | a run that plays on, beside the run it was cut from |
 | `mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--texts -] [--withdraw]` | one line for the marks file |
 | `marks <marks> [<record>...] [--run <run>] [--brief]` | what became of each mark, or with no record what the file alone says |
 | `replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn <turn>]` | whether a replay can work, and its calls |
@@ -706,9 +739,39 @@ is. An "ask" here is such a start, and section 1 stands.
   later runs open under them. Its `run` line then names the runs to give beside it, as
   `runs_not_held` (section 2.5, added 2026-12-30). With them given too and `--run` as before,
   the answer is the same run's with the words in it.
-- **`--brief` is for a list.** On `chat` an exchange carries no `steps` and its `answer` no
-  `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
+- **`mark` takes what follows `--by` and `--by-id` as it stands**, as of 2026-12-30, so a person
+  may be called `--withdraw`. An emitter from before refuses a name that begins with `--`.
+- **`--brief` is for a list.** On `chat` an exchange carries no `steps` and no `ran_on`, and
+  its `answer` no `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
   no line carries `exchange`.
+
+**`--tool` thins the answer to the calls of one tool**, added 2026-12-30, with which calls
+match and what stands of one as `weaver-analysis-Spec` section 13 says. Each `exchange` then
+has `left_out`, the number of steps dropped from `steps`, and each `run` line has `left_out`
+as `{"turns": n, "between": n}`, the turns and the `between` lines dropped of what would have
+been answered. All are there when 0, and absent without `--tool`. A `score` and a `break`
+stand. The record holds no id for a call, so a call and its result are matched by order, and
+where that cannot be told more results stand than calls. `answer.output` and `ran_on` may name a
+sequence whose step is left out. No match is an answer and not a refusal.
+
+**`branch` gives two runs of which the second plays on from a turn of the first**, added
+2026-12-30. The first line's `line` is `branch`, and `chat`'s lines of the two follow, the first
+run's before the second's:
+
+| Member | What it holds |
+| --- | --- |
+| `run` | the run that plays on |
+| `from` | `parent`, `run` and `through`: the session, the run and the number of the last turn kept |
+| `shared` | the names of the turns that both stand on |
+| `changed` | `first` and `second`, each a `turn` and its `request`, absent where that run has no such turn; `same`, absent where it cannot be told; `recorded`, the run's `replay.changed` |
+| `unlike` | what else is not the same: `weights`, `sampling`, `loop` |
+| `not_known` | those of the three that the records do not say enough of, and all three where a `load` stands out of its place |
+| `fed` | the run's `replay.fed`, absent where the record holds none. Its `tools` is `off` for now, and this will likely change, so a page reads it each time |
+
+**A page may not call an answer after the changed line a difference or a fault, nor say that
+the line caused it**: a model draws, and the same line played again shows what chance does.
+Two words of a refusal are this ask's, `plays_on_from_none` and `other_session` (below), and
+`run_not_held` stands where either run was not given. No agent plays on yet.
 
 **`mark-kinds` says which marks there are**, in the order a page shows them. Each line's
 `line` is `mark_kind`:
@@ -1021,6 +1084,8 @@ closed as of this date:
 | `not_ended`, `not_whole` | on `mark` and `replay-result`, as `no_mark` on the turn |
 | `record_not_read` | a record cannot be opened or read, or holds no run. In `replay-result` it may be the replay's, which may hold a break |
 | `record_is_replay` | a record given as the conversation is a replay's, whose turns are another run's |
+| `plays_on_from_none` | on `branch`, the run is one of the agent's own and was cut from no other |
+| `other_session` | on `branch`, the run that was cut is given and is of another session than the one named |
 | `other` | any other ground, and the sentence says which |
 
 - **A marks file that is damaged is `other`** and not `marks_line_not_known`, as a line that was
@@ -1028,7 +1093,7 @@ closed as of this date:
 - **A page that meets a word it does not know shows the sentence as it stands**, as for `other`,
   so a later word breaks nothing. Absent, the emitter is older than the member.
 - **The word is given for the asks of this section, and for an ask that the program does not
-  know at all.** For its other verbs nothing is promised, `derive` and `preload` among them.
+  know at all.** For its other verbs nothing is promised, `derive` among them, and of `preload` only what section 2.7 says.
 
 An answer that holds no last newline was cut, and is not used. Standard error may also hold
 `{"dropped": [...]}`, which is no failure. An ask that an older program does not know is

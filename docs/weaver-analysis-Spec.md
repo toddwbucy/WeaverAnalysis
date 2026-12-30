@@ -83,9 +83,13 @@ diagnostic load, below.
     src/lost.rs       where a run's state stopped receiving its events, section 16
     src/result.rs     what a replay of a marked turn came to, section 17
     src/unsure.rs     how unsure the model was in one turn, section 13.2
+    src/calls.rs      a conversation thinned to the calls of one tool, section 13
+    src/ran.rs        what each output of a turn ran on, section 13
+    src/over.rs       a preload cut at a save point of its run, section 4
+    src/branch.rs     a run that plays on beside the run it was cut from, section 13
 
-Thirty-nine rows for the thirty-nine files the tree holds: `src/lib.rs` and the
-thirty-seven modules it declares beside itself, thirty-eight library files in all, and
+Forty-four rows for the forty-four files the tree holds: `src/lib.rs` and the
+forty-two modules it declares beside itself, forty-three library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -108,9 +112,8 @@ following the lineage the record names (section 4), save a declared table's rows
 that section's rebuild does not stand in this act (section 8.3). So under a laid schema
 the builder writes no save point a serving load restores until the preload seam carries
 the schema, and a serving load refuses one that stands no declared table
-`schema-mismatch` (`weaver-state-Spec` section 3). WeaverAgent's copy of
-`weaver-analysis-state-contract` names that builder and this copy does not yet (the
-copies' authority is unruled).
+`schema-mismatch` (`weaver-state-Spec` section 3). `weaver-analysis-state-contract` names
+that builder.
 
 **Where it runs, ruled 2026-12-02 and reached 2026-12-03.** On the same design, this
 crate runs as its own program on the Weaver Web host, started by Weaver Web, records in
@@ -328,6 +331,19 @@ as raw text until a key path is read out of it. That is what lets an elected val
 cross this crate byte-identical to what the record spelled, per section 3, and it
 is the same reason `weaver-trace`'s tee holds a payload as raw text on the other
 side of the same wire.
+
+**What is joined by place is joined within one generation**, as of 2026-12-30. The record does
+not name the generation of a line, so a reader joins a request, an output and a measurement by
+what stood last in the turn. A line may be missing though no break is said, since a decode that
+failed leaves an output with no request and no measurement. So no reader joins an output to a
+measurement over a `load` or a `model.request`, nor a request over a `load`, a second output or
+a measurement, nor gives a decode an output that a request follows. What then has no line of
+its own is absent or refused, and never another's:
+- `replay-result`, `chat --unsure` and `chat`'s `ran_on` leave out the words or the names;
+- `chat`'s `answer` names no `output`;
+- `signals` gives an entry without the request's sampling, and refuses a late `load`;
+- `compare-runs` refuses the pair, and a late `load`;
+- `field` counts instead, since a generation's fields land before its request (section 5).
 
 **Semantic readers skip unknown kinds and members.** Unknown content cannot
 become a request or measurement, decide diagnostic pairing, or influence an
@@ -1495,6 +1511,45 @@ from: weaver-analysis
 to: analysis-rebuild-follows-the-lineage
 ```
 
+**`--over-save-point` gives what a run landed over the save point it opened on**, as of
+2026-12-30: the second stream of a play-on (`weaver-admin-operator-contract` section
+8.21.1). The agent restores that save point itself, so the walk back ends there, and no
+file from before it is asked for, but in the one case below. `src/over.rs` holds it.
+
+- **It stands with `--through <run>:<turn>` alone**, the turn that is the last to be kept.
+  Neither `--as` nor `--diagnostic` goes with it: the agent's state is found by the
+  session's own name, so the stream keeps that name.
+- **A save point that a run on the way names must be on the way too**, as in an ordinary
+  rebuild, or that run held what the stream does not say. The save point under the stream was
+  itself built from the runs behind it, so one that is not met on the way is looked for there.
+  That alone may ask for a file from before the save point: without it the answer is
+  `run_not_held`, and `other` where the way does not lead there.
+- **What lands** is the run's own lines up to the turn's close. Where its `load` landed the
+  changes of a crashed run, that run's lines come first, up to the last one landed. Where a
+  run on the way had taken the save point itself, only its lines past it land.
+- **The rule is the recorded one**, read as an ordinary rebuild reads it.
+- **What would come out short is refused**, each by a word: `no_save_point`; `state_lost`,
+  where a run on the way had lost events by then; `tables_carried`, where a rule names
+  tables in `carried`, which this program does not read; and `run_not_held`, where an input
+  is missing or ends too early. The agent would play on from less than its run held, and a
+  different answer would be laid to the changed message.
+- **The report's `over`** names the save point: `save_point`, `run` and `sequence`, as the
+  `load` holds them. Its `mode` is `over_save_point`.
+
+Read on 2026-12-30 on a real run that had been killed: through its last whole turn the
+stream held as many lines, and ended at the same sequence, as the next `load` says of the
+changes it landed. No agent plays on yet, and the records of the tests are made up.
+
+```graph
+node: analysis-a-play-on-lands-over-its-save-point
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-play-on-lands-over-its-save-point
+```
+
 **A preload holds at most 268,435,456 bytes of record**, all its inputs together, as of
 2026-12-30, since it holds them at once in about two and a half times the memory. More is
 refused as `record_past_bound`: the files by their sizes before one is opened, and a pipe
@@ -1969,7 +2024,11 @@ the realized rank** where that rank is within the list, and where the draw fell 
 the reported depth it is the entry of the generation's `model.measurement`
 `output_tokens` at the field's ordinal within that generation, the fields pairing with
 the drawn tokens one for one in landing order because the stop token is neither
-retained nor ranked, and where neither answers it is absent rather than invented. One
+retained nor ranked, and where neither answers it is absent rather than invented. **It is
+absent too where the measurement did not draw as many tokens as fields stand before it**, as of
+2026-12-30, or a `load` stands between: the fields are then not all its own. A generation's
+fields land before its `model.request`, so no request parts them. In every real
+generation read for this rule the two numbers are equal. One
 line answers per run holding the position, each naming its run, because turn keys
 repeat across the runs of a serving record, and `--run` narrows the read to one run
 and ends it when that run has answered. **It gates on no certified close**, unlike the
@@ -4372,6 +4431,8 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
+| `analysis-branch-calls-nothing-a-difference` | perturbation: `src/branch.rs`, `src/runs.rs`, `src/main.rs`, `tests/branch.rs` |
+| `analysis-a-play-on-lands-over-its-save-point` | perturbation: `src/over.rs`, `src/main.rs`, `tests/landed.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
 | `analysis-spec-15-records-are-read` | perturbation: `src/clear.rs`, `src/project.rs`, `src/transcript.rs`, `tests/driver.rs`, `tests/transcript.rs` |
 | `analysis-turn-keys-cross` | perturbation: `src/project.rs`, `src/transcript.rs`, `tests/driver.rs`, `tests/transcript.rs` |
@@ -4407,7 +4468,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-feed-event-crosses-byte-for-byte` | perturbation: `src/input.rs`, `src/main.rs`, `tests/store.rs` |
 | `analysis-feed-says-every-break` | perturbation: `src/feed.rs`, `src/input.rs`, `src/header.rs`, `src/transcript.rs`, `tests/feed.rs`, `tests/store.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 | `analysis-wind-down-turn-is-counted-apart` | perturbation: `src/turns.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/stages.rs`, `tests/turns.rs`, `tests/stages.rs` |
-| `analysis-chat-reads-exchange-by-exchange` | perturbation: `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
+| `analysis-chat-reads-exchange-by-exchange` | perturbation: `src/chat.rs`, `src/page.rs`, `src/calls.rs`, `tests/chat.rs`, `tests/calls.rs` |
 | `analysis-a-change-is-told-with-what-came-of-it` | perturbation: `src/changes.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/project.rs`, `tests/chat.rs`, `tests/transcript.rs`, `tests/driver.rs`, `tests/replay.rs` |
 | `analysis-shown-says-only-what-the-record-proves` | perturbation: `src/shown.rs`, `src/chat.rs`, `src/page.rs`, `tests/chat.rs` |
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
@@ -4416,6 +4477,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
 | `analysis-one-turn-says-how-unsure` | perturbation: `src/unsure.rs`, `src/chat.rs`, `src/main.rs`, `tests/unsure.rs` |
+| `analysis-an-output-names-what-it-ran-on` | perturbation: `src/ran.rs`, `src/chat.rs`, `src/page.rs`, `tests/ran.rs` |
 | `analysis-a-refused-ask-says-its-word` | perturbation: `src/refusal.rs`, `src/main.rs`, `src/marks.rs`, `src/chat.rs`, `tests/a_page.rs` |
 | `analysis-a-build-names-its-commit` | perturbation: `build.rs`, `src/header.rs`, `tests/version.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
@@ -6247,7 +6309,8 @@ holds a replay.
 
 ## 13. A conversation, read exchange by exchange
 
-**`chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text]` reads what was said and
+**`chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--tool <name>
+[--begins <text>]]` reads what was said and
 what the agent was shown**, as of 2026-12-28, in `src/chat.rs`. It is what a person reads before they judge a turn, on the
 operator's goal of that day. `transcript` is one run's lines in landing order and does
 not change. `chat` takes every run of every input, a run after the run that landed before
@@ -6255,7 +6318,8 @@ it, and gives a turn as one line. A line's `line` says which it is:
 
 - **`run`** opens each run: `run`, `session`, `wall_ms` of its first event, and `prompt`.
 - **`exchange`** is one turn, below.
-- **`between`** is a step that landed in no turn, under `step`.
+- **`between`** is a step that landed in no turn, under `step`. A run's `score` is one, with
+  `predicate`, `passed` and `ratio`, as of 2026-12-30.
 - **`break`** is a break in a run's file at its place, one before the run's first event
   directly after the `run` line. The header's `feeds` alone says one of a file whose events
   named no run.
@@ -6269,7 +6333,7 @@ envelopes' `wall_ms` as `started_wall_ms` and `closed_wall_ms`, the start's `sou
 does not hold is absent, and a `null` is spliced as one.
 
 **`steps` are what happened in the turn, in landing order**, each with its `kind`, its
-`sequence` and its payload's members spliced: the five message kinds, `model.request`
+`sequence`, as of 2026-12-30 its envelope's `wall_ms`, and its payload's members spliced: the five message kinds, `model.request`
 with `rendered`, which is what that ask put in front of the model anew, `model.output`, the two
 tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, the three records of a
 changed row (section 8.9), and each `loop.ask` but a
@@ -6314,13 +6378,39 @@ message of the turn holds words of that digest.
 **A decode is counted among those the loop asked for, and not among the turn's outputs**,
 as of 2026-12-29. One decode has an output for each round of its tools, and the harness
 writes its `loop.ask` after all of them, so its answer is the last output that stands
-between the ask of the decode before it and its own. `output` is that output's sequence.
+between the ask of the decode before it and its own, where no `model.request` follows it.
+`output` is that output's sequence.
 The text is the first message's that follows the output, or the output's own where no
 message with text does. A decode that failed is counted and has none, and an ask past the
 loop's limit is not counted. **`output` and `text` are absent where the record does not say
 which output it was**: where the turn is not whole, where it holds no such ask, and past
 an ask that does not say what it asked. Until this date the outputs were counted, so the
 words before a tool's call were given as the answer.
+
+**`ran_on` says what the outputs ran on**, as of 2026-12-30, in `src/ran.rs`: a list with one
+entry for each different setting, in the order used. Until this date `chat` gave neither the
+model nor the temperature, so a front end read the trace itself. A loop may choose the
+sampling and the scale of an adapter for each decode, so nothing is said of the turn as a
+whole. An entry holds `outputs`, the sequences of the `model.output` steps it gave, and what
+their own lines name: `temperature`, as the request's `sampling` spells it; `model`, the file
+of the measurement less its folders, which are the appliance's; and `adapter`, of the request
+or else of the measurement, with its `name`, less its folders too, and its `scale`. Only
+these three are compared. **`adapter` is `null` where the record says that none was loaded,
+and absent where it says nothing of one**, as a record from before the member does. Each of
+the others is absent where the record does not name it. An output takes nothing of a line that
+stands on the other side of a gap, of a `load`, or of another generation's `model.request`.
+Each output of the turn before its close stands in one
+entry, and `ran_on` is absent where there is none and with `--brief`.
+
+```graph
+node: analysis-an-output-names-what-it-ran-on
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-an-output-names-what-it-ran-on
+```
 
 **`capped` is the loop's limit of decodes in one turn, where the loop asked past it**, as
 of 2026-12-28. WeaverAgent then runs nothing and answers that ask with `{"capped": n}`
@@ -6365,10 +6455,62 @@ the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 reason. An absent `no_replay` is no promise: section 15 judges a replay.
 
 **`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves
-out what a list does not show**, as of 2026-12-29: an exchange's `steps` and its answer's
-`text`. Every input is read whole all the same, since a prompt's text may stand in another
+out what a list does not show**, as of 2026-12-29: an exchange's `steps`, its `ran_on` and its
+answer's `text`. Every input is read whole all the same, since a prompt's text may stand in another
 run, and what is given is as the whole reading gives it. A run or a turn that the records
 do not hold is refused.
+
+**`--tool <name> [--begins <text>]` keeps the calls of one tool**, as of 2026-12-30, in
+`src/calls.rs`, so a page can show what an agent did with it, as a game's moves beside its
+board. The program knows no game: where a move is a shell command the asker names `bash` and
+how the command begins, and a tool of its own needs its name alone. A call matches where its
+`name` is the tool's and, with `--begins`, an argument begins with the text: a member that is
+a string of the object that `arguments` holds, as a string or as itself, or the whole string
+where it holds no object. **No call has an id, so it is matched with its result by order**
+within a batch, the steps from one `model.request` to the next. Of a matching call stand its
+`tool.call.started`, the `tool.call.completed` before the next call, its
+`message.tool_result`, and the nearest `message.assistant` before it in its batch, or where
+the batch has none the nearest `model.output`. **A batch with another number of results than
+calls keeps all its results**, since which is whose cannot be told. A turn with no matching
+call is dropped, as is a `between` line that is no `score`; `run` and `break` lines stand.
+What was dropped is counted as `left_out` (the web contract, section 2.8), and every other
+member is as it was, `turn_sha256` among them, which is of the whole turn. It goes with
+`--run` and `--turn`, and with no `--brief`, `--text` or `--unsure`. No match is an answer,
+since a page asks while a run still goes.
+
+**`branch <record>... --run <run> [--brief]` gives a run that plays on beside the run it was
+cut from**, as of 2026-12-30, in `src/branch.rs`, for a page that draws the two in columns.
+Both runs stand among the inputs, in any order. The first line is the `branch` line, and
+after it stand the lines that `chat` gives of the two, the first run's before the second's.
+
+- **`from`** is the run's own `lineage.built_from`, and **`shared`** the first run's turns
+  up to the cut, which both stand on.
+- **`changed`** holds the two next lines, `first` and `second`, each a `turn` and its
+  `request`. A run with no such turn has no such member. `same` is by the two digests of the
+  run's `replay.changed`, or without them by the two lines as typed.
+- **Nothing after the changed line is called a difference**, and no turn past it is paired
+  with another: the two are two conversations.
+- **What makes the two unlike for another reason is said** in `unlike`: `weights`,
+  `sampling`, or `loop`, the composer's file and the loops laid beside it, each by its bytes.
+  Else a reader lays to the message what the weights did. `not_known` holds those of the
+  three that a run does not say enough of, and a run that has asked the model nothing yet
+  has said nothing of the first two. **It holds all three where a `load` of either run stands
+  after another or after a generation**, since what the run ran on is then of two.
+- **`fed`** is the run's `replay.fed` as recorded, `tools` in it. With the tools off the model
+  may answer otherwise, so a page has it to say.
+
+It does not say that the changed line did what follows: a model draws, and only the same line
+played again shows what chance does. No agent plays on yet, so the tests' records are made up.
+
+```graph
+node: analysis-branch-calls-nothing-a-difference
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-branch-calls-nothing-a-difference
+```
 
 **`--text` writes the page instead**, in `src/page.rs`: the typed line, what else the
 agent was shown apart from it, the searches and what each came back with, what the agent
@@ -6527,8 +6669,10 @@ so the words of the turn are its record's, which must be kept.
 **`mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--note
 <text> | --texts -] [--withdraw]` writes one such line** to the standard output, and the caller adds it to
 the file. The verb writes no file. The name is the caller's: none is taken from the
-machine or its account, and one left out is refused. No value begins with `--`, so a
-value left out does not take the option after it. A turn that has not ended, or that
+machine or its account, and one left out is refused. **What follows `--by` or `--by-id` is
+the name or the id, whatever it is**, as of 2026-12-30: a person chooses their own name, and
+one such as `--withdraw` was refused before. No other value begins with `--`, so one that is
+left out does not take the option after it. A turn that has not ended, or that
 the records do not hold whole, has no digest and takes no mark.
 
 **`--texts -` takes the person's words from standard input**, as of 2026-12-29, as one JSON

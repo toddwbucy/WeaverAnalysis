@@ -299,6 +299,61 @@ fn the_answer_is_the_one_the_close_names() {
     );
 }
 
+/// **Each member of an exchange is one that the Spec names**, so what
+/// this program counts for itself does not reach a page.
+///
+/// Perturbation: give a member of the reader's own, and this fails.
+#[test]
+fn an_exchange_gives_no_member_the_spec_does_not_name() {
+    let spec = include_str!("../docs/weaver-analysis-Spec.md");
+    let record = fixture();
+    for held in exchanges(&read(&record)) {
+        for member in held.as_object().unwrap().keys() {
+            assert!(spec.contains(&format!("`{member}`")), "{member}");
+        }
+    }
+}
+
+/// **A decode's answer is no output from before its last request or a `load`**,
+/// and the answer's text is no message of a later request.
+///
+/// Perturbation: take the last output whatever stands after it, or the first
+/// message after it, and this fails.
+#[test]
+fn a_decode_whose_output_is_not_held_names_no_earlier_one() {
+    let left = ("model.output", json!({"emission": "Left."}));
+    let request = || ("model.request", json!({"rendered": "q"}));
+    let said = ("message.assistant", message("assistant", &["Later."]));
+    let done = || asked(json!({"text": "x"}));
+    let answer = |middle: &[(&'static str, Value)], n: u64| {
+        let record = turn(
+            "q",
+            middle,
+            json!({"close": "clean", "reply": {"decode": n}}),
+        );
+        // A `load` names no turn.
+        let record: String = record
+            .lines()
+            .map(|line| {
+                let mut line: Value = serde_json::from_str(line).unwrap();
+                if line["kind"] == "load" {
+                    line["turn"] = Value::Null;
+                }
+                format!("{line}\n")
+            })
+            .collect();
+        exchanges(&read(&record))[0]["answer"].clone()
+    };
+    let none = json!({"by": "model", "decode": 1});
+    let again = [request(), left.clone(), request(), said.clone(), done()];
+    assert_eq!(answer(&again, 1), none);
+    let loaded = [request(), left.clone(), ("load", json!({})), done()];
+    assert_eq!(answer(&loaded, 1), none);
+    let two = [request(), left, done(), request(), said, done()];
+    let own = json!({"by": "model", "decode": 1, "output": "3", "text": "Left."});
+    assert_eq!(answer(&two, 1), own);
+}
+
 /// **A decode is one ask of the loop, whatever it drew**: with a tool it has
 /// an output for each round, and its answer is the last. One that failed is
 /// counted and drew none, and one past the loop's limit is not counted.
@@ -1967,6 +2022,7 @@ fn a_brief_reading_leaves_out_steps_and_answer_words() {
             }
             let held = line.as_object_mut().expect("an object");
             assert!(held.remove("steps").is_some());
+            held.remove("ran_on");
             if let Some(answer) = held.get_mut("answer") {
                 answer.as_object_mut().expect("an object").remove("text");
             }
@@ -2275,4 +2331,87 @@ fn a_run_names_the_runs_its_prompt_is_missing_from() {
     // One run's answer, one turn's and a brief one say it too.
     let asked = lines(&chat(&["-", "--run", "r-late", "--brief"], &late));
     assert_eq!(asked[0]["runs_not_held"], json!(["r-one", "r-two"]));
+}
+
+/// **A score is given with its members as the record spelled them**, between
+/// the exchanges since it names no turn, and the page says it in one line.
+///
+/// Perturbation: leave `score` out of the kinds shown, one of its members
+/// out, or out of the page's words, and this fails.
+#[test]
+fn a_score_stands_between_and_is_said() {
+    let held = json!({"predicate": "won", "passed": true,
+        "ratio": {"measured": 3, "denominator": 5}});
+    let record = run("r", &[("", "load", json!({})), ("", "score", held)]);
+    let lines = read(&record);
+    assert_eq!(lines[1]["line"], "between");
+    assert_eq!(
+        lines[1]["step"],
+        json!({"kind": "score", "sequence": "1", "predicate": "won", "passed": true,
+            "ratio": {"measured": 3, "denominator": 5}})
+    );
+    let said = page(&record);
+    assert!(
+        said.contains("\nThe run was scored (won): passed, 3 of 5.\n"),
+        "{said}"
+    );
+    let failed = run("r", &[("", "score", json!({"passed": false}))]);
+    assert!(page(&failed).contains("The run was scored: did not pass."));
+}
+
+/// **Each step of a turn says when it was**, as the record spelled it, so a
+/// page can play a turn at its own speed. A record with no time gives none,
+/// and what stands between the turns has its time on the line, once.
+///
+/// Perturbation: leave the time off a step, give a null for none, or say it
+/// twice between the turns, and this fails.
+#[test]
+fn a_step_says_when_it_was() {
+    let flush = json!({"resident_before": 3, "resident_after": 0});
+    let record = run(
+        "r",
+        &[
+            ("", "load", json!({})),
+            ("", "flush", flush.clone()),
+            ("t-1", "turn.started", json!({"request": "go"})),
+            ("t-1", "model.output", json!({"emission": "a"})),
+            ("t-1", "flush", flush),
+            ("t-1", "turn.closed", json!({"close": "clean"})),
+        ],
+    );
+    let lines = read(&record);
+    assert_eq!(lines[1]["wall_ms"], 1_000);
+    assert!(lines[1]["step"].get("wall_ms").is_none());
+    let steps = &exchanges(&lines)[0]["steps"];
+    assert_eq!(
+        (&steps[0]["wall_ms"], &steps[1]["wall_ms"]),
+        (&json!(3_000), &json!(4_000))
+    );
+
+    for none in ["", r#""wall_ms":null,"#] {
+        let without = record.replace(r#""wall_ms":3000"#, none.trim_end_matches(','));
+        let without = without.replace(",,", ",").replace(",}", "}");
+        let steps = exchanges(&read(&without))[0]["steps"].clone();
+        assert!(steps[0].get("wall_ms").is_none(), "{steps}");
+        assert_eq!(steps[1]["wall_ms"], 4_000);
+    }
+}
+
+/// **The columns that the harness fills stand last on the page**, after those
+/// that the agent's program gave.
+///
+/// Perturbation: write the columns in the order of their names and this fails.
+#[test]
+fn the_columns_the_harness_fills_stand_last() {
+    let values = json!({"at": "2026-12-30T08:00:00Z", "note": "Buy seeds.", "origin": "loop",
+        "turn": "r/t-1", "zone": "shed"});
+    let add = json!({"table": "notes", "append": "add_note", "values": values});
+    let page = page(&turn(
+        "q",
+        &[("state.append", add)],
+        json!({"close": "clean"}),
+    ));
+    let due = "  | note: Buy seeds.\n  | zone: shed\n  | at: 2026-12-30T08:00:00Z\n  \
+               | origin: loop\n  | turn: r/t-1\n";
+    assert!(page.contains(due), "{page}");
 }

@@ -30,6 +30,7 @@
 //! stating no outcome it knows. The facts are those of the runs the header
 //! names, and of every run drained where it names none.
 
+use std::collections::HashMap;
 use std::io::{BufRead, Read};
 
 use serde::Serialize;
@@ -120,7 +121,7 @@ impl Header {
         let chosen: Vec<RunFact> = match &self.runs {
             Some(runs) => runs
                 .iter()
-                .filter_map(|run| facts.seen.iter().find(|f| &f.run == run).cloned())
+                .filter_map(|run| facts.places.get(run).map(|at| facts.seen[*at].clone()))
                 .collect(),
             None => facts.seen.clone(),
         };
@@ -165,6 +166,9 @@ pub struct RunFact {
 #[derive(Debug, Clone, Default)]
 pub struct Facts {
     seen: Vec<RunFact>,
+    /// Each run's place in `seen`: a record may hold thousands of runs, and
+    /// every event asks for its own.
+    places: HashMap<String, usize>,
 }
 
 impl Facts {
@@ -180,15 +184,17 @@ impl Facts {
 impl Reader for Facts {
     fn event(&mut self, event: &Event) -> Step {
         let kind = event.envelope.kind.as_str();
-        let at = match self.seen.iter().position(|f| f.run == event.envelope.run) {
-            Some(at) => at,
+        let at = match self.places.get(&event.envelope.run) {
+            Some(at) => *at,
             None => {
                 self.seen.push(RunFact {
                     run: event.envelope.run.clone(),
                     opening: matches!(kind, "load" | "replay.opened").then(|| kind.to_string()),
                     bracket: None,
                 });
-                self.seen.len() - 1
+                let at = self.seen.len() - 1;
+                self.places.insert(event.envelope.run.clone(), at);
+                at
             }
         };
         // **The first close that states a recognized outcome is the run's
