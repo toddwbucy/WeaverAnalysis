@@ -555,6 +555,16 @@ fn a_run_that_plays_on_is_none_of_the_agents_own() {
     let held = [through("b", 3), through("p", 3)].concat();
     assert_eq!(rebuilt(&[&b_, &p_], &of_p).unwrap(), held);
     assert!(report(&[&b_, &p_], &of_p).get("runs_played_on").is_none());
+    let whole = ["--run", "p", "--as", "other"];
+    assert_eq!(rebuilt(&[&b_, &p_], &whole).unwrap(), held);
+    // Such a `load` names what it holds in `changes` too, as after a crash.
+    let mut over = saved("a", 3);
+    over["built_from"] = from["built_from"].clone();
+    let named = json!({"lineage": over, "changes": changes("b", 3, 3)});
+    let record = saved_then_crashed() + &p(&named);
+    let held = [through("a", 3), through("b", 3), through("p", 3)].concat();
+    let record = write("landed", &record);
+    assert_eq!(rebuilt(&[&record], &whole).unwrap(), held);
 
     // `chat` names what a run was cut from, as its `load` spells it.
     let (said, _, _) = ask(&["chat", &b_, &p_, "--brief"]);

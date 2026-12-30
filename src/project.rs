@@ -162,6 +162,14 @@ pub fn cut_through<'a>(
     Ok(&events[..=close])
 }
 
+/// Every event of the record through the last one of `run`, per Spec section 4
+/// as of 2026-12-30: one run picked out of a record that holds many, whole.
+pub fn cut_run<'a>(events: &'a [Event], run: &str) -> Result<&'a [Event], CutRefusal> {
+    let last = events.iter().rposition(|event| event.envelope.run == run);
+    let last = last.ok_or_else(|| CutRefusal::RunNotHeld(run.to_string()))?;
+    Ok(&events[..=last])
+}
+
 /// The opener's frame: the election whole, with the session it declares
 /// being the replayed session's own name, per the contract's section 2.
 pub fn render_opener(session: &str) -> String {
