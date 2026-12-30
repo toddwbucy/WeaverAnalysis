@@ -694,6 +694,7 @@ is. An "ask" here is such a start, and section 1 stands.
 | --- | --- |
 | `mark-kinds` | the marks there are, one line each |
 | `chat <record>... [--run <run>] [--turn <turn>] [--brief] [--unsure]` | the conversation, or one run or turn of it |
+| `branch <record>... --run <run> [--brief]` | a run that plays on, beside the run it was cut from |
 | `mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--texts -] [--withdraw]` | one line for the marks file |
 | `marks <marks> [<record>...] [--run <run>] [--brief]` | what became of each mark, or with no record what the file alone says |
 | `replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn <turn>]` | whether a replay can work, and its calls |
@@ -713,6 +714,25 @@ is. An "ask" here is such a start, and section 1 stands.
 - **`--brief` is for a list.** On `chat` an exchange carries no `steps` and its `answer` no
   `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
   no line carries `exchange`.
+
+**`branch` gives two runs of which the second plays on from a turn of the first**, added
+2026-12-30. The first line's `line` is `branch`, and `chat`'s lines of the two follow, the first
+run's before the second's:
+
+| Member | What it holds |
+| --- | --- |
+| `run` | the run that plays on |
+| `from` | `parent`, `run` and `through`: the session, the run and the number of the last turn kept |
+| `shared` | the names of the turns that both stand on |
+| `changed` | `first` and `second`, each a `turn` and its `request`, absent where that run has no such turn; `same`, absent where it cannot be told; `recorded`, the run's `replay.changed` |
+| `unlike` | what else is not the same: `weights`, `sampling`, `loop` |
+| `not_known` | those of the three that the records do not say enough of |
+| `fed` | the run's `replay.fed`, absent where the record holds none. Its `tools` is `off` for now, and this will likely change, so a page reads it each time |
+
+**A page may not call an answer after the changed line a difference or a fault, nor say that
+the line caused it**: a model draws, and the same line played again shows what chance does.
+Two words of a refusal are this ask's: `plays_on_from_none`, where the run is one of the
+agent's own, and `run_not_held` where either run was not given. No agent plays on yet.
 
 **`mark-kinds` says which marks there are**, in the order a page shows them. Each line's
 `line` is `mark_kind`:
@@ -1024,6 +1044,8 @@ closed as of this date:
 | `not_ended`, `not_whole` | on `mark` and `replay-result`, as `no_mark` on the turn |
 | `record_not_read` | a record cannot be opened or read, or holds no run. In `replay-result` it may be the replay's, which may hold a break |
 | `record_is_replay` | a record given as the conversation is a replay's, whose turns are another run's |
+| `plays_on_from_none` | on `branch`, the run is one of the agent's own and was cut from no other |
+| `other_session` | on `branch`, the run that was cut is given and is of another session than the one named |
 | `other` | any other ground, and the sentence says which |
 
 - **A marks file that is damaged is `other`** and not `marks_line_not_known`, as a line that was
@@ -1031,7 +1053,7 @@ closed as of this date:
 - **A page that meets a word it does not know shows the sentence as it stands**, as for `other`,
   so a later word breaks nothing. Absent, the emitter is older than the member.
 - **The word is given for the asks of this section, and for an ask that the program does not
-  know at all.** For its other verbs nothing is promised, `derive` and `preload` among them.
+  know at all.** For its other verbs nothing is promised, `derive` among them, and of `preload` only what section 2.7 says.
 
 An answer that holds no last newline was cut, and is not used. Standard error may also hold
 `{"dropped": [...]}`, which is no failure. An ask that an older program does not know is
