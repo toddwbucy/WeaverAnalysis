@@ -2038,7 +2038,7 @@ against, **and not by the position the field read above addresses**, the residen
 length at the draw. The record carries both coordinates for one drawn token, each
 reader emits the one it reads by, and the conversion between them belongs to a
 reader of the record, which holds the residency fact it needs, and never to a
-consumer of the series, which does not, per section 7's open election. **Absent
+consumer of the series, which does not. **Absent
 stays absent.** A missing
 vector is not invented and a vector shorter than the tokens is not stretched, so a
 generation without the surprisal election carries an entropy at every point and a
@@ -4476,6 +4476,9 @@ section 4.
 
 ## 7. Open elections
 
+**This section holds what is open and nothing else**, as of 2026-12-30. One that is settled
+leaves it, and the section it belongs to says what was settled.
+
 - **Where the lens reading runs, opened 2026-12-02.** On the Loop page design the
   operator ratified that day, the lens reading runs on the appliance, so the model's
   head and final-norm tensors, which section 5's reading needs, never come to the
@@ -4484,17 +4487,9 @@ section 4.
 - **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
   `s121`'s reply, read in the shape of ours, and the rate's token count, read at
   `gate.output_tokens`.
-- **The failure sort's readings, opened 2026-12-24** (section 10). The Planner ruled
-  that day that both combining orders are given side by side, that an operating
-  system's error the answer raises itself is its logic unless the traceback shows a
-  call raised it first, that a refused value or a wrong shape that arrives as a
-  `ValueError` stays `wrong-logic` and keeps the count of wrong calls a floor, and that
-  the `type` member stays, a class of the answer's own among its names. Open still:
-  - whose a frame of `solution.py` is, read from its function's name and its line,
-    since the record does not say where the tests begin;
-  - the rows left `unsorted` because the text does not part a wrong call from wrong
-    logic, `argument-type` and `attribute-of-value`, with `library-assertion`,
-    `attribute-of-self` and `two-failures` beside them.
+- **Whose a frame of `solution.py` is, opened 2026-12-24** (section 10). It is read from
+  its function's name and its line, since the record does not say where the tests begin.
+  A line of the scoring side's that says it would settle it.
 - **A turn that says it is the unload's, opened 2026-12-24.** Section 5 tells the
   wind-down by what its turn does not hold, so a last turn that never closed, or one with
   a line missing, is `unsettled`. `weaver-trace-Spec` section 3 already says
@@ -4510,68 +4505,23 @@ section 4.
   where a line holds one, read from the failure-text step's files and its summary and
   from no document of WeaverTrain's. A statement of the four status members by
   WeaverTrain would settle it.
-- **What `stages` was told and the agent's documents do not say, opened 2026-12-24 and
-  narrowed the same day** (section 12), on WeaverAgent's answers and the planning seat's
-  rulings. Closed: the docs search is a query the loop asks, `find_docs`, whose name
-  stays the caller's to give; Seen is read from the tool's own event, since no column of
-  a query's answer marks a failure; and an answer cut before its first row leaves Found
-  unsaid. Open: **no laid schema holds that query yet**, so the name is a proposal and
-  no real record holds an ask of it.
-- **How a failed shell call shows, opened 2026-12-26** (section 12). The shell's result
-  is its output as text, and no table given says how a nonzero exit shows in it, so such
-  a call leaves Seen unsaid and is counted, `other_tool`.
+- **The docs search has no laid schema, opened 2026-12-24** (section 12). The search is a
+  query the loop asks, whose name the caller gives. `find_docs` stands in the example
+  schemas of `weaver-types-Spec` section 2.1 as read on 2026-12-30, and no schema laid for
+  an agent is known to hold it, so no real record holds an ask of it.
 - **Used and Flipped, opened 2026-12-24** (section 12). Both wait on the grader's
   verdict and its shape. The join of a turn to a task is by the driver's reply line,
   whose `gate` names the run and the turn (section 12).
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
-- **The capture artifact, closed 2026-09-01**: a certified diagnostic record
-  kept whole, the charter's section 3 carrying identity, custody, shape, and
-  quota, and section 3 here adding that no second representation exists.
-- **The lens artifacts, closed 2026-09-01**: representation in section 3 -
-  safetensors matrices beside a JSON manifest, refused before read where the
-  identity disagrees - the criteria the charter's clauses of the same date.
 - **What the reading is, as an artifact, narrowed 2026-09-01.** Section 5
   settles the reading's content - the layer trajectory, the control that
   gates it, and the capture comparison - and leaves its rendered form to
   the suite's act, that being a presentation question rather than the
   gate's.
-- **The satellite types.** The parse's newtypes over the record's identity strings,
-  the election's spelling here, and the byte-stream reader's shape. Identifier
-  choices with no cross-crate consequence, listed so what this Spec leaves to a
-  builder is complete rather than implied.
 - **The licence boundary** is the operator's, per the charter, and this document
   takes no position beyond noting that nothing here carries cut-and-recompute.
-- **What the series carries so a store keyed by position can address it, closed
-  2026-09-05.** Section 5's summary carries the resident count as the generation
-  closed and the output count, both reported from the record, and the consumer
-  derives the position once at ingest. The other shape, the record carrying the
-  count as the generation opened, was not taken: the closing count and the drawn
-  tokens already determine it once the terminator's width is stated, which
-  `weaver-spu-Spec` section 4 now does, and the opening count would be a new
-  member on a new event where the closing count has been on the wire since
-  2026-08-19, so the cheaper answer is also the one that asks the record for
-  nothing. Per issue #461.
-- **What reads a deposit, and how, closed 2026-09-22 by #658.** Section 5 elects
-  an explicit `signals --deposit` argument, and `src/deposit.rs` reads the named
-  file. File and pipe inputs use the same reader. The device model comes only from
-  that deposit, and code identity combines the recorded stack with the deposit's
-  observed members.
-  No deposit means those members stay absent, while an unreadable named deposit
-  refuses. The record event that would carry the observations remains owed by the
-  charter. The task verdict is read since 2026-09-26, from the `score` event #707
-  added on issue #523.
-- **The records state-management Spec 15 adds, opened and closed 2026-12-16.** Section 8
-  says what this crate does with each of them. Its eight questions to WeaverAgent were
-  answered by WeaverAgent #810, merged that day, and section 8.6 gives each answer. The
-  code section 8 elects was written the same day.
-- **The `turn` table and `conversation.set`, closed 2026-12-16.** Section 8.8 says what
-  the preload carries for them. Its one owed measurement, the rebuild's `turn` rows,
-  was made on 2026-12-17 against WeaverAgent's B9 (`8fe62b99`): the expected rows, the
-  serving path's, a restore's and this crate's preload's were equal.
-  On 2026-12-17 the start's floor was aligned with B3's tee (WeaverAgent #826): it keys
-  on any of `source`, `loop` and `conversation`, not on `conversation` alone.
 
 ## 8. The records state-management Spec 15 adds
 
@@ -5736,6 +5686,10 @@ row's reason, in a sentence:
   them. Sorting the later would hide a wrong call under wrong logic, and sorting the
   earlier would count a task that a mended call would leave failing.
 
+**Five of these rows stay `unsorted`, closed 2026-12-30**: `argument-type`,
+`attribute-of-value`, `attribute-of-self`, `library-assertion` and `two-failures`. The text
+does not part a wrong call from wrong logic there, and `unsorted` says so.
+
 **A test's double is named** where the message names a type whose name holds `Mock`,
 in one of the places Python's own messages name a type. The name is the whole run of
 letters, digits and underscores around the word, so a double a test wrote by hand
@@ -6091,12 +6045,13 @@ The shapes are read from `toddwbucy/WeaverAgent` at commit
   where the member refused, an unknown name among its grounds, and otherwise
   `{"columns": [s, ...], "rows": [[v, ...], ...], "more": b}`.
 
-**The caller names the docs search**, `--docs <query>`, at most once and never empty. WeaverAgent
-proposes `find_docs`, and no laid schema holds it yet, so the name is not fixed here.
-Where it is not given Asked and Found are not read: their members and their roads are
-absent, never `false`. `stages <record>` alone still says Seen, lists every turn, and
-names on each run's total every query the run's asks named, which is where a caller finds
-the name. An ask's `params` are not read: the name decides.
+**The caller names the docs search**, `--docs <query>`, at most once and never empty.
+WeaverAgent proposes `find_docs`, and no laid schema is known to hold it (section 7), so
+the name is not fixed here. Where it is not given Asked and Found are not read: their
+members and their roads are absent, never `false`. `stages <record>` alone still says
+Seen, lists every turn, and names on each run's total every query the run's asks named,
+which is where a caller finds the name. An ask's `params` are not read: the name
+decides.
 
 **A call is counted by how it ended, by a closed table**, the calls of a turn being
 `calls`, and each in exactly one count:
@@ -6120,8 +6075,12 @@ the name. An ask's `params` are not read: the name decides.
   the gate answers `errored` for a runner it lost, whose program may have run part way
   (the runner contract's section 3). Parting them is this section's election.
 - **The shell's `content` is its output**, which may be any text, an object that looks
-  like the runner's among them, so it is never read as an answer. How a nonzero exit
-  shows in it is open (section 7).
+  like the runner's among them, so it is never read as an answer. **A nonzero exit shows as
+  the last line of that text**, `exit status: N`, or `exit status: killed by signal`, by
+  WeaverAgent's `crates/weaver-gate/src/tools.rs` as read on 2026-12-30, and a success adds no
+  line. **A command that succeeded may print the same line as its own last**, so the text
+  proves neither, and the call stays `other_tool`. A member of the record's own that holds
+  the status would settle it.
 - **A completion ends the call its turn started last**, since the harness makes one call
   at a time. **It takes that start's name only where no line between them may have
   started another**: past a line of the run that does not follow the one before it, by
