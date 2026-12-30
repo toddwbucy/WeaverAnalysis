@@ -1495,8 +1495,14 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   without it, so that `load` proves no run over and no turn lost, whatever else it names. A
   rebuild with no cut ends with the last run of the agent's own, and the report names each
   run passed over in `runs_played_on`. A cut that names a turn of a played run rebuilds that
-  run's state, and names the run in `runs_open` as any other where it may still be written. A record of played runs alone is read as before. **No agent has written the
-  member yet**, so every record of it here is made up.
+  run's state, and names the run in `runs_open` as any other where it may still be written. A
+  record of played runs alone is read as before. **A rebuild goes through such a run only
+  where nothing is left out in silence**, as of 2026-12-30. Its `load` names in `changes` what it
+  landed over its save point, and the walk follows that. Where it names none, and the record
+  does not show that it was cut where its save point stands, the turns between the two would be
+  missing, and the rebuild refuses with `run_plays_on`. It is so for a run that went on from it
+  after a crash too. **No agent has written the member yet**, so every record of it here is
+  made up.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.

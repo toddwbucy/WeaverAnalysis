@@ -115,6 +115,40 @@ pub fn not_played_on(events: &[Event], run: &str) -> Result<(), Refusal> {
     ))
 }
 
+/// **A play-on that does not name what it landed is not rebuilt through**, as
+/// of 2026-12-30: the state it began with holds the turns of its source up to
+/// the cut, and without `changes` the walk goes from the save point on and
+/// would leave them out in silence. One that was cut where its save point
+/// stands had nothing to land, and the record shows it.
+fn names_what_it_landed(events: &[Event], load: &Event, save_point: &Named) -> Result<(), Refusal> {
+    let from = load.payload.as_deref();
+    let from = from.and_then(|payload| value_at(payload, "lineage.built_from"));
+    let from = from.and_then(|from| serde_json::from_str::<crate::branch::From>(from.get()).ok());
+    let at_its_save_point = from.is_some_and(|from| {
+        let turn = format!("t-{}", from.through);
+        let of = |event: &&Event| {
+            event.envelope.run == from.run && event.envelope.turn.as_deref() == Some(&turn)
+        };
+        let close = events
+            .iter()
+            .filter(of)
+            .rfind(|event| event.envelope.kind == "turn.closed")
+            .and_then(Event::ordinal);
+        from.run == save_point.run && close.is_some_and(|close| close <= save_point.sequence)
+    });
+    if at_its_save_point {
+        return Ok(());
+    }
+    Err(Refusal::of(
+        RUN_PLAYS_ON,
+        format!(
+            "run {:?} plays on from a turn of another run, and its load does not name the changes \
+             it landed over its save point, so a rebuild through it would lack them",
+            load.envelope.run
+        ),
+    ))
+}
+
 /// The runs that play on from another, in the order they stand.
 pub fn played_on(events: &[Event]) -> Vec<&str> {
     let mut runs: Vec<&str> = Vec::new();
@@ -224,8 +258,10 @@ pub fn lost_turns(events: &[Event], run: &str) -> Vec<LostTurn> {
 /// The events on the chain of the selected prefix's last event, in the
 /// record's landing order. Refuses, naming its ground, where the chain cannot
 /// be followed within this record.
-pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
-    let last = events.last().ok_or("the record holds no event")?;
+pub fn chain(events: &[Event]) -> Result<Vec<&Event>, Refusal> {
+    let last = events
+        .last()
+        .ok_or_else(|| "the record holds no event".to_owned())?;
     let mut on = vec![false; events.len()];
     let mut run = last.envelope.run.as_str();
     // `None` is the position's own run: every event of it in the prefix,
@@ -246,14 +282,15 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
             let held_later = events
                 .iter()
                 .any(|event| event.envelope.run == run && event.envelope.kind == "load");
-            return Err(if held_later {
+            let why = if held_later {
                 format!(
                     "run {run:?} is named by a load that its own load does not stand before, \
                      so the rebuild's chain cannot be followed"
                 )
             } else {
                 format!("run {run:?} on the rebuild's chain holds no governing load")
-            });
+            };
+            return Err(why.into());
         };
         let mut ends = 0;
         for (index, event) in events.iter().enumerate() {
@@ -283,7 +320,8 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
                 return Err(format!(
                     "a later load took over what run {run:?} held at sequence {limit}, and the \
                      record of that run ends at {ends}, so the state cannot be rebuilt from it"
-                ));
+                )
+                .into());
             }
             reached.push((run, limit));
         }
@@ -302,7 +340,11 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
                 "run {run:?} names {member} in run {:?}, which the record does not hold; \
                  the rebuild follows no chain across records",
                 named.run
-            ));
+            )
+            .into());
+        }
+        if member == "a lineage" && plays_on(load) {
+            names_what_it_landed(events, load, &named)?;
         }
         run = events
             .iter()
@@ -320,7 +362,8 @@ pub fn chain(events: &[Event]) -> Result<Vec<&Event>, String> {
                 "run {by:?} landed changes over a save point of run {:?} at sequence {}, and \
                  the changes do not lead back to it",
                 save_point.run, save_point.sequence
-            ));
+            )
+            .into());
         }
     }
     Ok(events
