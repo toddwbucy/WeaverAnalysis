@@ -6497,8 +6497,17 @@ a `state`:
   one such line it is followed by `-1`, `-2` and on by the line's place, a session being
   one replay's. The
   readers' elections are the caller's to add to `derive`.
-- **`refused`**: with `why`. The mark itself may be refused, or the replay could not
-  work.
+- **`refused`**: with `reason`, a fixed word, and `why`, the sentence. The mark itself may be
+  refused, and then the word is the mark's (section 14), or the replay could not work.
+
+**`reason`, as of 2026-12-30, is from the closed list that `weaver-analysis-web-contract`
+section 2.8 holds**, since what a page can act on is a member and never in a sentence alone.
+Two grounds carry a member more. `runs_not_held` names, once each, every run that the recall
+of the prompt names and that no input holds, so that one ask more is enough for the prompt.
+`last_turn` is the last turn whose replay is inside the bound, absent where none is. **A run
+that is held and lacks the prompt is not said to be missing**: no further record would mend
+it, so that ground goes before the missing runs. What of the record a replay refuses, and no
+caller can mend, shares one word, `not_replayable`, and `why` says what it is.
 
 **`--run`, and `--turn` with it, plan the marks of one run or one turn**, as of 2026-12-29,
 and count the others as `elsewhere` (section 14). With `--turn` one replay at most can work,
@@ -6513,8 +6522,8 @@ carries the cut's run through that turn's close, and of any other run only the p
 cut's run opened under: the turnless `message.system` events that the `returned` of its
 `identity` recall names. A run whose prompt was entered by an earlier run is replayed
 with it, and nothing else of another run crosses, since the replay refuses it. A prompt
-the records given do not hold is refused, naming its run. A diagnostic preload with no
-cut carries what it did, and `seated` with the recall (section 3).
+the records given do not hold is refused, naming each run that is missing. A diagnostic
+preload with no cut carries what it did, and `seated` with the recall (section 3).
 
 **A replay that cannot work is refused before it is set up.** A marked turn that asked the
 model for nothing has nothing to generate again. **A generation that drew no token is fed
