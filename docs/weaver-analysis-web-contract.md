@@ -666,8 +666,10 @@ refused, with its lines written.
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
   64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of both
-  sides as numbers. **`preload` holds its record**, at about two and a half times its size, so
-  one of 400 MB takes about 1 GiB. No verb refuses a record for its size.
+  sides as numbers. **`preload` holds its record**, at about two and a half times its size, and
+  refuses more than 268,435,456 bytes of it, all its inputs together, before a file of them is
+  read: the refusal has the `reason` `record_past_bound`. An input of it that does not open
+  or read has `record_not_read`. No other verb refuses a record for its size.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
   one replay of a `--turn` has the `--as` session as its own.
@@ -774,6 +776,9 @@ shows an `end` that it does not know as not known.
 
 A page shows a `case` that it does not know by its word. No refusal holds the line's text.
 
+**A replay's own text is the recorded text, so no page shows it as a second answer.** A replay
+feeds the model the recorded piece whatever it chose, also after a difference.
+
 **A replay's result is asked with the replay's record beside the conversation's**, added
 2026-12-29. The page keeps the replay's record with the run, the turn and the session that
 the plan was made for, and gives no two replays one session. The one line has a `state` and
@@ -793,6 +798,38 @@ place: always the `turn`, `generation`, `part` and `token` where the words diffe
 of the four where a `layer` did. `recorded` or `recomputed` is absent where that side had ended.
 `reason` and `why` say why one stopped, and `turn_sha256` is the turn's, as its mark holds
 it. Nothing is added to the marks file. The members are in `weaver-analysis-Spec` section 17.
+
+**Was each answer the same? `turns` says it**, added 2026-12-30: one entry for each turn of the
+run, in order, up to the one asked for, with its `turn` and its `state`. The words that a person
+reads are the page's:
+
+| `state` in `turns` | What it means |
+| --- | --- |
+| `same` | Every piece of the turn came out the same. |
+| `differed` | The replay parted here. At most one turn has it, and `parted` stands with it. |
+| `not_whole` | The replay ended inside this turn, and what it holds of it is the same. |
+| `not_reached` | The replay ended before it compared anything of this turn. |
+| `not_asked` | The model was asked nothing in this turn, so there was nothing to replay. |
+
+**`parted` is the place, for a page to draw**, added 2026-12-30, with one `turns` entry that
+`differed`:
+
+- `turn`, and `what`: `answer` where the model chose another piece, `input` where the same words
+  were cut into other pieces before the model saw them, and `inside` where every piece was the
+  same and a number inside the model was not. An `inside` holds its `layer`, and an `input`
+  its `piece` and `pieces`, and neither holds words.
+- `output`, on an `answer`: the `sequence` of the `model.output` step in `chat`.
+- `piece`, from 0, of `pieces`. It counts in the same row as `token` in `written`.
+- `before`, the recorded text up to the place, and `recorded`, the piece that stood there. Where
+  several pieces share one character, `recorded` is that character.
+- `replayed`, the piece that the replay chose, where its record says it.
+- `ended`: `recorded` or `replayed`, the side that had no piece left there. That side's piece is
+  then absent.
+- **Each lack has its `reason`.** `no_words` stands where `before` does not: `no_lengths`,
+  `not_fitting` or `no_text`, as in `no_written` below. `no_replayed` is `not_in_record`: the
+  replay's record holds only the number of the piece it chose, or that piece is no text alone.
+
+Both members absent, the emitter is older than they are.
 
 **Any record may be given as a pipe**, held for every verb as of 2026-12-29, such as a run
 that is unpacked as it is read. Each has a writer of its own, since all the records are opened

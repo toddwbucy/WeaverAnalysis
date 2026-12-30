@@ -833,6 +833,33 @@ fn effective_rules_ignore_only_irrelevant_order_and_the_cut_bounds_evidence() {
     assert_eq!(report["preloaded"], 6);
 }
 
+/// **A record past the bound is refused with a word**, and one that does not
+/// open with another. The file is a hole and holds nothing on the disk.
+///
+/// Perturbation: raise the bound, or leave either word out, and this fails.
+#[test]
+fn a_preload_refuses_a_record_past_its_bound() {
+    let door = Door::new();
+    let path = door.dir.join("large");
+    let ask = |held: Option<u64>| {
+        if let Some(held) = held {
+            std::fs::File::create(&path).unwrap().set_len(held).unwrap();
+        }
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+            .args(["preload".as_ref(), path.as_os_str(), "-".as_ref()])
+            .output()
+            .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        serde_json::from_slice::<serde_json::Value>(&out.stderr).unwrap()
+    };
+    assert_eq!(ask(None)["reason"], "record_not_read");
+    let refusal = ask(Some(268_435_457));
+    assert_eq!(refusal["reason"], "record_past_bound");
+    let why = refusal["analysis_refusal"].as_str().unwrap();
+    assert!(why.contains("large holds 268435457 bytes"), "{why}");
+    assert!(why.contains("at most 268435456 bytes"), "{why}");
+}
+
 /// Report assertions use independently stated expectations for BOTH modes;
 /// falsifying any member fails here even if the wire is otherwise valid.
 #[test]

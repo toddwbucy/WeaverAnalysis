@@ -554,6 +554,10 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     }
 }
 
+/// The bytes of record that a `preload` holds at once, 256 MiB: it needs about
+/// two and a half times as much memory, and no real run of an agent comes near.
+const PRELOAD_BOUND: u64 = 256 << 20;
+
 const ONE_CUT: &str = "one cut is taken: --run <run>, or --through <run>:<turn>, which names \
                        its run itself";
 
@@ -633,9 +637,9 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // **The lines are counted below, beside the projection**, and so not as
     // they are read: what a preload dropped of a line is what its distillate
     // did not carry.
-    let mut wholes = match weaver_analysis::input::read_all_uncounted(traces) {
+    let mut wholes = match weaver_analysis::input::read_all_uncounted(traces, PRELOAD_BOUND) {
         Ok(wholes) => wholes,
-        Err(why) => return refused(why),
+        Err(why) => return refuse(why),
     };
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21. The
