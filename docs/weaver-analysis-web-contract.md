@@ -664,6 +664,10 @@ refused, with its lines written.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
+- **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
+  64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of both
+  sides as numbers. **`preload` holds its record**, at about two and a half times its size, so
+  one of 400 MB takes about 1 GiB. No verb refuses a record for its size.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
   one replay of a `--turn` has the `--as` session as its own.

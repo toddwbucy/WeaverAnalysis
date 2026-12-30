@@ -1928,6 +1928,15 @@ otherwise or did not close produces nothing. A readout from an
 uncertified replay is a picture of an unknown run whether it was read from
 a path or from standard input.
 
+**`read`, `compare` and `derive` drain too, as of 2026-12-30.** `read` keeps the record's brackets and
+one entry of facts for each run, so a capture of any size is gated. `compare` keeps the
+columns of both sides as numbers and none of their text, so what bounds it is the size of
+the columns. **`derive` keeps of each run its first event and the first to hold each value
+that the declaration reads**, and the events of the turn a cut names, since no other can
+change its answer. Until that date all three held their inputs whole, and `read` died for want of memory
+on a real capture of 2.5 GB. **An input that does not read, or is not UTF-8, is named** in the
+refusal of every verb that drains, since a verb may take several.
+
 ```graph
 node: analysis-reading-drains-within-a-turn
 kind: assertion
@@ -3956,6 +3965,10 @@ trace dependency, rather than through a new link from this crate.
 - A bare record held whole is held once (`tests/held_once.rs`, which counts the
   allocator's bytes): unwrapping 8 MiB grows the heap by less than a quarter of it,
   watched to fail when the bytes are copied into the text.
+- `read`, `derive` and `compare` hold no text of their record (`tests/drained.rs`, which
+  counts the allocator's bytes over 8 MiB): the first two stay under an eighth of it and the
+  third under the whole, each watched to fail when the payloads are kept. The same file holds that an
+  input that does not read is named, watched to fail when the name is left out.
 - The real service output is read (`tests/recordings.rs`), as of 2026-12-21: two
   recordings of WeaverAgent's trace contract test, made live on 2026-12-20 with a stub
   model, copied byte for byte from its `tools/trace-catcher/fixtures/` at its main's
@@ -4376,7 +4389,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-control-gates-the-reading` | perturbation: `src/lens.rs`, `tests/lens.rs` |
 | `analysis-captures-compare-exactly` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-compare-refuses-across-loops-and-members` | perturbation: `src/capture.rs`, `tests/lens.rs` |
-| `analysis-reading-drains-within-a-turn` | perturbation: `src/stream.rs`, `src/capture.rs`, `tests/stream.rs` |
+| `analysis-reading-drains-within-a-turn` | perturbation: `src/stream.rs`, `src/capture.rs`, `src/reading.rs`, `src/declare.rs`, `src/input.rs`, `tests/stream.rs`, `tests/drained.rs` |
 | `analysis-signals-keep-absence` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-residency` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-record-identity` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |

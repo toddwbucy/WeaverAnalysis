@@ -16,6 +16,7 @@
 //! run is exactly what the marker exists to stop.
 
 use crate::record::{Event, value_at};
+use crate::stream::{Reader, Step};
 
 /// Which record this crate holds, answered by the record: a bracket opening
 /// with `replay.opened` is a diagnostic-trace and one opening with `load`
@@ -29,9 +30,14 @@ pub enum RecordKind {
 }
 
 pub fn record_kind(events: &[Event]) -> RecordKind {
-    match events.first().map(|e| e.envelope.kind.as_str()) {
-        Some("replay.opened") => RecordKind::Diagnostic,
-        Some("load") => RecordKind::Serving,
+    events.first().map_or(RecordKind::Neither, opened_by)
+}
+
+/// What a record whose first event this is says it is.
+fn opened_by(first: &Event) -> RecordKind {
+    match first.envelope.kind.as_str() {
+        "replay.opened" => RecordKind::Diagnostic,
+        "load" => RecordKind::Serving,
         _ => RecordKind::Neither,
     }
 }
@@ -58,8 +64,32 @@ pub enum Outcome {
 
 /// The record's brackets, one per `replay.opened`, in landing order.
 pub fn brackets(events: &[Event]) -> Vec<Bracket> {
-    let mut out: Vec<Bracket> = Vec::new();
-    for event in events {
+    Gate::of(events).brackets
+}
+
+/// What the gate keeps of a drain: what the first event says the record is,
+/// and the brackets. **No other event is held**, so a record of any size is
+/// gated in the memory of its brackets.
+#[derive(Debug, Clone, Default)]
+pub struct Gate {
+    /// None until the first event.
+    kind: Option<RecordKind>,
+    brackets: Vec<Bracket>,
+}
+
+impl Gate {
+    fn of(events: &[Event]) -> Self {
+        let mut gate = Self::default();
+        for event in events {
+            gate.event(event);
+        }
+        gate
+    }
+}
+
+impl Reader for Gate {
+    fn event(&mut self, event: &Event) -> Step {
+        self.kind.get_or_insert_with(|| opened_by(event));
         match event.envelope.kind.as_str() {
             "replay.opened" => {
                 let reader_elected = event
@@ -67,25 +97,26 @@ pub fn brackets(events: &[Event]) -> Vec<Bracket> {
                     .as_deref()
                     .and_then(|p| value_at(p, "reader_elected"))
                     .is_some_and(|v| v.get() == "true");
-                out.push(Bracket {
+                self.brackets.push(Bracket {
                     run: event.envelope.run.clone(),
                     reader_elected,
                     outcome: None,
                 });
             }
             "replay.closed" => {
-                let Some(open) = out
+                let Some(open) = self
+                    .brackets
                     .iter_mut()
                     .rev()
                     .find(|b| b.run == event.envelope.run && b.outcome.is_none())
                 else {
-                    continue;
+                    return Step::Continue;
                 };
                 let Some(payload) = event.payload.as_deref() else {
-                    continue;
+                    return Step::Continue;
                 };
                 let Some(kind) = value_at(payload, "outcome.kind") else {
-                    continue;
+                    return Step::Continue;
                 };
                 let detail = || {
                     value_at(payload, "outcome")
@@ -108,8 +139,8 @@ pub fn brackets(events: &[Event]) -> Vec<Bracket> {
             }
             _ => {}
         }
+        Step::Continue
     }
-    out
 }
 
 /// What the gate answers for a record in hand.
@@ -133,22 +164,29 @@ pub enum Gated {
 /// is produced regardless of what a reader pass reported - a readout from
 /// an uncertified replay is a picture of an unknown run.
 pub fn gate(events: &[Event]) -> Gated {
-    if record_kind(events) != RecordKind::Diagnostic {
-        return Gated::Nothing {
-            why: "the record is not a diagnostic-trace".to_string(),
-        };
+    Gate::of(events).gated()
+}
+
+impl Gate {
+    /// [`gate`]'s answer for the events this reader was handed.
+    pub fn gated(self) -> Gated {
+        if self.kind != Some(RecordKind::Diagnostic) {
+            return Gated::Nothing {
+                why: "the record is not a diagnostic-trace".to_string(),
+            };
+        }
+        let passes = self.brackets;
+        let null_certified = passes
+            .iter()
+            .any(|b| !b.reader_elected && matches!(b.outcome, Some(Outcome::Certified)));
+        if !null_certified {
+            return Gated::Nothing {
+                why: "no certified null pass stands in the record".to_string(),
+            };
+        }
+        // Nothing is produced for an unclosed bracket, on the same terms
+        // whichever way it came to be unclosed.
+        let passes = passes.into_iter().filter(|b| b.outcome.is_some()).collect();
+        Gated::Produces { passes }
     }
-    let passes = brackets(events);
-    let null_certified = passes
-        .iter()
-        .any(|b| !b.reader_elected && matches!(b.outcome, Some(Outcome::Certified)));
-    if !null_certified {
-        return Gated::Nothing {
-            why: "no certified null pass stands in the record".to_string(),
-        };
-    }
-    // Nothing is produced for an unclosed bracket, on the same terms
-    // whichever way it came to be unclosed.
-    let passes = passes.into_iter().filter(|b| b.outcome.is_some()).collect();
-    Gated::Produces { passes }
 }

@@ -599,7 +599,9 @@ fn drain_lines(
         match source.read_until(b'\n', &mut raw) {
             Ok(0) => break,
             Ok(_) => {}
-            Err(error) => return Err(format!("the stream failed: {error}")),
+            Err(error) => {
+                return Err(format!("the input {} does not read: {error}", shown(path)));
+            }
         }
         position += 1;
         if entry.form.is_none() {
@@ -703,7 +705,10 @@ fn hand(
                     return Ok(entry.answered(Step::NotRead, position, raw));
                 }
                 Err(_) => {
-                    return Err("the stream failed: stream did not contain valid UTF-8".to_string());
+                    return Err(format!(
+                        "the input {} does not read: it is not UTF-8",
+                        shown(path)
+                    ));
                 }
             };
             entry.dropped.line(line);
