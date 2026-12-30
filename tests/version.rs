@@ -109,8 +109,8 @@ fn a_build_names_the_commit_it_was_made_from() {
 /// **The header gives that version as the emitter's**, in the form a reader
 /// may rely on.
 ///
-/// Perturbation: name the crate's version alone in the header and this fails
-/// in a checkout.
+/// Perturbation: name the crate's version alone in the header, or a commit that
+/// is not the checkout's, and this fails in a checkout.
 #[test]
 fn the_header_names_it() {
     let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
@@ -130,6 +130,6 @@ fn the_header_names_it() {
     }
     let commit = rest.strip_prefix('+').unwrap();
     let commit = commit.strip_suffix(".changed").unwrap_or(commit);
-    let hex = |letter: char| letter.is_ascii_digit() || ('a'..='f').contains(&letter);
-    assert!(commit.len() >= 12 && commit.chars().all(hex), "{emitter}");
+    let head = git(here, &["rev-parse", "HEAD"]);
+    assert!(commit.len() >= 12 && head.starts_with(commit), "{emitter}");
 }

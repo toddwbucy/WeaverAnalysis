@@ -3045,7 +3045,9 @@ version is then `0.1.0+` and the commit's first twelve digits, more where twelve
 since the program is the same. **Outside a checkout of this repository the version is the
 crate's alone**, as where there is no `git`, no commit, or an archive unpacked inside another
 repository, whose commit is not this source's. A build is made again where `HEAD` moves, so
-the name does not go stale. The program itself runs no other program.
+the name does not go stale. **One build folder is for one copy of the source**: cargo takes two
+copies that share one for the same crate, and may give one's program, with its name, for the
+other's. The program itself runs no other program.
 
 ```graph
 node: analysis-a-build-names-its-commit
