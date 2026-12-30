@@ -6217,13 +6217,20 @@ does not hold is absent, and a `null` is spliced as one.
 
 **`steps` are what happened in the turn, in landing order**, each with its `kind`, its
 `sequence` and its payload's members spliced: the five message kinds, `model.request`
-with `rendered`, which is what was put in front of the model, `model.output`, the two
+with `rendered`, which is what that ask put in front of the model anew, `model.output`, the two
 tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, the three records of a
 changed row (section 8.9), and each `loop.ask` but a
 `decode`, whose output and message stand already. A query's name, its words and the rows
 it brought are its `arguments` and `value`. A turn's path, its matches and what they
 saved are `transcript`'s. An event that names no turn while a turn is open is that
 turn's.
+
+**`rendered` is not all that the model was shown**, corrected 2026-12-30, since this section
+said that it was. Where the turn's `model.measurement` labels it `turn-delta` in `blocks`, as
+the real records read for this do, it is the part that was new. The standing instructions that
+the run opened with then stand in front of it and in no `rendered`, the first turn's among
+them, and `prompt` names them. What earlier asks put there, and what the model wrote,
+may stand between the two. `chat` does not carry the label.
 
 **`reply_end` is what became of the turn's reply**, as of 2026-12-29 (`weaver-trace-Spec`
 section 3, `reply.ended`): the `sequence` of that event, its `end` and, where it has one, its

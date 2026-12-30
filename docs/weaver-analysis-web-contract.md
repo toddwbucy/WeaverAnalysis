@@ -565,6 +565,14 @@ record are spliced as the record spelled them.
   stand where the line has no `prompt`. Absent where a `text` is missing, the record names no
   run, the run it names was given and lacks the words, or the emitter is older than the
   member.
+- **`rendered` on a `model.request` step is what that ask put in front of the model anew**, told
+  here 2026-12-30, and not all that it was shown. It is so where the record labels it
+  `turn-delta`, as the real records read for this do. The standing instructions then stand in
+  front of it and are named by `prompt` on the `run` line, and what earlier turns of the run
+  said may stand between. **A page cannot build all that the model was shown from one turn
+  alone**: from the `prompt` of the `run` line and each `rendered` of the turn's `steps` it can
+  show the instructions and what this turn added, and it says that earlier turns may stand
+  there too.
 - **`output` in `answer`, added 2026-12-29, is the sequence of the `model.output` step that
   is the answer**, where the model gave it. `decode` counts what the loop asked for and not
   the steps: a decode that used tools has several outputs. A page finds the answer among
