@@ -662,6 +662,8 @@ refused, with its lines written.
 - **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
   opened under from an earlier run. Its election names `recall`'s `seated` too.
 - **`derive` takes `--through <run>:<turn>`**, added.
+- **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
+  run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
   one replay of a `--turn` has the `--as` session as its own.

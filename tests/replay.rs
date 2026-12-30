@@ -952,6 +952,80 @@ fn derive_through_a_turn_declares_the_run_as_it_stood() {
     }
 }
 
+/// **One run is picked out of a record that holds many**, whole, by `--run`:
+/// `derive` reads it alone, and a diagnostic `preload` feeds it with the prompt
+/// it opened under. An ordinary one rebuilds the state at its end, so a later
+/// run decides nothing.
+///
+/// Perturbations: leave the other runs' events in either, leave the prompt out,
+/// end the run at its first event, or take a second cut in silence, and this
+/// fails.
+#[test]
+fn one_run_is_picked_out_of_a_record_that_holds_many() {
+    let scratch = Scratch::new();
+    let mut other = turn("t-1", "And the shed?");
+    other[2].2["sampling"]["seed"] = json!(8);
+    // Another run with another rule, whose lines stand among the first one's.
+    let rule = json!({"tee": {"all_kinds": false, "keys": []}});
+    other.insert(0, ("load", None, rule));
+    let (own, other) = (lines(CHAT, &chat()), lines("r-other", &other));
+    let (half, rest) = own.split_at(own.match_indices('\n').nth(9).unwrap().0 + 1);
+    let many = format!("{}{half}{other}{rest}", seeding());
+    let many = scratch.write("many", &many);
+    let last = scratch.write("last", &format!("{}{own}{other}", seeding()));
+    let alone = scratch.write("alone", &own);
+    let both = scratch.write("both", &format!("{}{own}", seeding()));
+    let given = |arguments: &[&str]| {
+        let out = verb(arguments);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    let derive = |record: &str, more: &[&str]| {
+        given(
+            &[
+                &["derive", record, "--devices", "0", "--as", "again"][..],
+                more,
+            ]
+            .concat(),
+        )
+    };
+    let picked = derive(&many, &["--run", CHAT]);
+    assert_eq!(picked, derive(&alone, &[]));
+    assert!(picked.contains("seed = 7"));
+    assert!(derive(&many, &["--run", "r-other"]).contains("seed = 8"));
+
+    let replay = ["-", "--diagnostic", "--as", "again"];
+    let fed =
+        |record: &str, more: &[&str]| given(&[&["preload", record][..], &replay, more].concat());
+    let stream = fed(&many, &["--run", CHAT]);
+    assert_eq!(stream, fed(&many, &["--through", "r-chat:3"]));
+    assert!(stream.contains(PROMPT) && stream.contains("And prune?"));
+    assert!(!stream.contains("r-other") && !stream.contains("Not the one."));
+
+    let state = |record: &str, more: &[&str]| {
+        given(&[&["preload", record, "-", "--as", "again"][..], more].concat())
+    };
+    assert_eq!(state(&last, &["--run", CHAT]), state(&both, &[]));
+    assert_ne!(state(&last, &["--run", CHAT]), state(&last, &[]));
+
+    for (arguments, reason) in [
+        (&["--run"][..], "--run takes <run>"),
+        (&["--run", "--as"], "--run takes <run>"),
+        (&["--run", "r-lost", "--as", "again"], "no run"),
+        (&["--run", CHAT], "distinct"),
+        (&["--run", CHAT, "--through", "r-chat:1"], "one cut"),
+        (&["--through", "r-chat:1", "--run", CHAT], "one cut"),
+    ] {
+        let preload = [&["preload", &many, "-"][..], arguments].concat();
+        assert!(refusal(&verb(&preload)).contains(reason), "{arguments:?}");
+        if reason != "distinct" {
+            let derive = [&["derive", &many, "--devices", "0"][..], arguments].concat();
+            assert!(refusal(&verb(&derive)).contains(reason), "{arguments:?}");
+        }
+    }
+}
+
 #[test]
 fn a_plan_refuses_its_usage_and_what_it_cannot_read() {
     let scratch = Scratch::new();
