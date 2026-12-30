@@ -741,8 +741,8 @@ run's before the second's:
 
 **A page may not call an answer after the changed line a difference or a fault, nor say that
 the line caused it**: a model draws, and the same line played again shows what chance does.
-Two words of a refusal are this ask's: `plays_on_from_none`, where the run is one of the
-agent's own, and `run_not_held` where either run was not given. No agent plays on yet.
+Two words of a refusal are this ask's, `plays_on_from_none` and `other_session` (below), and
+`run_not_held` stands where either run was not given. No agent plays on yet.
 
 **`mark-kinds` says which marks there are**, in the order a page shows them. Each line's
 `line` is `mark_kind`:
