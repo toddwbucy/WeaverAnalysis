@@ -42,6 +42,7 @@
 pub mod acts;
 pub mod bar;
 pub mod branch;
+pub mod calls;
 pub mod capture;
 pub mod cells;
 pub mod changes;

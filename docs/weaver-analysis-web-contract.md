@@ -694,6 +694,7 @@ is. An "ask" here is such a start, and section 1 stands.
 | --- | --- |
 | `mark-kinds` | the marks there are, one line each |
 | `chat <record>... [--run <run>] [--turn <turn>] [--brief] [--unsure]` | the conversation, or one run or turn of it |
+| `chat <record>... [--run <run>] [--turn <turn>] --tool <name> [--begins <text>]` | the same, thinned to the calls of one tool |
 | `branch <record>... --run <run> [--brief]` | a run that plays on, beside the run it was cut from |
 | `mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--texts -] [--withdraw]` | one line for the marks file |
 | `marks <marks> [<record>...] [--run <run>] [--brief]` | what became of each mark, or with no record what the file alone says |
@@ -715,6 +716,15 @@ is. An "ask" here is such a start, and section 1 stands.
   `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
   no line carries `exchange`.
 
+**`--tool` thins the answer to the calls of one tool**, added 2026-12-30, with which calls
+match and what stands of one as `weaver-analysis-Spec` section 13 says. Each `exchange` then
+has `left_out`, the number of steps dropped from `steps`, and each `run` line has `left_out`
+as `{"turns": n, "between": n}`, the turns and the `between` lines dropped of what would have
+been answered. All are there when 0, and absent without `--tool`. A `score` and a `break`
+stand. The record holds no id for a call, so a call and its result are matched by order, and
+where that cannot be told more results stand than calls. `answer.output` may name a sequence
+whose step is left out. No match is an answer and not a refusal.
+
 **`branch` gives two runs of which the second plays on from a turn of the first**, added
 2026-12-30. The first line's `line` is `branch`, and `chat`'s lines of the two follow, the first
 run's before the second's:
@@ -731,8 +741,8 @@ run's before the second's:
 
 **A page may not call an answer after the changed line a difference or a fault, nor say that
 the line caused it**: a model draws, and the same line played again shows what chance does.
-Two words of a refusal are this ask's: `plays_on_from_none`, where the run is one of the
-agent's own, and `run_not_held` where either run was not given. No agent plays on yet.
+Two words of a refusal are this ask's, `plays_on_from_none` and `other_session` (below), and
+`run_not_held` stands where either run was not given. No agent plays on yet.
 
 **`mark-kinds` says which marks there are**, in the order a page shows them. Each line's
 `line` is `mark_kind`:
