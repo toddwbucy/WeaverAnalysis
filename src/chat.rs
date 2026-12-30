@@ -480,6 +480,11 @@ fn plain(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a value is this word, however the record spells it.
+fn is_word(value: &RawValue, word: &str) -> bool {
+    serde_json::from_str::<String>(value.get()).is_ok_and(|held| held == word)
+}
+
 /// The limit a decode's value names where the loop asked past it:
 /// `{"capped": n}`, and no other member.
 fn cap(value: &RawValue) -> Option<u64> {
@@ -774,7 +779,7 @@ impl Exchange {
     fn judge(&mut self) {
         let is = |step: &Step, kinds: &[&str]| kinds.contains(&step.kind.as_str());
         let failed = |step: &Step| is(step, &["fault", "refusal"]);
-        let clean = self.close.as_ref().is_some_and(|v| v.get() == "\"clean\"");
+        let clean = self.close.as_ref().is_some_and(|v| is_word(v, "clean"));
         let sound = self.whole && clean && !self.steps.iter().any(failed);
         let asked = |step: &Step| is(step, &["model.request", "model.output"]);
         self.model_asked = match self.steps.iter().any(asked) {
@@ -784,10 +789,7 @@ impl Exchange {
         self.unfit();
         for at in 0..self.steps.len() {
             let step = &self.steps[at];
-            if step
-                .member("ask")
-                .is_none_or(|ask| ask.get() != "\"query\"")
-            {
+            if step.member("ask").is_none_or(|ask| !is_word(ask, "query")) {
                 continue;
             }
             let member = |name| step.member("value").and_then(|value| value_at(value, name));
