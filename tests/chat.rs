@@ -1967,6 +1967,7 @@ fn a_brief_reading_leaves_out_steps_and_answer_words() {
             }
             let held = line.as_object_mut().expect("an object");
             assert!(held.remove("steps").is_some());
+            held.remove("ran_on");
             if let Some(answer) = held.get_mut("answer") {
                 answer.as_object_mut().expect("an object").remove("text");
             }

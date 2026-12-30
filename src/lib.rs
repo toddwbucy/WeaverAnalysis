@@ -66,6 +66,7 @@ pub mod over;
 pub mod page;
 pub mod preload;
 pub mod project;
+pub mod ran;
 pub mod reading;
 pub mod record;
 pub mod refusal;

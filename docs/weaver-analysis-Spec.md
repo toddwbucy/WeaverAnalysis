@@ -83,9 +83,13 @@ diagnostic load, below.
     src/lost.rs       where a run's state stopped receiving its events, section 16
     src/result.rs     what a replay of a marked turn came to, section 17
     src/unsure.rs     how unsure the model was in one turn, section 13.2
+    src/calls.rs      a conversation thinned to the calls of one tool, section 13
+    src/ran.rs        what each output of a turn ran on, section 13
+    src/over.rs       a preload cut at a save point of its run, section 4
+    src/branch.rs     a run that plays on beside the run it was cut from, section 13
 
-Thirty-nine rows for the thirty-nine files the tree holds: `src/lib.rs` and the
-thirty-seven modules it declares beside itself, thirty-eight library files in all, and
+Forty-four rows for the forty-four files the tree holds: `src/lib.rs` and the
+forty-two modules it declares beside itself, forty-three library files in all, and
 `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -4451,6 +4455,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
 | `analysis-one-turn-says-how-unsure` | perturbation: `src/unsure.rs`, `src/chat.rs`, `src/main.rs`, `tests/unsure.rs` |
+| `analysis-an-output-names-what-it-ran-on` | perturbation: `src/ran.rs`, `src/chat.rs`, `src/page.rs`, `tests/ran.rs` |
 | `analysis-a-refused-ask-says-its-word` | perturbation: `src/refusal.rs`, `src/main.rs`, `src/marks.rs`, `src/chat.rs`, `tests/a_page.rs` |
 | `analysis-a-build-names-its-commit` | perturbation: `build.rs`, `src/header.rs`, `tests/version.rs` |
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
@@ -6359,6 +6364,30 @@ which output it was**: where the turn is not whole, where it holds no such ask, 
 an ask that does not say what it asked. Until this date the outputs were counted, so the
 words before a tool's call were given as the answer.
 
+**`ran_on` says what the outputs ran on**, as of 2026-12-30, in `src/ran.rs`: a list with one
+entry for each different setting, in the order used. Until this date `chat` gave neither the
+model nor the temperature, so a front end read the trace itself. A loop may choose the
+sampling and the scale of an adapter for each decode, so nothing is said of the turn as a
+whole. An entry holds `outputs`, the sequences of the `model.output` steps it gave, and what
+their own lines name: `temperature`, as the request's `sampling` spells it; `model`, the file
+of the measurement less its folders, which are the appliance's; and `adapter`, of the request
+or else of the measurement, with its `name`, less its folders too, and its `scale`. Only
+these three are compared. **`adapter` is `null` where the record says that none was loaded,
+and absent where it says nothing of one**, as a record from before the member does. Each of
+the others is absent where the record does not name it. An output takes nothing of a line that
+stands on the other side of a gap. Each output of the turn before its close stands in one
+entry, and `ran_on` is absent where there is none and with `--brief`.
+
+```graph
+node: analysis-an-output-names-what-it-ran-on
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-an-output-names-what-it-ran-on
+```
+
 **`capped` is the loop's limit of decodes in one turn, where the loop asked past it**, as
 of 2026-12-28. WeaverAgent then runs nothing and answers that ask with `{"capped": n}`
 and no other member (its `weaver-trace-Spec` section 3). Such an ask is no step and no
@@ -6402,8 +6431,8 @@ the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 reason. An absent `no_replay` is no promise: section 15 judges a replay.
 
 **`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves
-out what a list does not show**, as of 2026-12-29: an exchange's `steps` and its answer's
-`text`. Every input is read whole all the same, since a prompt's text may stand in another
+out what a list does not show**, as of 2026-12-29: an exchange's `steps`, its `ran_on` and its
+answer's `text`. Every input is read whole all the same, since a prompt's text may stand in another
 run, and what is given is as the whole reading gives it. A run or a turn that the records
 do not hold is refused.
 

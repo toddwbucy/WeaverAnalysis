@@ -584,6 +584,23 @@ record are spliced as the record spelled them.
   the steps: a decode that used tools has several outputs. A page finds the answer among
   the steps by `output` and never by counting to `decode`. Absent, the record does not say
   which it was, or the emitter is older than the member.
+- **`ran_on` on an exchange, added 2026-12-30, says what the model's outputs ran on**: a list
+  with one entry for each different setting, in the order used. `outputs` holds the sequences
+  of the `model.output` steps that it gave. **The answer's entry is the one whose `outputs`
+  hold `answer.output`**, and not the first: a loop may choose anew for each ask. With no
+  `answer.output` no entry is the answer's. Beside it stand:
+  - `model`, the name of its file without its folders, with its ending;
+  - `temperature`, as the record spelled it. It is a number of 32 bits written out as one of
+    64, so 0.7 may stand as 0.699999988079071;
+  - `adapter`, with its `name` and its `scale`. **`null`, the record says that no adapter was
+    loaded. Absent, the record says nothing of one**, which is not that there was none. At a
+    `scale` of 0 the base model alone wrote, though an adapter was loaded.
+
+  Each absent, the record does not name it. `ran_on` itself is absent where the turn holds no
+  output, with `--brief`, or where the emitter is older than the member.
+- **A `flush` step is a cut of the model's working memory by the loop**, told here 2026-12-30,
+  and the record gives no cause. `resident_before` and `resident_after` are the tokens that
+  stood before and after, so a page says that it was cleared only where `resident_after` is 0.
 - **`text_unmatched` in `answer`, added 2026-12-28, is `true` where the close holds words
   for a loop's reply that are not its digest's**, and absent otherwise. The words are not
   given: a page says so and shows none.
@@ -618,7 +635,8 @@ record are spliced as the record spelled them.
   person. `no_mark` stands exactly where `turn_sha256` does not. Both absent, nothing on the
   turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
-  and for a list: with `--brief` an exchange carries no `steps` and its `answer` no `text`.
+  and for a list: with `--brief` an exchange carries no `steps` and no `ran_on`, and its
+  `answer` no `text`.
   `steps` stands on every other exchange, so its absence means `--brief`.
 
 It is a new reading, and no line, member or status of an earlier one moves with it.
@@ -720,8 +738,8 @@ is. An "ask" here is such a start, and section 1 stands.
   the answer is the same run's with the words in it.
 - **`mark` takes what follows `--by` and `--by-id` as it stands**, as of 2026-12-30, so a person
   may be called `--withdraw`. An emitter from before refuses a name that begins with `--`.
-- **`--brief` is for a list.** On `chat` an exchange carries no `steps` and its `answer` no
-  `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
+- **`--brief` is for a list.** On `chat` an exchange carries no `steps` and no `ran_on`, and
+  its `answer` no `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
   no line carries `exchange`.
 
 **`--tool` thins the answer to the calls of one tool**, added 2026-12-30, with which calls
@@ -730,8 +748,8 @@ has `left_out`, the number of steps dropped from `steps`, and each `run` line ha
 as `{"turns": n, "between": n}`, the turns and the `between` lines dropped of what would have
 been answered. All are there when 0, and absent without `--tool`. A `score` and a `break`
 stand. The record holds no id for a call, so a call and its result are matched by order, and
-where that cannot be told more results stand than calls. `answer.output` may name a sequence
-whose step is left out. No match is an answer and not a refusal.
+where that cannot be told more results stand than calls. `answer.output` and `ran_on` may name a
+sequence whose step is left out. No match is an answer and not a refusal.
 
 **`branch` gives two runs of which the second plays on from a turn of the first**, added
 2026-12-30. The first line's `line` is `branch`, and `chat`'s lines of the two follow, the first

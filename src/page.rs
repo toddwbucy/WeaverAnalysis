@@ -551,7 +551,17 @@ impl Told {
                     unrecorded(page, step);
                 }
             }
-            "flush" => say(page, "The agent's working memory was cleared here."),
+            "flush" => {
+                let of = [&step["resident_before"], &step["resident_after"]];
+                let sizes = match of.map(Value::as_u64) {
+                    [Some(before), Some(after)] => format!(", from {before} tokens to {after}"),
+                    _ => String::new(),
+                };
+                say(
+                    page,
+                    &format!("The agent's working memory was cut back here{sizes}."),
+                );
+            }
             "elision" => say(
                 page,
                 "A part of the agent's working memory was removed here.",
