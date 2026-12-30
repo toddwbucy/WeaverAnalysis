@@ -253,6 +253,8 @@ struct Run {
 struct Generation {
     turn: Option<String>,
     first: bool,
+    /// Its output has landed.
+    written: bool,
     closing: Option<u64>,
     sampling: Option<Box<RawValue>>,
     emission: Option<Box<RawValue>>,
@@ -278,6 +280,7 @@ impl Run {
         self.pending = Some(Generation {
             turn,
             first: !self.first_started,
+            written: false,
             closing: None,
             sampling: None,
             emission: None,
@@ -433,10 +436,17 @@ impl Signals {
                 run.pending.as_mut().unwrap().sampling = sampling.map(RawValue::to_owned);
             }
             "model.output" => {
-                if run.pending.as_ref().is_none_or(|g| g.turn != event.turn) {
+                // A second output is of another generation, whose request is
+                // not held.
+                if run
+                    .pending
+                    .as_ref()
+                    .is_none_or(|g| g.turn != event.turn || g.written)
+                {
                     run.begin(event.turn);
                 }
                 let generation = run.pending.as_mut().unwrap();
+                generation.written = true;
                 generation.closing =
                     member("resident").and_then(|v| serde_json::from_str(v.get()).ok());
                 generation.emission = spliced("emission");

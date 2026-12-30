@@ -204,6 +204,49 @@ fn an_output_borrows_nothing_of_another() {
     assert_eq!(ran(&[2, 5]), Value::Null);
 }
 
+/// **An output that was not measured takes nothing of a later generation**, and
+/// an output with no request of its own takes nothing of an earlier one. No
+/// line is lost here.
+///
+/// Perturbation: keep an output over a request or a `load`, or a request over a
+/// measurement or a `load`, and this fails.
+#[test]
+fn an_output_left_unmeasured_names_no_later_model() {
+    let ran = |events: &[(&str, Value)]| {
+        let text =
+            record(events, &[]).replace(r#""kind":"load","#, r#""turn":null,"kind":"load","#);
+        let text: String = text
+            .lines()
+            .map(|line| {
+                let mut line: Value = serde_json::from_str(line).unwrap();
+                if line["kind"] == "load" {
+                    line.as_object_mut().unwrap().remove("turn");
+                }
+                format!("{line}\n")
+            })
+            .collect();
+        turn(&text, &[])["ran_on"].clone()
+    };
+    let load = || ("load", json!({}));
+    let ask = |at: u64| request(json!(at), Value::Null);
+    let own =
+        |at: u64, output: &str| json!([{"adapter": null, "temperature": at, "outputs": [output]}]);
+    assert_eq!(
+        ran(&[ask(1), output(), ask(2), measured("two")]),
+        own(1, "2")
+    );
+    assert_eq!(
+        ran(&[ask(1), output(), load(), measured("two")]),
+        own(1, "2")
+    );
+    let bare = |output: &str| json!([{"model": "two", "outputs": [output]}]);
+    assert_eq!(
+        ran(&[ask(1), measured("one"), output(), measured("two")]),
+        bare("3")
+    );
+    assert_eq!(ran(&[ask(1), load(), output(), measured("two")]), bare("3"));
+}
+
 /// **What a cut of the working memory left is said as the record has it**,
 /// since a loop may leave a part, and no cause is given.
 ///

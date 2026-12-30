@@ -52,6 +52,7 @@ impl Reading {
         let member = |path| payload.and_then(|payload| value_at(payload, path));
         match kind {
             "model.request" => {
+                self.owed = false;
                 self.asked = Some(Ran {
                     model: None,
                     adapter: member("adapter").and_then(adapter),
@@ -78,12 +79,14 @@ impl Reading {
                     ran.adapter = ran.adapter.take().or(member("adapter").and_then(adapter));
                 }
                 self.owed = false;
+                self.asked = None;
             }
             _ => {}
         }
     }
 
-    /// Lines are lost here, so what stands before is of no output after it.
+    /// Lines are lost here, or the run was loaded anew, so what stands before is
+    /// of no output after it.
     pub fn broken(&mut self) {
         self.asked = None;
         self.owed = false;
