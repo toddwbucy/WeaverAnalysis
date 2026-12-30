@@ -20,7 +20,6 @@ use std::ops::{Deref, DerefMut};
 
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::Value;
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
@@ -478,13 +477,19 @@ fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
-/// The runs that a recall of the prompt names, each once.
+/// The text a payload holds at a path, however the record spells it.
+fn text_at(payload: &RawValue, path: &str) -> Option<String> {
+    serde_json::from_str(value_at(payload, path)?.get()).ok()
+}
+
+/// The runs that a recall of the prompt names, each once. Of an entry its
+/// `run` alone is read, so nothing else in it can hide the run.
 fn prompt_runs(returned: Option<&RawValue>) -> Vec<String> {
-    let named = returned.and_then(|named| serde_json::from_str::<Vec<Value>>(named.get()).ok());
+    let named = returned.and_then(|named| serde_json::from_str::<Vec<&RawValue>>(named.get()).ok());
     let mut runs: Vec<String> = Vec::new();
-    for run in named.iter().flatten().filter_map(|of| of["run"].as_str()) {
-        if !runs.iter().any(|held| held == run) {
-            runs.push(run.to_owned());
+    for run in named.iter().flatten().filter_map(|of| text_at(of, "run")) {
+        if !runs.contains(&run) {
+            runs.push(run);
         }
     }
     runs
@@ -538,7 +543,7 @@ impl Run {
         }
         if line.kind == "recall"
             && self.opened_under.is_none()
-            && spliced("ask.verb").is_some_and(|verb| verb.get() == r#""identity""#)
+            && payload.and_then(|p| text_at(p, "ask.verb")).as_deref() == Some("identity")
         {
             self.opened_under = Some(prompt_runs(spliced("returned").as_deref()));
         }

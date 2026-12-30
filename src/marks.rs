@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
@@ -474,6 +475,10 @@ pub fn read(text: &str) -> Result<Vec<(usize, Mark, &str)>, Refusal> {
         }
         let no_mark = |why: String| format!("line {} of the marks is no mark: {why}", at + 1);
         let mark: Mark = serde_json::from_str(line).map_err(|why| {
+            // A line that was cut may name an unknown member before its cut.
+            if let Err(damage) = serde_json::from_str::<IgnoredAny>(line) {
+                return no_mark(damage.to_string()).into();
+            }
             let why = why.to_string();
             // What a later version may add is a member or a mark.
             let newer = ["unknown field ", "unknown variant "];

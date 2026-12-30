@@ -2204,7 +2204,15 @@ fn a_run_names_the_runs_its_prompt_is_missing_from() {
         }
         // Another recall says nothing of the prompt.
         let other = json!({"ask": {"verb": "matches"}, "returned": [named("r-else", "0")]});
-        run("r-late", &[("", "recall", payload), ("", "recall", other)])
+        let before = other.clone();
+        run(
+            "r-late",
+            &[
+                ("", "recall", before),
+                ("", "recall", payload),
+                ("", "recall", other),
+            ],
+        )
     };
     let missing = |record: &str| -> Option<Value> {
         let all = read(record);
@@ -2234,6 +2242,16 @@ fn a_run_names_the_runs_its_prompt_is_missing_from() {
     let blind = opened(of, Value::Null);
     let blind = missing(&format!("{same}{blind}"));
     assert_eq!(blind, Some(json!(["r-one", "r-two"])));
+    // Neither another spelling of the verb nor a member nobody knows, whose
+    // number is past what a reader holds, takes a run from the list.
+    let spelled = late.replace(r#""identity""#, r#""\u0069dentity""#);
+    assert_ne!(spelled, late);
+    assert_eq!(missing(&spelled), Some(json!(["r-one", "r-two"])));
+    let beside = late.replace(r#""run":"r-one""#, r#""later":1e999,"run":"r-one""#);
+    assert_ne!(beside, late);
+    // The recall crosses as the record spells it, so the line is read as text.
+    let beside = String::from_utf8(chat(&["-"], &beside).stdout).unwrap();
+    assert!(beside.contains(r#""runs_not_held":["r-one","r-two"]"#));
     // A record that names no run leaves the words missing and says no more.
     let unnamed = opened(Value::Null, both);
     assert_eq!(missing(&unnamed), None);

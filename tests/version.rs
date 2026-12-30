@@ -6,9 +6,26 @@
 //! second build of the crate is needed.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
+/// A folder that this test made, and so may remove.
 struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        for number in 0.. {
+            let name = format!("weaver-version-{}-{number}", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                // One that was left behind is not this test's.
+                Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(why) => panic!("{}: {why}", path.display()),
+            }
+        }
+        unreachable!("some number is free")
+    }
+}
 
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -16,19 +33,28 @@ impl Drop for Folder {
     }
 }
 
-fn git(at: &Path, arguments: &[&str]) -> String {
-    let out = Command::new("git")
+fn run_git(at: &Path, arguments: &[&str]) -> std::io::Result<Output> {
+    Command::new("git")
         .args(["-c", "user.name=Robin", "-c", "user.email=robin@invalid"])
         .args([
             "-c",
             "commit.gpgsign=false",
             "-c",
             "init.defaultBranch=main",
+            "-c",
+            "core.logAllRefUpdates=true",
         ])
         .args(arguments)
         .current_dir(at)
+        // A hook that runs the tests would name its own repository by these.
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
         .output()
-        .expect("git runs");
+}
+
+fn git(at: &Path, arguments: &[&str]) -> String {
+    let out = run_git(at, arguments).expect("git runs");
     assert!(out.status.success(), "{arguments:?}: {out:?}");
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
@@ -42,8 +68,7 @@ fn git(at: &Path, arguments: &[&str]) -> String {
 /// take the commit of whatever repository the folder is in, and this fails.
 #[test]
 fn a_build_names_the_commit_it_was_made_from() {
-    let name = format!("weaver-version-{}", std::process::id());
-    let scratch = Folder(std::env::temp_dir().join(name));
+    let scratch = Folder::new();
     let script = scratch.0.join("script");
     let at = scratch.0.join("crate");
     std::fs::create_dir_all(at.join("src")).unwrap();
@@ -89,7 +114,8 @@ fn a_build_names_the_commit_it_was_made_from() {
     // The next commit is seen, though it changes no source.
     for name in ["HEAD", "logs/HEAD"] {
         let held = watched.iter().find(|path| path.ends_with(name));
-        assert!(at.join(held.unwrap()).exists(), "{watched:?}");
+        let held = held.unwrap_or_else(|| panic!("{name} is not in {watched:?}"));
+        assert!(at.join(held).exists(), "{held} is not there");
     }
 
     std::fs::write(at.join("docs/a.md"), "other words\n").unwrap();
@@ -124,12 +150,15 @@ fn the_header_names_it() {
     let of = concat!("weaver-analysis/", env!("CARGO_PKG_VERSION"));
     let rest = emitter.strip_prefix(of).unwrap();
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if !here.join(".git").exists() {
+    // A checkout with no commit yet has none to name.
+    let head = run_git(here, &["rev-parse", "--verify", "HEAD"]);
+    let head = head.ok().filter(|out| out.status.success());
+    let Some(head) = head.filter(|_| here.join(".git").exists()) else {
         assert_eq!(rest, "");
         return;
-    }
+    };
+    let head = String::from_utf8(head.stdout).unwrap();
     let commit = rest.strip_prefix('+').unwrap();
     let commit = commit.strip_suffix(".changed").unwrap_or(commit);
-    let head = git(here, &["rev-parse", "HEAD"]);
     assert!(commit.len() >= 12 && head.starts_with(commit), "{emitter}");
 }

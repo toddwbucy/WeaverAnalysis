@@ -259,6 +259,9 @@ fn a_refused_ask_says_its_word() {
     let later = write("later", &format!("{made}\n{later}\n"));
     let kind = write("kind", &made.replace(r#""replay""#, r#""a_later_mark""#));
     let cut = write("cut", &made[..made.len() / 2]);
+    let cut_later = write("cut-later", r#"{"of_a_later_version":"#);
+    let cut_kind = made.replace(r#""replay""#, r#""a_later_mark""#);
+    let cut_kind = write("cut-kind", cut_kind.strip_suffix('}').unwrap());
     let gone = dir.join("gone");
     let gone = gone.to_str().unwrap();
     let junk = write("junk", "no record\n");
@@ -291,6 +294,8 @@ fn a_refused_ask_says_its_word() {
         ("marks_line_not_known", vec!["marks", &later]),
         ("marks_line_not_known", vec!["marks", &kind, RECORD]),
         ("other", vec!["marks", &cut]),
+        ("other", vec!["marks", &cut_later]),
+        ("other", vec!["marks", &cut_kind]),
         ("other", vec!["marks", gone]),
         ("run_not_held", vec!["chat", RECORD, "--run", "r-gone"]),
         (
