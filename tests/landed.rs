@@ -895,3 +895,25 @@ fn a_play_on_that_would_come_out_short_is_refused() {
         assert!(said.contains(r#""reason":"ask_not_known""#), "{said}");
     }
 }
+
+/// **A run that plays on from another is not told as one after a crash**,
+/// though its `load` names changes as that one's does.
+///
+/// Perturbation: read `changes` before `built_from` and this fails.
+#[test]
+fn the_page_tells_a_play_on_from_a_crash() {
+    let scratch = Scratch::new();
+    let from = json!({"parent": "s", "run": "one", "through": 2});
+    let load = json!({"lineage": {"built_from": from},
+        "changes": {"run": "one", "sequence": 13, "count": 13}});
+    let event = json!({"session": "s", "run": "one-play-on", "turn": null, "sequence": "0",
+        "kind": "load", "payload": load});
+    let path = scratch.write("one", &format!("{event}\n"));
+    let (page, _, _) = ask(&["chat", &path, "--text"]);
+    let words: Vec<&str> = page.split_whitespace().collect();
+    let page = words.join(" ");
+    let said = "It was cut from another: it plays on from turn t-2 of the one named one. The \
+                turns up to there stand in that one.";
+    assert!(page.contains(said), "{page}");
+    assert!(!page.contains("without saving"), "{page}");
+}

@@ -880,7 +880,26 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     &mut page,
                     &format!("Its name in the record: {}", words(&line["run"])),
                 );
-                if line["changes"]["run"].is_string() {
+                // A play-on's `load` names changes too, and no crash is behind them.
+                let from = &line["built_from"];
+                if !from.is_null() {
+                    let turn = &from["through"];
+                    let turn = match turn {
+                        Value::Null => "a turn".to_owned(),
+                        turn => format!("turn t-{}", words(turn)),
+                    };
+                    let run = match &from["run"] {
+                        Value::Null => "a conversation that the record does not name".to_owned(),
+                        run => format!("the one named {}", words(run)),
+                    };
+                    say(
+                        &mut page,
+                        &format!(
+                            "It was cut from another: it plays on from {turn} of {run}. The turns \
+                             up to there stand in that one."
+                        ),
+                    );
+                } else if line["changes"]["run"].is_string() {
                     say(
                         &mut page,
                         &format!(

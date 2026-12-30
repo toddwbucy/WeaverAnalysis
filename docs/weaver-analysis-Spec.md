@@ -6496,7 +6496,9 @@ where the turn asked the model something after it**, and "written for the agent"
 elsewhere. It says that a tool did not run where it was refused, and that what became of
 it is not known where the gate died with it. An output that its limit of length cut off,
 or a stop, is told so. A row of a change that the record does not hold is told as not
-held, and never as empty. A `reply_end` is told as the answer delivered, or not sent. It says that a person typed a line only of a turn that is a loop's: not of
+held, and never as empty. A `reply_end` is told as the answer delivered, or not sent.
+A run with `built_from` is told as cut from another, and not as one after a crash, though
+its `load` names `changes` as well. It says that a person typed a line only of a turn that is a loop's: not of
 one the system ran for itself, nor of one the record does not settle (section 5).
 A search whose answer the record keeps by digest is not told as finding nothing. The
 rendered prompt with its template's marks is on the lines and not on the page. **Control
