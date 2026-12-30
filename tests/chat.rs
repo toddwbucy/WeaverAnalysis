@@ -2151,6 +2151,29 @@ fn a_refusal_at_the_world_says_its_case_and_the_gate_s_members_are_known() {
     assert!(!page.contains("A step was refused"), "{page}");
 }
 
+/// **A refused report is not called a message** on the page, and neither is
+/// what the record counts no more.
+///
+/// Perturbation: take any one of the three cases for a message, or a message
+/// for one of them, and this fails.
+#[test]
+fn a_refused_report_is_called_no_message() {
+    for (case, what) in [
+        ("report_other_run", "A report of a reply"),
+        ("report_unknown", "A report of a reply"),
+        ("more", "More than the record keeps"),
+        ("no_model", "A message"),
+        ("a_later_word", "A message"),
+    ] {
+        let record = turn("q", &[], json!({"close": "clean"}));
+        let after = record.lines().count() as u64 + 1;
+        let refused = json!({"seam": "world", "case": case});
+        let page = page(&(record + &turnless(after, "refusal", refused)));
+        let due = format!("\n{what} was refused here ({case}).");
+        assert!(page.contains(&due), "{page}");
+    }
+}
+
 /// **A mark's exchange is what its digest is of**, so it holds no end of the
 /// reply, which stands after the close.
 ///
