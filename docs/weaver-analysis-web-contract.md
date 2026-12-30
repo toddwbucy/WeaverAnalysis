@@ -664,6 +664,12 @@ refused, with its lines written.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
+- **`preload <record>... - --through <run>:<turn> --over-save-point`, added 2026-12-30**, gives
+  the second stream of a play-on, what the run landed over the save point it opened on. It
+  goes with no `--as` and no `--diagnostic`. It needs the run's file, and after a crash those
+  of the runs whose changes its `load` landed. The report's `over` names the save point:
+  `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
+  `tables_carried`, `run_not_held`, `turn_not_held`, `not_ended`, `ask_not_known`, or `other`.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
   64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of both
   sides as numbers. **`preload` holds its record**, at about two and a half times its size, and

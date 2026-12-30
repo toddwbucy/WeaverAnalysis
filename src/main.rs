@@ -114,7 +114,7 @@ fn main() -> std::process::ExitCode {
              [--run <run>|--through <run>:<turn>] [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
              | preload <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] \
-             [--diagnostic] \
+             [--diagnostic|--over-save-point] \
              | signals <record> [spike-bar] [--deposit <path>] \
              | lens <capture> --lens <path> --weights <path> [--layers 2,6,..] \
              [--positions p,.. (a file defaults to a spread of eight)] [--topk 5] \
@@ -599,13 +599,14 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         std::process::ExitCode::FAILURE
     };
     let mut positionals: Vec<&str> = Vec::new();
-    let mut diagnostic = false;
+    let [mut diagnostic, mut over_save_point] = [false; 2];
     let mut cut: Option<(String, Option<u64>)> = None;
     let mut as_session: Option<String> = None;
     let mut it = rest.iter();
     while let Some(argument) = it.next() {
         match argument.as_str() {
             "--diagnostic" if !diagnostic => diagnostic = true,
+            "--over-save-point" if !over_save_point => over_save_point = true,
             option @ ("--through" | "--run") if cut.is_none() => match cut_of(option, it.next()) {
                 Ok(picked) => cut = Some(picked),
                 Err(why) => return refused(why),
@@ -631,8 +632,21 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // lie in several run files, read in feed order as one record.
     let (Some((&"-", traces)), false) = (positionals.split_last(), positionals.len() < 2) else {
         return refused(
-            "preload takes <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] [--diagnostic], and writes its stream to standard output".to_string(),
+            "preload takes <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] [--diagnostic|--over-save-point], and writes its stream to standard output".to_string(),
         );
+    };
+    // **A play-on's stream keeps the run's own session**, by which the agent's
+    // state is found, so it takes no other name; and it ends at a turn.
+    let over_at = match (&cut, over_save_point) {
+        (_, false) => None,
+        (Some((run, Some(turn))), true) if !diagnostic && as_session.is_none() => {
+            Some((run.as_str(), *turn))
+        }
+        _ => {
+            return refuse(Refusal::ask(
+                "--over-save-point takes --through <run>:<turn>, and neither --as nor --diagnostic",
+            ));
+        }
     };
     // **The lines are counted below, beside the projection**, and so not as
     // they are read: what a preload dropped of a line is what its distillate
@@ -708,14 +722,21 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             return refused(why);
         }
     }
-    let plan = match weaver_analysis::selection::preflight(
-        &events,
-        diagnostic,
-        as_session.as_deref(),
-        cut.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
-    ) {
-        Ok(plan) => plan,
-        Err(why) => return refused(why),
+    let (plan, under) = if let Some((run, turn)) = over_at {
+        match weaver_analysis::over::over(&events, run, turn) {
+            Ok((plan, under)) => (plan, Some(under)),
+            Err(why) => return refuse(why),
+        }
+    } else {
+        match weaver_analysis::selection::preflight(
+            &events,
+            diagnostic,
+            as_session.as_deref(),
+            cut.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
+        ) {
+            Ok(plan) => (plan, None),
+            Err(why) => return refused(why),
+        }
     };
     let projection = weaver_analysis::project::project_beside(
         &events,
@@ -748,6 +769,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "mode": match plan.mode {
                         weaver_analysis::selection::Mode::Diagnostic => "diagnostic",
                         weaver_analysis::selection::Mode::Recorded => "recorded",
+                        weaver_analysis::selection::Mode::OverSavePoint => "over_save_point",
                     },
                     "election": plan.election,
                     "sealed": true,
@@ -755,6 +777,9 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                     "sha256": told.sha256(),
                     "feeds": feeds,
             });
+            if let Some(under) = under {
+                report["over"] = serde_json::json!(under);
+            }
             let lost = lost_in(&events, &plan);
             if !lost.is_empty() {
                 report["state_lost"] = lost.into();
@@ -1823,7 +1848,8 @@ fn lost_in(
             line["run"] = run.into();
             line["note"] = match plan.mode {
                 weaver_analysis::selection::Mode::Diagnostic => loss.of_a_replay().into(),
-                weaver_analysis::selection::Mode::Recorded => loss.of_a_rebuild().into(),
+                weaver_analysis::selection::Mode::Recorded
+                | weaver_analysis::selection::Mode::OverSavePoint => loss.of_a_rebuild().into(),
             };
             line
         })
