@@ -362,9 +362,8 @@ impl Signals {
                 run.stack = member("stack")
                     .filter(|v| v.get() != "null")
                     .map(RawValue::to_owned);
-                run.runner = member("runner")
-                    .filter(|v| v.get() != "null")
-                    .map(RawValue::to_owned);
+                // One fact under two names, the later one first.
+                run.runner = spliced("shell_con").or_else(|| spliced("runner"));
             }
             "unload" => {
                 run.closed = true;

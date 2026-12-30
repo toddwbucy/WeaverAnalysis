@@ -14,6 +14,7 @@
 
 use serde::Serialize;
 use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
 
 use crate::lineage::{Named, named};
 use crate::lost::Losses;
@@ -21,6 +22,7 @@ use crate::project::{CutRefusal, cut_through};
 use crate::record::{Event, value_at};
 use crate::refusal::{OTHER, Refusal};
 use crate::selection::{Mode, Prepared, recorded};
+use crate::turns::{TurnKind, Turns};
 
 /// The run opened on no save point.
 pub const NO_SAVE_POINT: &str = "no_save_point";
@@ -39,6 +41,41 @@ pub struct Under {
     pub sequence: u64,
 }
 
+/// The turn that a play-on puts another message in: the one after the cut, and
+/// the digest of the source's own message there, over its text's UTF-8 bytes.
+#[derive(Debug, Serialize)]
+pub struct Change {
+    pub at: u64,
+    /// `null` where the source holds no later turn of a person's: none, or the
+    /// agent's own at its shutdown, whose message nobody wrote. Absent where it
+    /// holds one whose message does not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_sha256: Option<Option<String>>,
+}
+
+pub fn change(events: &[Event], run: &str, through: u64) -> Change {
+    let at = through.saturating_add(1);
+    let key = format!("t-{at}");
+    let own = || events.iter().filter(|event| event.envelope.run == run);
+    let mut turns = Turns::default();
+    for event in own() {
+        let at = &event.envelope;
+        let payload = event.payload.as_deref();
+        turns.observe(&at.kind, at.turn.as_deref(), &at.sequence, payload);
+    }
+    let from_sha256 = if matches!(turns.kind(&key), None | Some(TurnKind::WindDown)) {
+        Some(None)
+    } else {
+        own()
+            .filter(|event| event.envelope.turn.as_deref() == Some(key.as_str()))
+            .find(|event| event.envelope.kind == "turn.started")
+            .and_then(|event| value_at(event.payload.as_deref()?, "request"))
+            .and_then(|text| serde_json::from_str::<String>(text.get()).ok())
+            .map(|text| Some(format!("{:x}", Sha256::digest(text.as_bytes()))))
+    };
+    Change { at, from_sha256 }
+}
+
 fn no_way(why: String) -> Refusal {
     Refusal::of(OTHER, why)
 }
@@ -48,6 +85,8 @@ pub fn over<'a>(
     run: &str,
     turn: u64,
 ) -> Result<(Prepared<'a>, Under), Refusal> {
+    // Told before the cut is looked for, and of each run on the way below.
+    crate::lineage::not_played_on(events, run)?;
     let prefix = cut_through(events, run, turn).map_err(|why| {
         let reason = match why {
             CutRefusal::RunNotHeld(_) => RUN_NOT_HELD,
@@ -91,6 +130,7 @@ pub fn over<'a>(
     let mut under: Vec<(&str, Named)> = Vec::new();
     loop {
         let here = prefix[at].envelope.run.as_str();
+        crate::lineage::not_played_on(events, here)?;
         let mut last = None;
         for (index, event) in prefix.iter().enumerate() {
             if event.envelope.run != here {
@@ -214,6 +254,7 @@ fn leads_to(
         !reached.iter().any(holds)
     }) {
         let behind = &reached.last().expect("the save point is reached").0;
+        crate::lineage::not_played_on(prefix, behind)?;
         let load = prefix[..before]
             .iter()
             .position(|event| event.envelope.run == *behind && event.envelope.kind == "load")

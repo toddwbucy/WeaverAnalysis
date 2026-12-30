@@ -10,9 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::lineage::not_played_on;
 use crate::lost::is_loss;
 use crate::project::{cut_run, cut_through, distill};
 use crate::record::{Event, value_at};
+use crate::refusal::Refusal;
 use crate::selection::{Election, Mode};
 
 /// The largest answer WeaverAgent's state member gives a replay, its newline
@@ -47,11 +49,24 @@ impl Refused {
     }
 }
 
+/// A ground that has its word already keeps it.
+impl From<Refusal> for Refused {
+    fn from(refusal: Refusal) -> Self {
+        Self::of(refusal.reason, refusal.why)
+    }
+}
+
 /// A ground with no word of its own: something in the record that WeaverAgent's
 /// replay refuses.
-impl<T: Into<String>> From<T> for Refused {
-    fn from(why: T) -> Self {
-        Self::of("not_replayable", why.into())
+impl From<String> for Refused {
+    fn from(why: String) -> Self {
+        Self::of("not_replayable", why)
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(why: &str) -> Self {
+        why.to_owned().into()
     }
 }
 
@@ -64,6 +79,7 @@ impl<T: Into<String>> From<T> for Refused {
 /// harness writes it after that turn's close, and a flush in the turn owes no
 /// recall by it, so a cut at the close alone would be refused.
 pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Event>, Refused> {
+    not_played_on(events, run)?;
     let through = cut_through(events, run, turn).map_err(|why| why.to_string())?;
     let own: Vec<&Event> = through
         .iter()
@@ -84,6 +100,7 @@ pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Even
 /// The events a replay of the whole of `run` is fed: its prompt, as [`fed`]
 /// finds it, and every event of its own.
 pub fn fed_whole<'a>(events: &'a [Event], run: &str) -> Result<Vec<&'a Event>, Refused> {
+    not_played_on(events, run)?;
     let through = cut_run(events, run).map_err(|why| why.to_string())?;
     let own: Vec<&Event> = through
         .iter()
@@ -167,6 +184,22 @@ fn opening<'a>(own: &[&'a Event]) -> Option<&'a Event> {
     })
 }
 
+/// Whether the model was asked something in `turn`, the last of [`fed`]'s
+/// events. **Its other lines do not count**: a look into the tables crosses, and
+/// so does the message of an ask that was refused, and a replay ends before both.
+pub fn asked(fed: &[&Event], turn: &str) -> Result<(), Refused> {
+    let ask = |event: &&Event| {
+        event.envelope.kind == "model.request" && event.envelope.turn.as_deref() == Some(turn)
+    };
+    if fed.iter().any(ask) {
+        return Ok(());
+    }
+    Err(Refused::of(
+        "not_asked",
+        format!("turn {turn} asked the model for nothing, so there is nothing of it to replay"),
+    ))
+}
+
 /// What a replay that can work holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fits {
@@ -183,12 +216,7 @@ pub struct Fits {
 pub fn fits(fed: &[&Event], turn: &str, destination: &str, bound: usize) -> Result<Fits, Refused> {
     seated(fed).map_err(|why| Refused::of("prompt_not_known", why))?;
     let paired = pairs(fed)?;
-    if !paired.contains_key(turn) {
-        return Err(Refused::of(
-            "not_asked",
-            format!("turn {turn} asked the model for nothing, so there is nothing of it to replay"),
-        ));
-    }
+    asked(fed, turn)?;
     let bytes = size(fed, &paired, turn, destination, bound)?;
     Ok(Fits {
         turns: paired.len(),

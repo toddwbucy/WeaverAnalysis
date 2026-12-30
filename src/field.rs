@@ -16,6 +16,8 @@
 //! record and a diagnostic record answer alike, and the diagnostic
 //! bracket's close ends the read as it ends every reader's.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
@@ -105,15 +107,16 @@ pub struct FieldReader<'a> {
     pub elected_depth: Option<u32>,
     /// How many answers have completed.
     pub answered: usize,
-    /// A match whose draw fell past the reported depth, held with its
-    /// ordinal within the generation until that generation's measurement
-    /// names the token.
-    pending: Option<(Answer, usize)>,
-    /// The generation in flight: its run and turn, and how many fields
-    /// have landed since its last measurement. Fields pair with the drawn
+    /// Each match whose draw fell past the reported depth, one of a run at
+    /// most, held with its ordinal within the generation until that
+    /// generation's measurement names the token.
+    pending: Vec<(Answer, usize)>,
+    /// The generation in flight of each run, since the lines of two may stand
+    /// among each other: its turn, and how many fields have landed since the
+    /// run's last measurement. Fields pair with the drawn
     /// tokens one for one in landing order, the stop token being neither
     /// retained nor ranked.
-    counter: Option<(String, Option<String>, usize)>,
+    counters: BTreeMap<String, (Option<String>, usize)>,
     opening: Option<String>,
     /// The run of a diagnostic record's opened bracket, whose close ends
     /// the read.
@@ -133,8 +136,8 @@ impl<'a> FieldReader<'a> {
             seen_field: false,
             elected_depth: None,
             answered: 0,
-            pending: None,
-            counter: None,
+            pending: Vec::new(),
+            counters: BTreeMap::new(),
             opening: None,
             bracket_run: None,
         }
@@ -145,14 +148,20 @@ impl<'a> FieldReader<'a> {
         self.opening.as_deref() == Some("replay.opened")
     }
 
-    /// Emit the pending answer with whatever token it has. Called at the
+    /// Emit each pending answer with whatever token it has. Called at the
     /// stream's end and at the bracket's close, where the measurement that
     /// would have named the token is not coming.
     pub fn finish(&mut self) {
-        if let Some((answer, _)) = self.pending.take() {
-            (self.emit)(&answer);
-            self.answered += 1;
+        for (answer, _) in std::mem::take(&mut self.pending) {
+            self.emit_now(answer);
         }
+    }
+
+    /// The same of one run's, and whether there was one.
+    fn finish_of(&mut self, run: &str) -> bool {
+        let held = self.pending.iter().position(|(held, _)| held.run == run);
+        let answer = held.map(|at| self.pending.remove(at).0);
+        answer.map(|answer| self.emit_now(answer)).is_some()
     }
 
     fn emit_now(&mut self, answer: Answer) {
@@ -162,7 +171,7 @@ impl<'a> FieldReader<'a> {
 
     /// Whether the read is complete: a named run has answered.
     fn done(&self) -> bool {
-        self.run.is_some() && self.answered > 0 && self.pending.is_none()
+        self.run.is_some() && self.answered > 0 && self.pending.is_empty()
     }
 }
 
@@ -179,18 +188,9 @@ impl Reader for FieldReader<'_> {
         match event.envelope.kind.as_str() {
             "load" => {
                 // No measurement after it is of a field before it.
-                if self.counter.as_ref().is_some_and(|(of, _, _)| of == run) {
-                    self.counter = None;
-                }
-                if self
-                    .pending
-                    .as_ref()
-                    .is_some_and(|(held, _)| &held.run == run)
-                {
-                    self.finish();
-                    if self.done() {
-                        return Step::Done;
-                    }
+                self.counters.remove(run);
+                if self.finish_of(run) && self.done() {
+                    return Step::Done;
                 }
                 if let Some(depth) = event
                     .payload
@@ -209,16 +209,15 @@ impl Reader for FieldReader<'_> {
             }
             "model.field" => {
                 self.seen_field = true;
-                // The counter follows the generation in flight: a field
-                // from another run or turn starts a new count.
-                let ordinal = match &mut self.counter {
-                    Some((r, t, n)) if r == run && t == turn => {
-                        let ordinal = *n;
+                // The counter follows the run's generation in flight: a field
+                // from another turn of it starts a new count.
+                let ordinal = match self.counters.get_mut(run) {
+                    Some((t, n)) if t == turn => {
                         *n += 1;
-                        ordinal
+                        *n - 1
                     }
                     _ => {
-                        self.counter = Some((run.clone(), turn.clone(), 1));
+                        self.counters.insert(run.clone(), (turn.clone(), 1));
                         0
                     }
                 };
@@ -255,27 +254,29 @@ impl Reader for FieldReader<'_> {
                     drawn,
                     ranked: ranked.to_owned(),
                 };
-                // A second match before the first paired leaves the first
-                // with what it has rather than losing it.
-                self.finish();
+                // A second match of the run before the first paired leaves the
+                // first with what it has rather than losing it.
+                self.finish_of(run);
                 if drawn.is_some() {
                     self.emit_now(answer);
                     if self.done() {
                         return Step::Done;
                     }
                 } else {
-                    self.pending = Some((answer, ordinal));
+                    self.pending.push((answer, ordinal));
                 }
             }
             "model.measurement" => {
                 // The generation closed: the next field starts a new count.
-                let in_flight = self.counter.take_if(|(r, t, _)| r == run && t == turn);
-                let fields = in_flight.map(|(_, _, fields)| fields);
-                let pending_here = self.pending.as_ref().is_some_and(|(a, _)| {
-                    &a.run == run && Some(a.turn.as_str()) == turn.as_deref()
+                let mut fields = None;
+                if self.counters.get(run).is_some_and(|(of, _)| of == turn) {
+                    fields = self.counters.remove(run).map(|(_, fields)| fields);
+                }
+                let pending_here = self.pending.iter().position(|(held, _)| {
+                    &held.run == run && Some(held.turn.as_str()) == turn.as_deref()
                 });
-                if pending_here {
-                    let (mut answer, ordinal) = self.pending.take().expect("checked");
+                if let Some(at) = pending_here {
+                    let (mut answer, ordinal) = self.pending.remove(at);
                     answer.drawn = event
                         .payload
                         .as_deref()

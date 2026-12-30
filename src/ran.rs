@@ -109,10 +109,10 @@ impl Ran {
     fn names(&self) -> impl PartialEq {
         let adapter = self.adapter.as_ref().map(|adapter| {
             let named = adapter.as_ref();
-            named.map(|a| (a.name.clone(), a.scale.as_ref().map(|s| s.get().to_owned())))
+            named.map(|a| (a.name.as_deref(), a.scale.as_ref().map(|s| s.get())))
         });
-        let temperature = self.temperature.as_ref().map(|t| t.get().to_owned());
-        (self.model.clone(), adapter, temperature)
+        let temperature = self.temperature.as_ref().map(|t| t.get());
+        (self.model.as_deref(), adapter, temperature)
     }
 }
 

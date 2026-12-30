@@ -36,6 +36,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::record::{Event, value_at};
+use crate::refusal::Refusal;
 
 /// The members of `load.lineage` the chain reads, per `weaver-trace-Spec`
 /// section 3. The others (`save_point`, `turn`, `named_at_restore`,
@@ -91,6 +92,27 @@ fn plays_on(load: &Event) -> bool {
             .as_deref()
             .and_then(from)
             .is_some_and(|from| from.get() != "null")
+}
+
+/// The run asked for plays on from a turn of another.
+pub const RUN_PLAYS_ON: &str = "run_plays_on";
+
+/// **No run that plays on from another is gone back into**, neither to replay
+/// it nor to play on from a turn of it, as of 2026-12-30. Its record holds only
+/// the turns after its cut, so what is made of it lacks the ones it was fed.
+/// Every ask that goes back stands on this one check.
+pub fn not_played_on(events: &[Event], run: &str) -> Result<(), Refusal> {
+    let load = |event: &&Event| event.envelope.run == run && plays_on(event);
+    if !events.iter().any(|event| load(&event)) {
+        return Ok(());
+    }
+    Err(Refusal::of(
+        RUN_PLAYS_ON,
+        format!(
+            "run {run:?} plays on from a turn of another run, and its record does not hold the \
+             turns before that, so it can be neither replayed nor played on from"
+        ),
+    ))
 }
 
 /// The runs that play on from another, in the order they stand.

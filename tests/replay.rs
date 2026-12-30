@@ -483,6 +483,58 @@ fn a_replay_is_fed_no_change_of_a_row() {
     assert!(why.contains("asked the model for nothing"), "{why}");
 }
 
+/// **A cut at a turn that asked the model nothing is refused, and no stream is
+/// written**: what crosses would end at an earlier turn and nothing would say so.
+/// Such a turn before the cut is passed over, and one that a person stopped is
+/// fed like any other, since the model had begun.
+///
+/// Perturbation: ask nothing of the cut's turn, take any line of the turn for an
+/// ask, take another turn's ask for its own, or refuse a turn by its close, and
+/// this fails.
+#[test]
+fn a_cut_at_a_turn_that_asked_nothing_is_refused() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let cut = |record: &str, turn: &str| {
+        let through = format!("{CHAT}:{turn}");
+        let mut all = vec!["preload", &seed, record, "-", "--diagnostic"];
+        all.extend(["--through", &through, "--as", "again"]);
+        verb(&all)
+    };
+    let own_words = |kind: &str| matches!(kind, "turn.started" | "turn.closed");
+    let refused_ask = |kind: &str| own_words(kind) || kind == "message.user";
+    let cases: [&dyn Fn(&str) -> bool; 2] = [&own_words, &refused_ask];
+    for keeps in cases {
+        let mut events = chat();
+        events.retain(|(kind, turn, _)| *turn != Some("t-2") || keeps(kind));
+        // A line that crosses and is no ask of the model.
+        let at = place(&events, "turn.closed", Some("t-2"));
+        let looked = json!({"ask": "query", "value": []});
+        events.insert(at, ("loop.ask", Some("t-2"), looked));
+        let record = scratch.write("chat", &lines(CHAT, &events));
+
+        let out = cut(&record, "2");
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        let said: Value = serde_json::from_str(&refusal(&out)).unwrap();
+        assert_eq!(said["reason"], "not_asked", "{said}");
+        let why = said["analysis_refusal"].as_str().unwrap();
+        assert!(why.starts_with("turn t-2 asked the model"), "{why}");
+
+        for turn in ["1", "3"] {
+            assert!(cut(&record, turn).status.success(), "{turn}");
+        }
+    }
+    let mut events = chat();
+    let at = place(&events, "turn.closed", Some("t-2"));
+    events[at].2 = json!({"close": "stopped", "reason": "directive"});
+    let record = scratch.write("chat", &lines(CHAT, &events));
+    let out = cut(&record, "2");
+    assert!(out.status.success(), "{out:?}");
+    let stream = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(stream.matches("model.request\"").count(), 3, "{stream}");
+}
+
 /// **The fault crosses with the turn it follows and with no earlier one**, in
 /// the call the plan prints, and the plan counts its bytes.
 ///
@@ -1397,4 +1449,27 @@ fn a_plan_past_the_bound_names_the_last_turn_that_fits() {
     assert_eq!(lines[0]["last_turn"], "t-2");
     assert_eq!(lines[1]["state"], "ready", "{}", lines[1]);
     assert!(lines[1].get("last_turn").is_none());
+}
+
+/// **A plan refuses a run that plays on from another by its own word**, though
+/// everything else a replay asks for is there, and plans the run it was cut
+/// from beside it.
+///
+/// Perturbation: leave the check out and the plan calls it ready, of a stream
+/// that lacks the turns the run was fed, and this fails.
+#[test]
+fn a_plan_refuses_a_run_that_plays_on() {
+    let scratch = Scratch::new();
+    let said = chat();
+    let from = json!({"parent": "s", "run": "elsewhere", "through": 4});
+    let mut cut = said.clone();
+    cut[0].2["lineage"] = json!({"built_from": from});
+    for (said, reason) in [(&said, Value::Null), (&cut, json!("run_plays_on"))] {
+        let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, said)));
+        let made = scratch.write("marks", &marks(&[&record], &[("t-2", "replay", "Robin")]));
+        let (lines, _) = plan(&made, &[&record]);
+        let state = if reason.is_null() { "ready" } else { "refused" };
+        assert_eq!(lines[0]["state"], state, "{}", lines[0]);
+        assert_eq!(lines[0]["reason"], reason, "{}", lines[0]);
+    }
 }

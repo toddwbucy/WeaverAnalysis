@@ -31,6 +31,7 @@ use std::collections::BTreeMap;
 
 use crate::exact::{Json, Members};
 use crate::record::{Event, value_at};
+use crate::refusal::{RECORD_PAST_BOUND, Refusal};
 
 /// One sampled position's columns, keyed by the turn beside the position:
 /// a record holds several brackets and positions repeat across them.
@@ -866,8 +867,12 @@ impl Provenance {
 /// says about the loop and the member, absent where the record predates
 /// the `load` event naming them.
 #[derive(Debug, Default)]
-pub struct Capture {
+pub struct Capture<'a> {
     pub columns: BTreeMap<Key, Vec<Vec<f32>>>,
+    /// What each column came to against another capture's, in place of
+    /// `columns`, where it was gathered beside one ([`Gathering::beside`]).
+    /// **It holds that one too**, so nothing changes it meanwhile.
+    judged: Option<(&'a Capture<'a>, BTreeMap<Key, Judged>)>,
     pub drawn: BTreeMap<Key, u32>,
     /// How many tokens its measurements that read drew, with a column or
     /// without: none where no measurement reads.
@@ -887,13 +892,14 @@ pub struct Capture {
     pub laid: Laid,
 }
 
-impl Capture {
+impl<'a> Capture<'a> {
     /// A copy for a caller that needs to alter one value and compare, the
     /// tests' own use: the columns are the bulk and this clones them, so
     /// it is named for what it costs rather than derived silently.
-    pub fn clone_shallow(&self) -> Capture {
+    pub fn clone_shallow(&self) -> Capture<'a> {
         Capture {
             columns: self.columns.clone(),
+            judged: self.judged.clone(),
             drawn: self.drawn.clone(),
             tokens: self.tokens,
             uneven: self.uneven.clone(),
@@ -909,7 +915,7 @@ impl Capture {
     /// positions gathered for that turn, the output order being the draws'
     /// own order - the same pairing the field's realized rank encodes. A
     /// column that pairs with no drawn token is held and not read.
-    pub fn of(events: &[Event]) -> Capture {
+    pub fn of(events: &[Event]) -> Capture<'a> {
         let mut gathering = Gathering::default();
         for event in events {
             crate::stream::Reader::event(&mut gathering, event);
@@ -931,20 +937,48 @@ impl Capture {
 /// A reader that gathers a [`Capture`] as the events land, holding the
 /// columns and never the record's text.
 #[derive(Default)]
-pub struct Gathering {
-    capture: Capture,
+pub struct Gathering<'a> {
+    capture: Capture<'a>,
+    /// The bytes of the columns held, and the most that may be.
+    held: usize,
+    most: Option<usize>,
     /// The positions gathered for each turn and not yet paired.
     pending: BTreeMap<Option<String>, Vec<u64>>,
 }
 
-impl Gathering {
+impl<'a> Gathering<'a> {
+    /// One that holds at most `most` bytes of columns, and refuses past it.
+    pub fn within(most: usize) -> Self {
+        Self {
+            most: Some(most),
+            ..Self::default()
+        }
+    }
+
+    /// One that holds no column, for the right side of a comparison with
+    /// `left`: of two captures one alone has to be held.
+    pub fn beside(left: &'a Capture<'a>) -> Self {
+        let mut gathering = Self::default();
+        gathering.capture.judged = Some((left, BTreeMap::new()));
+        gathering
+    }
+
+    /// Why no more is read, where the columns passed the bound.
+    pub fn past(&self) -> Option<Refusal> {
+        let most = self.most.filter(|most| self.held > *most)?;
+        let why = format!(
+            "the left record's columns take more than {most} bytes, and at most so many are held at once"
+        );
+        Some(Refusal::of(RECORD_PAST_BOUND, why))
+    }
+
     /// What the events handed on came to.
-    pub fn capture(self) -> Capture {
+    pub fn capture(self) -> Capture<'a> {
         self.capture
     }
 }
 
-impl crate::stream::Reader for Gathering {
+impl crate::stream::Reader for Gathering<'_> {
     fn event(&mut self, event: &Event) -> crate::stream::Step {
         use crate::stream::Step;
         let turn = event.envelope.turn.clone();
@@ -998,10 +1032,20 @@ impl crate::stream::Reader for Gathering {
                 let (Some(position), Some(values)) = (position, values) else {
                     return Step::Continue;
                 };
-                self.capture
-                    .columns
-                    .insert((turn.clone(), position), values);
+                let key = (turn.clone(), position);
                 self.pending.entry(turn).or_default().push(position);
+                if let Some((left, judged)) = &mut self.capture.judged {
+                    let one = judge(&key, left.columns.get(&key), &values);
+                    judged.insert(key, one);
+                    return Step::Continue;
+                }
+                self.held += size(&values);
+                if let Some(old) = self.capture.columns.insert(key, values) {
+                    self.held -= size(&old);
+                }
+                if let Some(past) = self.past() {
+                    return Step::Refuse(past.why);
+                }
             }
             "model.measurement" => {
                 let not_read = &mut self.capture.not_read;
@@ -1054,6 +1098,22 @@ pub enum Comparison {
     /// The two records are not two captures of one run, or one holds
     /// nothing to compare.
     Incomparable { detail: String },
+}
+
+/// What one column of the right capture came to against the left's.
+#[derive(Debug, Clone, PartialEq)]
+enum Judged {
+    /// The left holds none of this key.
+    Alone,
+    /// Every value equal, and how many.
+    Same(usize),
+    Not(Comparison),
+}
+
+/// The bytes that a column's values take.
+fn size(column: &[Vec<f32>]) -> usize {
+    let layer = |layer: &Vec<f32>| layer.capacity() * size_of::<f32>() + size_of::<Vec<f32>>();
+    column.iter().map(layer).sum()
 }
 
 /// Two captures differenced position for position. **Cardinality is
@@ -1268,7 +1328,20 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
     if let Some(detail) = detail {
         return Comparison::Incomparable { detail };
     }
-    if left.columns.is_empty() || right.columns.is_empty() {
+    let judged = match &right.judged {
+        Some((of, judged)) if std::ptr::eq(*of, left) => judged,
+        Some(_) => {
+            return Comparison::Incomparable {
+                detail: "the right record was judged against another than the left".to_string(),
+            };
+        }
+        None => &right
+            .columns
+            .iter()
+            .map(|(key, b)| (key.clone(), judge(key, left.columns.get(key), b)))
+            .collect(),
+    };
+    if left.columns.is_empty() || judged.is_empty() {
         // **A column stands beside a drawn token**, so a record that drew
         // none lost no column, and there is nothing here to compare.
         let detail = match (left.tokens, right.tokens) {
@@ -1297,72 +1370,79 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
             detail: "the token paths differ: these are not two replays of one run".to_string(),
         };
     }
-    let left_keys: Vec<&Key> = left.columns.keys().collect();
-    let right_keys: Vec<&Key> = right.columns.keys().collect();
-    if left_keys != right_keys {
+    if !left.columns.keys().eq(judged.keys()) {
         return Comparison::Incomparable {
             detail: "the sampled positions differ".to_string(),
         };
     }
     let mut values = 0usize;
-    for (key, a) in &left.columns {
-        let b = &right.columns[key];
-        if a.len() != b.len() {
-            return Comparison::Incomparable {
-                detail: format!(
-                    "the layer counts differ at position {}: {} and {}",
-                    key.1,
-                    a.len(),
-                    b.len()
-                ),
-            };
-        }
-        if a.is_empty() {
-            return Comparison::Incomparable {
-                detail: format!("the column at position {} holds no layers", key.1),
-            };
-        }
-        for (layer, (la, lb)) in a.iter().zip(b).enumerate() {
-            if la.len() != lb.len() {
-                return Comparison::Incomparable {
-                    detail: format!(
-                        "the widths differ at position {} layer {layer}: {} and {}",
-                        key.1,
-                        la.len(),
-                        lb.len()
-                    ),
-                };
-            }
-            if la.is_empty() {
-                return Comparison::Incomparable {
-                    detail: format!("the layer {layer} at position {} holds no values", key.1),
-                };
-            }
-            for (x, y) in la.iter().zip(lb) {
-                values += 1;
-                // **The bits, not the values.** Two captures of one run are
-                // the same bytes or they are not: `==` on floats calls
-                // `0.0` and `-0.0` equal though their bits differ, and
-                // calls a `NaN` unequal to its own bit pattern, so an
-                // arithmetic comparison would admit one difference and
-                // invent another. The measurement this bar rests on was
-                // taken over bytes.
-                if x.to_bits() != y.to_bits() {
-                    return Comparison::Diverged {
-                        turn: key.0.clone(),
-                        position: key.1,
-                        layer,
-                        left: *x,
-                        right: *y,
-                    };
-                }
-            }
+    for one in judged.values() {
+        match one {
+            Judged::Same(count) => values += count,
+            Judged::Not(why) => return why.clone(),
+            Judged::Alone => unreachable!("both sides hold the same positions"),
         }
     }
     Comparison::Identical {
         positions: left.columns.len(),
         values,
     }
+}
+
+/// One column of the right capture against the left's of its key.
+fn judge(key: &Key, a: Option<&Vec<Vec<f32>>>, b: &[Vec<f32>]) -> Judged {
+    let Some(a) = a else {
+        return Judged::Alone;
+    };
+    let incomparable = |detail| Judged::Not(Comparison::Incomparable { detail });
+    if a.len() != b.len() {
+        return incomparable(format!(
+            "the layer counts differ at position {}: {} and {}",
+            key.1,
+            a.len(),
+            b.len()
+        ));
+    }
+    if a.is_empty() {
+        return incomparable(format!("the column at position {} holds no layers", key.1));
+    }
+    let mut values = 0usize;
+    for (layer, (la, lb)) in a.iter().zip(b).enumerate() {
+        if la.len() != lb.len() {
+            return incomparable(format!(
+                "the widths differ at position {} layer {layer}: {} and {}",
+                key.1,
+                la.len(),
+                lb.len()
+            ));
+        }
+        if la.is_empty() {
+            return incomparable(format!(
+                "the layer {layer} at position {} holds no values",
+                key.1
+            ));
+        }
+        for (x, y) in la.iter().zip(lb) {
+            values += 1;
+            // **The bits, not the values.** Two captures of one run are
+            // the same bytes or they are not: `==` on floats calls
+            // `0.0` and `-0.0` equal though their bits differ, and
+            // calls a `NaN` unequal to its own bit pattern, so an
+            // arithmetic comparison would admit one difference and
+            // invent another. The measurement this bar rests on was
+            // taken over bytes.
+            if x.to_bits() != y.to_bits() {
+                return Judged::Not(Comparison::Diverged {
+                    turn: key.0.clone(),
+                    position: key.1,
+                    layer,
+                    left: *x,
+                    right: *y,
+                });
+            }
+        }
+    }
+    Judged::Same(values)
 }
 
 /// The two paths one loop file's bytes stood at, for the verdict line of a
