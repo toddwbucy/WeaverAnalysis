@@ -760,7 +760,9 @@ impl Whole {
 /// as of 2026-12-30, since all of them are held at once: the files before any
 /// is opened, and a pipe, which has no size to ask, once it has given more.
 pub fn read_all_uncounted(paths: &[&str], bound: u64) -> Result<Vec<Whole>, Refusal> {
-    let sizes = paths.iter().filter_map(|path| {
+    // `-` is standard input, and a file of that name is not asked for.
+    let files = paths.iter().filter(|path| **path != "-");
+    let sizes = files.filter_map(|path| {
         let held = std::fs::metadata(path).ok()?;
         held.is_file().then_some(held.len())
     });
@@ -779,6 +781,19 @@ pub fn read_all_uncounted(paths: &[&str], bound: u64) -> Result<Vec<Whole>, Refu
         wholes.push(unwrapped(path, bytes, false).map_err(Refusal::record)?);
     }
     Ok(wholes)
+}
+
+/// Whether [`read_all_uncounted`] takes these inputs together, by the bytes
+/// each was read as, **for a verb that names them to a preload**.
+pub fn within<'a>(wholes: impl Iterator<Item = &'a Whole>, bound: u64) -> Result<(), Refusal> {
+    let (paths, sizes): (Vec<&str>, Vec<u64>) = wholes
+        .map(|whole| (whole.entry.path.as_str(), whole.record.bytes))
+        .unzip();
+    let held: u64 = sizes.iter().sum();
+    if held > bound {
+        return Err(past(&paths, &format!("{held} bytes"), bound));
+    }
+    Ok(())
 }
 
 fn past(paths: &[&str], held: &str, bound: u64) -> Refusal {

@@ -626,6 +626,48 @@ fn a_place_that_parted_can_be_drawn() {
     lack(&mute, "no_text");
 }
 
+/// **A measurement takes no output from before the run's `load` or the request
+/// it answers**, since that text is another answer's.
+///
+/// Perturbation: keep the output over either of the two, and this fails.
+#[test]
+fn an_output_left_unmeasured_is_no_later_answer_s() {
+    let (replay, mut record) = pair();
+    worded(&mut record, "t-2");
+    let mut other = replay.clone();
+    let was = std::mem::replace(
+        &mut measured(&mut other, "t-2")["output_tokens"][2],
+        json!(5),
+    );
+    let said = json!({"kind": "token_path", "position": 77, "recorded": was, "recomputed": 5});
+    close(&mut other, json!({"kind": "diverged", "divergence": said}));
+    let place = |record: &[Value], kind: &str| {
+        let of = |line: &Value| line["kind"] == kind && line["turn"] == "t-2";
+        record.iter().position(of).unwrap()
+    };
+    let (request, output) = (
+        place(&record, "model.request"),
+        place(&record, "model.output"),
+    );
+    let mut asked_again = record.clone();
+    let left = asked_again.remove(output);
+    asked_again.insert(request, left);
+    let mut loaded_again = record.clone();
+    let mut load = record[0].clone();
+    assert_eq!(load["kind"], "load");
+    load["payload"] = json!({});
+    loaded_again.insert(output + 1, load);
+    for mut record in [asked_again, loaded_again] {
+        numbered(&mut record);
+        let line = result(&other, &record, "t-2").unwrap();
+        let parted = &line["parted"];
+        assert_eq!(parted["no_words"], json!({"reason": "no_text"}), "{line}");
+        for absent in ["output", "before", "recorded"] {
+            assert!(parted.get(absent).is_none(), "{absent}: {line}");
+        }
+    }
+}
+
 /// **A side that had ended is said**, what went in parts with no words, and so
 /// does the inside of the model.
 ///

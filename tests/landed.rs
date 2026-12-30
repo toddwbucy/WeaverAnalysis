@@ -505,8 +505,8 @@ fn a_crash_that_left_nothing_is_passed_over_and_its_turns_are_said() {
 /// there, saying so. One cut at a turn of the played run is a rebuild of that.
 ///
 /// Perturbation: take its `load` for the agent's in `is_over`, in `lost_turns`
-/// or in the `reset`, end the rebuild with it, or pass it over in silence, and
-/// this fails.
+/// or in the `reset`, end the rebuild with it, pass it over in silence, or say
+/// nothing of one that is picked and still open, and this fails.
 #[test]
 fn a_run_that_plays_on_is_none_of_the_agents_own() {
     let scratch = Scratch::new();
@@ -557,6 +557,12 @@ fn a_run_that_plays_on_is_none_of_the_agents_own() {
     let held = [through("b", 3), through("p", 3)].concat();
     assert_eq!(rebuilt(&[&b_, &p_], &of_p).unwrap(), held);
     assert!(report(&[&b_, &p_], &of_p).get("runs_played_on").is_none());
+    // One that the cut picked may still be written, as any other run.
+    let picked = ("p".to_owned(), false);
+    assert!(open(&[&b_, &p_], &of_p).contains(&picked));
+    let over = p(&json!({"lineage": from})) + &line("p", 4, "unload", None, &json!({}));
+    let over = write("over", &over);
+    assert!(!open(&[&b_, &over], &of_p).contains(&picked));
     let whole = ["--run", "p", "--as", "other"];
     assert_eq!(rebuilt(&[&b_, &p_], &whole).unwrap(), held);
     // Such a `load` names what it holds in `changes` too, as after a crash.
