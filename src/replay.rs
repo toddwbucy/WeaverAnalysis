@@ -184,6 +184,22 @@ fn opening<'a>(own: &[&'a Event]) -> Option<&'a Event> {
     })
 }
 
+/// Whether the model was asked something in `turn`, the last of [`fed`]'s
+/// events. **Its other lines do not count**: a look into the tables crosses, and
+/// so does the message of an ask that was refused, and a replay ends before both.
+pub fn asked(fed: &[&Event], turn: &str) -> Result<(), Refused> {
+    let ask = |event: &&Event| {
+        event.envelope.kind == "model.request" && event.envelope.turn.as_deref() == Some(turn)
+    };
+    if fed.iter().any(ask) {
+        return Ok(());
+    }
+    Err(Refused::of(
+        "not_asked",
+        format!("turn {turn} asked the model for nothing, so there is nothing of it to replay"),
+    ))
+}
+
 /// What a replay that can work holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fits {
@@ -200,12 +216,7 @@ pub struct Fits {
 pub fn fits(fed: &[&Event], turn: &str, destination: &str, bound: usize) -> Result<Fits, Refused> {
     seated(fed).map_err(|why| Refused::of("prompt_not_known", why))?;
     let paired = pairs(fed)?;
-    if !paired.contains_key(turn) {
-        return Err(Refused::of(
-            "not_asked",
-            format!("turn {turn} asked the model for nothing, so there is nothing of it to replay"),
-        ));
-    }
+    asked(fed, turn)?;
     let bytes = size(fed, &paired, turn, destination, bound)?;
     Ok(Fits {
         turns: paired.len(),

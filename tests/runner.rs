@@ -138,6 +138,35 @@ fn the_runner_crosses_whole_beside_stack_and_only_where_the_load_holds_it() {
     }
 }
 
+/// **The load's `shell_con` is the same fact under the program's later name**, and
+/// crosses under the member's own name. A `null` fills nothing. No agent writes
+/// both, and where both stand the later name is taken.
+///
+/// Perturbation: read one of the two names alone, take a `null` for a value, or
+/// take the earlier name first, and this fails.
+#[test]
+fn the_later_name_crosses_as_the_runner() {
+    let scratch = Scratch::new();
+    let old = format!(r#""runner":{RUNNER}"#);
+    let later = RUNNER.replace("b511", "c622");
+    for (load, crosses) in [
+        (format!(r#""shell_con":{later}"#), later.as_str()),
+        (format!(r#"{old},"shell_con":null"#), RUNNER),
+        (format!(r#""runner":null,"shell_con":{later}"#), &later),
+        (format!(r#"{old},"shell_con":{later}"#), &later),
+    ] {
+        let path = scratch.write("later.ndjson", &WITH.replacen(&old, &load, 1));
+        let out = verb(&["signals", &path]);
+        let text = String::from_utf8(out.stdout).unwrap();
+        let summary = text.lines().next().unwrap();
+        let member = format!(r#""runner":{crosses}"#);
+        assert!(summary.contains(&member), "{load}: {summary}");
+        assert!(!summary.contains("shell_con"), "{load}: {summary}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(!said.contains("shell_con"), "{load}: {said}");
+    }
+}
+
 #[test]
 fn no_reading_changes_but_by_the_runner_itself() {
     let scratch = Scratch::new();

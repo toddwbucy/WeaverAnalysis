@@ -148,6 +148,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "reset",
             "runner",
             "schema",
+            "shell_con",
             "stack",
             "state_member",
             "tee",

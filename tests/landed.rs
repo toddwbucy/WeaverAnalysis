@@ -927,7 +927,9 @@ fn the_page_tells_a_play_on_from_a_crash() {
 fn a_run_that_plays_on_is_not_gone_back_into() {
     let every = every_kind();
     let mut lineage = saved("a", 3);
-    let one = load("one", &every, &json!({"lineage": lineage})) + &turns("one", 3);
+    // Its first turn asks the model, without which nothing of it is replayed.
+    let asks = turns("one", 3).replacen("message.user", "model.request", 1);
+    let one = load("one", &every, &json!({"lineage": lineage})) + &asks;
     lineage["built_from"] = json!({"parent": "s", "run": "one", "through": 1});
     let played = json!({"lineage": lineage, "changes": changes("one", 3, 3)});
     let two = one.clone() + &load("two", &every, &played) + &turns("two", 2) + &half("two", 7);
