@@ -791,12 +791,31 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     }
 }
 
+/// One opened input of `read` or `compare`, drained to its end.
+fn drain_input(
+    path: &str,
+    source: Box<dyn std::io::BufRead>,
+    reader: &mut dyn weaver_analysis::Reader,
+) -> Result<weaver_analysis::input::Inputs, String> {
+    match weaver_analysis::input::drain_opened(&[path], vec![source], reader) {
+        (weaver_analysis::Drained::Refused(why), _) => Err(why),
+        (_, inputs) => Ok(inputs),
+    }
+}
+
 fn run_read(trace: &str) -> std::process::ExitCode {
-    let (events, inputs) = match weaver_analysis::input::read_all(&[trace]) {
-        Ok(mut wholes) => {
-            let (events, _) = wholes[0].events();
-            (events, wholes_read(&wholes))
-        }
+    // **The record is drained and not held**: the gate keeps its brackets and
+    // the facts one entry per run.
+    let mut facts = weaver_analysis::header::Facts::default();
+    let mut gate = weaver_analysis::reading::Gate::default();
+    let mut both = weaver_analysis::header::Both {
+        facts: &mut facts,
+        reader: &mut gate,
+    };
+    let drained = weaver_analysis::input::open_all(&[trace])
+        .and_then(|mut sources| drain_input(trace, sources.remove(0), &mut both));
+    let inputs = match drained {
+        Ok(inputs) => inputs,
         Err(why) => {
             eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
             return std::process::ExitCode::FAILURE;
@@ -808,12 +827,12 @@ fn run_read(trace: &str) -> std::process::ExitCode {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }
-    match weaver_analysis::gate(&events) {
+    match gate.gated() {
         Gated::Produces { passes } => {
             let header = weaver_analysis::header::Header::new("read")
                 .inputs(&inputs)
                 .runs(passes.iter().map(|p| p.run.clone()).collect())
-                .facts(&weaver_analysis::header::Facts::of(&events));
+                .facts(&facts);
             for (index, pass) in passes.iter().enumerate() {
                 let line = serde_json::json!({
                         "run": pass.run,
@@ -850,15 +869,32 @@ fn run_read(trace: &str) -> std::process::ExitCode {
 /// certification step 3's own check performed where both records are held,
 /// and what it licenses is the discard.
 fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
-    let mut wholes = match weaver_analysis::input::read_all(&[left, right]) {
-        Ok(wholes) => wholes,
+    // **Neither record is held whole**: each side gathers its capture as it
+    // drains, and the header's facts run over the left and then the right.
+    let mut facts = weaver_analysis::header::Facts::default();
+    let mut a = weaver_analysis::capture::Gathering::default();
+    let mut b = weaver_analysis::capture::Gathering::default();
+    let drained = weaver_analysis::input::open_all(&[left, right]).and_then(|sources| {
+        let mut inputs = weaver_analysis::input::Inputs::default();
+        let sides = [(left, &mut a), (right, &mut b)];
+        for ((path, gathering), source) in sides.into_iter().zip(sources) {
+            let mut both = weaver_analysis::header::Both {
+                facts: &mut facts,
+                reader: gathering,
+            };
+            let one = drain_input(path, source, &mut both)?;
+            inputs.entries.extend(one.entries);
+            inputs.records.extend(one.records);
+        }
+        Ok(inputs)
+    });
+    let inputs = match drained {
+        Ok(inputs) => inputs,
         Err(why) => {
             eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
             return std::process::ExitCode::FAILURE;
         }
     };
-    let ((a_events, _), (b_events, _)) = (wholes[0].events(), wholes[1].events());
-    let inputs = wholes_read(&wholes);
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
     if let Some(why) = inputs.refusal("compare", true) {
@@ -870,15 +906,11 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }
-    let mut facts = weaver_analysis::header::Facts::of(&a_events);
-    for event in &b_events {
-        weaver_analysis::stream::Reader::event(&mut facts, event);
-    }
     let header = weaver_analysis::header::Header::new("compare")
         .inputs(&inputs)
         .facts(&facts);
-    let left = weaver_analysis::Capture::of(&a_events);
-    let right = weaver_analysis::Capture::of(&b_events);
+    let left = a.capture();
+    let right = b.capture();
     // **A verdict over one loop file kept at two paths says so**, per
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two records name one path or no loop file.
