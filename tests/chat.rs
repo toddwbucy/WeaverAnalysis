@@ -2276,3 +2276,29 @@ fn a_run_names_the_runs_its_prompt_is_missing_from() {
     let asked = lines(&chat(&["-", "--run", "r-late", "--brief"], &late));
     assert_eq!(asked[0]["runs_not_held"], json!(["r-one", "r-two"]));
 }
+
+/// **A score is given with its members as the record spelled them**, between
+/// the exchanges since it names no turn, and the page says it in one line.
+///
+/// Perturbation: leave `score` out of the kinds shown, one of its members
+/// out, or out of the page's words, and this fails.
+#[test]
+fn a_score_stands_between_and_is_said() {
+    let held = json!({"predicate": "won", "passed": true,
+        "ratio": {"measured": 3, "denominator": 5}});
+    let record = run("r", &[("", "load", json!({})), ("", "score", held)]);
+    let lines = read(&record);
+    assert_eq!(lines[1]["line"], "between");
+    assert_eq!(
+        lines[1]["step"],
+        json!({"kind": "score", "sequence": "1", "predicate": "won", "passed": true,
+            "ratio": {"measured": 3, "denominator": 5}})
+    );
+    let said = page(&record);
+    assert!(
+        said.contains("\nThe run was scored (won): passed, 3 of 5.\n"),
+        "{said}"
+    );
+    let failed = run("r", &[("", "score", json!({"passed": false}))]);
+    assert!(page(&failed).contains("The run was scored: did not pass."));
+}

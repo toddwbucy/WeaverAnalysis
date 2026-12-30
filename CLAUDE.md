@@ -117,8 +117,10 @@ crate, is there too.
 - The four documents at the top of `docs/` began as byte-identical copies of files that
   also stand in WeaverAgent under `docs/crates/weaver-analysis/` and
   `docs/crates/contracts/`. They have diverged since (#9): acts here edit this
-  repository's copies only. Which copy is authoritative is unruled. Say so in any act
-  that edits one.
+  repository's copies only. **Which copy is authoritative was settled for the two
+  contracts on 2026-12-30**: `weaver-analysis-web-contract` is this repository's, and
+  `weaver-analysis-state-contract` is WeaverAgent's, whose copy the one here follows. For
+  the PRD and the Spec it is not settled. Say in any act that edits one which it is.
 - The Spec's `conforms:` headers and assertion records are kept and not maintained until
   release, per the suite's ruling of 2026-09-27. Files written to the Spec open with
   `//! conforms: analysis-<assertion>` lines naming the claims they are held to.

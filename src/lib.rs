@@ -41,6 +41,8 @@
 
 pub mod acts;
 pub mod bar;
+pub mod branch;
+pub mod calls;
 pub mod capture;
 pub mod cells;
 pub mod changes;
@@ -60,6 +62,7 @@ pub mod lens;
 pub mod lineage;
 pub mod lost;
 pub mod marks;
+pub mod over;
 pub mod page;
 pub mod preload;
 pub mod project;

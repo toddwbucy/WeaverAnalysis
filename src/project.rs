@@ -376,7 +376,7 @@ pub fn distill(
     // rebuild needs no restore to find it.
     if (event.envelope.kind == "message.system" && event.envelope.turn.is_none())
         || event.envelope.kind == "message.restored"
-        || (mode == Mode::Recorded
+        || (mode != Mode::Diagnostic
             && matches!(
                 event.envelope.kind.as_str(),
                 "state.write"
@@ -408,7 +408,7 @@ pub fn distill(
         // lands the store's `turn` row from the pairs, and `conversation`
         // is the marker for that row (`weaver-state-Spec` section 3), not
         // for this floor.
-        let keyed = mode == Mode::Recorded
+        let keyed = mode != Mode::Diagnostic
             && event.envelope.kind == "turn.started"
             && event.payload.as_deref().is_some_and(|p| {
                 ["source", "loop", "conversation"]

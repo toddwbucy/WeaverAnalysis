@@ -42,9 +42,9 @@ use crate::record::{Event, value_at};
 /// `built_from`) choose nothing of the state here.
 #[derive(Deserialize)]
 #[serde(remote = "Self")]
-struct Named {
-    run: String,
-    sequence: u64,
+pub(crate) struct Named {
+    pub(crate) run: String,
+    pub(crate) sequence: u64,
 }
 crate::record::object_only!(Named);
 
@@ -63,7 +63,7 @@ crate::record::object_only!(Changes);
 
 /// What a `load` names as the state it began with: its save point, and the
 /// changes it landed over it.
-fn named(load: &Event) -> Result<(Option<Named>, Option<Named>), String> {
+pub(crate) fn named(load: &Event) -> Result<(Option<Named>, Option<Named>), String> {
     fn read<T: serde::de::DeserializeOwned>(load: &Event, name: &str) -> Result<Option<T>, String> {
         load.payload
             .as_deref()
