@@ -11,7 +11,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::lost::is_loss;
-use crate::project::{cut_through, distill};
+use crate::project::{cut_run, cut_through, distill};
 use crate::record::{Event, value_at};
 use crate::selection::{Election, Mode};
 
@@ -78,6 +78,19 @@ pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Even
         .take_while(|event| event.envelope.turn.as_ref().is_none_or(|turn| *turn == key))
         .find(|event| is_loss(&event.envelope.kind, event.payload.as_deref()));
     fed.extend(follows);
+    Ok(fed)
+}
+
+/// The events a replay of the whole of `run` is fed: its prompt, as [`fed`]
+/// finds it, and every event of its own.
+pub fn fed_whole<'a>(events: &'a [Event], run: &str) -> Result<Vec<&'a Event>, Refused> {
+    let through = cut_run(events, run).map_err(|why| why.to_string())?;
+    let own: Vec<&Event> = through
+        .iter()
+        .filter(|event| event.envelope.run == run)
+        .collect();
+    let mut fed = prompt(events, &own, run)?;
+    fed.extend(own);
     Ok(fed)
 }
 

@@ -86,7 +86,7 @@ pub use lens::{
     rms_epsilon, sha256_hex, sha256_hex_of_file, shards_for, verify_weights,
 };
 pub use project::{
-    CutRefusal, Distillate, ELECTION, cut_through, project, project_as, render_opener,
+    CutRefusal, Distillate, ELECTION, cut_run, cut_through, project, project_as, render_opener,
 };
 pub use reading::{Bracket, Gated, Outcome, RecordKind, brackets, gate, record_kind};
 pub use record::{Envelope, Event, parse_record, value_at};

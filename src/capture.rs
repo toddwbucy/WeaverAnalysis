@@ -910,95 +910,11 @@ impl Capture {
     /// own order - the same pairing the field's realized rank encodes. A
     /// column that pairs with no drawn token is held and not read.
     pub fn of(events: &[Event]) -> Capture {
-        let mut capture = Capture::default();
-        let mut pending: BTreeMap<Option<String>, Vec<u64>> = BTreeMap::new();
+        let mut gathering = Gathering::default();
         for event in events {
-            let turn = event.envelope.turn.clone();
-            match event.envelope.kind.as_str() {
-                // **The load names the loop and the member**, per
-                // `weaver-trace-Spec` section 3 as of 2026-09-03, and a
-                // record naming neither is one whose loop cannot be known.
-                // **A `state_member` that is there and is no boolean is
-                // noted too** ([`read`]), as of 2026-12-24: it read as a load
-                // that does not say whether the member stood, which a later
-                // `load` of a record was passed over for, so the provenance of
-                // an earlier one stood and matched. An absent one and a
-                // `null` say nothing.
-                // **The composer is read whether or not the load says that**,
-                // as of 2026-12-26 on the planning seat's ruling of that date
-                // (this repository's issue #56), and the other way round, so
-                // [`compare`] says what is wrong in either. A `load` that
-                // holds neither, a `null` composer being none, is passed
-                // over for an earlier one, as before. **A composer that is no
-                // `null` is read whatever it names**, `{}` too: the record was
-                // loaded again by a loop nobody named, and the earlier
-                // composer could be a false match.
-                "load" => {
-                    let composer = read::<Json>(event, "composer", &mut capture.not_read);
-                    let state_member =
-                        read::<Option<bool>>(event, "state_member", &mut capture.not_read)
-                            .flatten();
-                    let loops = read::<Json>(event, "loops", &mut capture.not_read);
-                    let provenance = composer.as_ref().and_then(Provenance::of);
-                    if provenance.is_some() || state_member.is_some() {
-                        capture.provenance = provenance;
-                        capture.state_member = state_member;
-                        // **The loops laid are read from the load the
-                        // provenance is read from**, as of 2026-12-24, so
-                        // the two are one load's.
-                        capture.laid = Laid::of(loops.as_ref());
-                    }
-                }
-                // **A column or a measurement whose member does not read is
-                // passed over as before, and noted** ([`read`]), as of
-                // 2026-12-24: two records that each passed over one column
-                // compared over the rest, and were called identical.
-                "residual.column" => {
-                    let not_read = &mut capture.not_read;
-                    // Both are read before either passes the column over, as
-                    // of 2026-12-26: a column with no position left its
-                    // values unread, so values that do not read were not
-                    // noted.
-                    let position = read::<Option<u64>>(event, "position", not_read).flatten();
-                    let values = read::<Option<Vec<Vec<f32>>>>(event, "values", not_read).flatten();
-                    let (Some(position), Some(values)) = (position, values) else {
-                        continue;
-                    };
-                    capture.columns.insert((turn.clone(), position), values);
-                    pending.entry(turn).or_default().push(position);
-                }
-                "model.measurement" => {
-                    let not_read = &mut capture.not_read;
-                    let Some(out) =
-                        read::<Option<Vec<u32>>>(event, "output_tokens", not_read).flatten()
-                    else {
-                        continue;
-                    };
-                    *capture.tokens.get_or_insert(0) += out.len();
-                    let mut positions = pending.remove(&turn).unwrap_or_default();
-                    positions.sort_unstable();
-                    // **A replay writes one column for each drawn token**, so
-                    // another number is a column lost, or one that is not its
-                    // own. A generation that drew nothing has none of either.
-                    if positions.len() != out.len() {
-                        capture.uneven.get_or_insert_with(|| {
-                            format!(
-                                "{} in {} has {} residual columns against {} drawn tokens, so the pair cannot be compared",
-                                event.envelope.kind,
-                                turn.as_ref().map_or("no turn".into(), |t| format!("turn {t}")),
-                                positions.len(),
-                                out.len()
-                            )
-                        });
-                    }
-                    for (position, token) in positions.into_iter().zip(out) {
-                        capture.drawn.insert((turn.clone(), position), token);
-                    }
-                }
-                _ => {}
-            }
+            crate::stream::Reader::event(&mut gathering, event);
         }
-        capture
+        gathering.capture()
     }
 
     /// The positions holding both a column and the token it drew, in
@@ -1009,6 +925,115 @@ impl Capture {
             .filter(|key| self.drawn.contains_key(*key))
             .cloned()
             .collect()
+    }
+}
+
+/// A reader that gathers a [`Capture`] as the events land, holding the
+/// columns and never the record's text.
+#[derive(Default)]
+pub struct Gathering {
+    capture: Capture,
+    /// The positions gathered for each turn and not yet paired.
+    pending: BTreeMap<Option<String>, Vec<u64>>,
+}
+
+impl Gathering {
+    /// What the events handed on came to.
+    pub fn capture(self) -> Capture {
+        self.capture
+    }
+}
+
+impl crate::stream::Reader for Gathering {
+    fn event(&mut self, event: &Event) -> crate::stream::Step {
+        use crate::stream::Step;
+        let turn = event.envelope.turn.clone();
+        match event.envelope.kind.as_str() {
+            // **The load names the loop and the member**, per
+            // `weaver-trace-Spec` section 3 as of 2026-09-03, and a
+            // record naming neither is one whose loop cannot be known.
+            // **A `state_member` that is there and is no boolean is
+            // noted too** ([`read`]), as of 2026-12-24: it read as a load
+            // that does not say whether the member stood, which a later
+            // `load` of a record was passed over for, so the provenance of
+            // an earlier one stood and matched. An absent one and a
+            // `null` say nothing.
+            // **The composer is read whether or not the load says that**,
+            // as of 2026-12-26 on the planning seat's ruling of that date
+            // (this repository's issue #56), and the other way round, so
+            // [`compare`] says what is wrong in either. A `load` that
+            // holds neither, a `null` composer being none, is passed
+            // over for an earlier one, as before. **A composer that is no
+            // `null` is read whatever it names**, `{}` too: the record was
+            // loaded again by a loop nobody named, and the earlier
+            // composer could be a false match.
+            "load" => {
+                let composer = read::<Json>(event, "composer", &mut self.capture.not_read);
+                let state_member =
+                    read::<Option<bool>>(event, "state_member", &mut self.capture.not_read)
+                        .flatten();
+                let loops = read::<Json>(event, "loops", &mut self.capture.not_read);
+                let provenance = composer.as_ref().and_then(Provenance::of);
+                if provenance.is_some() || state_member.is_some() {
+                    self.capture.provenance = provenance;
+                    self.capture.state_member = state_member;
+                    // **The loops laid are read from the load the
+                    // provenance is read from**, as of 2026-12-24, so
+                    // the two are one load's.
+                    self.capture.laid = Laid::of(loops.as_ref());
+                }
+            }
+            // **A column or a measurement whose member does not read is
+            // passed over as before, and noted** ([`read`]), as of
+            // 2026-12-24: two records that each passed over one column
+            // compared over the rest, and were called identical.
+            "residual.column" => {
+                let not_read = &mut self.capture.not_read;
+                // Both are read before either passes the column over, as
+                // of 2026-12-26: a column with no position left its
+                // values unread, so values that do not read were not
+                // noted.
+                let position = read::<Option<u64>>(event, "position", not_read).flatten();
+                let values = read::<Option<Vec<Vec<f32>>>>(event, "values", not_read).flatten();
+                let (Some(position), Some(values)) = (position, values) else {
+                    return Step::Continue;
+                };
+                self.capture
+                    .columns
+                    .insert((turn.clone(), position), values);
+                self.pending.entry(turn).or_default().push(position);
+            }
+            "model.measurement" => {
+                let not_read = &mut self.capture.not_read;
+                let Some(out) =
+                    read::<Option<Vec<u32>>>(event, "output_tokens", not_read).flatten()
+                else {
+                    return Step::Continue;
+                };
+                *self.capture.tokens.get_or_insert(0) += out.len();
+                let mut positions = self.pending.remove(&turn).unwrap_or_default();
+                positions.sort_unstable();
+                // **A replay writes one column for each drawn token**, so
+                // another number is a column lost, or one that is not its
+                // own. A generation that drew nothing has none of either.
+                if positions.len() != out.len() {
+                    self.capture.uneven.get_or_insert_with(|| {
+                        format!(
+                            "{} in {} has {} residual columns against {} drawn tokens, so the pair cannot be compared",
+                            event.envelope.kind,
+                            turn.as_ref().map_or("no turn".into(), |t| format!("turn {t}")),
+                            positions.len(),
+                            out.len()
+                        )
+                    });
+                }
+                for (position, token) in positions.into_iter().zip(out) {
+                    self.capture.drawn.insert((turn.clone(), position), token);
+                }
+            }
+            _ => {}
+        }
+        Step::Continue
     }
 }
 

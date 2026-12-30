@@ -408,6 +408,9 @@ pub enum Line {
         /// that no save point held.
         #[serde(skip_serializing_if = "Option::is_none")]
         changes: Option<Box<RawValue>>,
+        /// The `load`'s own, where the run plays on from a turn of another.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        built_from: Option<Box<RawValue>>,
     },
     Exchange(Box<Exchange>),
     /// What landed in no turn.
@@ -458,6 +461,7 @@ struct Run {
     opened_under: Option<Vec<String>>,
     losses: Losses,
     changes: Option<Box<RawValue>>,
+    built_from: Option<Box<RawValue>>,
 }
 
 /// The conversation, gathered on the drain.
@@ -505,6 +509,11 @@ fn plain(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a value is this word, however the record spells it.
+fn is_word(value: &RawValue, word: &str) -> bool {
+    serde_json::from_str::<String>(value.get()).is_ok_and(|held| held == word)
+}
+
 /// The limit a decode's value names where the loop asked past it:
 /// `{"capped": n}`, and no other member.
 fn cap(value: &RawValue) -> Option<u64> {
@@ -538,8 +547,16 @@ impl Run {
                 .and_then(|p| value_at(p, key))
                 .map(RawValue::to_owned)
         };
-        if line.kind == "load" && self.changes.is_none() {
-            self.changes = spliced("changes").filter(|value| value.get() != "null");
+        if line.kind == "load" {
+            let held = |key| spliced(key).filter(|value| value.get() != "null");
+            self.changes = self.changes.take().or_else(|| held("changes"));
+            let from = "lineage.built_from";
+            self.built_from = self.built_from.take().or_else(|| held(from));
+            for line in &mut self.lines {
+                if let Line::Exchange(held) = line {
+                    held.measured = held.steps.len();
+                }
+            }
         }
         if line.kind == "recall"
             && self.opened_under.is_none()
@@ -714,6 +731,10 @@ impl Run {
         };
         let held = self.exchange(at);
         step.late = held.closed.is_some();
+        // An output that was not measured by then is closed by nothing after.
+        if step.kind == "model.request" {
+            held.measured = held.steps.len();
+        }
         if step.kind == "message.user" {
             let typed = held.request.as_ref();
             let typed = typed.and_then(|v| serde_json::from_str::<String>(v.get()).ok());
@@ -805,7 +826,7 @@ impl Exchange {
     fn judge(&mut self) {
         let is = |step: &Step, kinds: &[&str]| kinds.contains(&step.kind.as_str());
         let failed = |step: &Step| is(step, &["fault", "refusal"]);
-        let clean = self.close.as_ref().is_some_and(|v| v.get() == "\"clean\"");
+        let clean = self.close.as_ref().is_some_and(|v| is_word(v, "clean"));
         let sound = self.whole && clean && !self.steps.iter().any(failed);
         let asked = |step: &Step| is(step, &["model.request", "model.output"]);
         self.model_asked = match self.steps.iter().any(asked) {
@@ -815,10 +836,7 @@ impl Exchange {
         self.unfit();
         for at in 0..self.steps.len() {
             let step = &self.steps[at];
-            if step
-                .member("ask")
-                .is_none_or(|ask| ask.get() != "\"query\"")
-            {
+            if step.member("ask").is_none_or(|ask| !is_word(ask, "query")) {
                 continue;
             }
             let member = |name| step.member("value").and_then(|value| value_at(value, name));
@@ -1018,10 +1036,12 @@ impl Chat {
                         runs_not_held,
                         state_lost,
                         changes,
+                        built_from,
                         ..
                     } => {
                         *runs_not_held = std::mem::take(&mut lacks);
                         *changes = run.changes.take();
+                        *built_from = run.built_from.take();
                         *state_lost = run.losses.loss();
                         *prompt = seated.as_ref().map(|seated| {
                             let of = |sha: &String| Prompt {
@@ -1082,6 +1102,7 @@ impl Reader for Chat {
                 runs_not_held: Vec::new(),
                 state_lost: None,
                 changes: None,
+                built_from: None,
             };
             let mut lines = vec![opened];
             for said in self.early.remove(&line.run).into_iter().flatten() {

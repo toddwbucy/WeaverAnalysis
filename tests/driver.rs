@@ -205,9 +205,61 @@ fn no_kind_crosses_past_the_election() {
     }
     assert_eq!(
         project(&parse_record(SOURCE)).len(),
-        10,
-        "one load, the prefix, two turns' messages, two requests, two measurements"
+        12,
+        "one load, the prefix, two turns' messages, requests, outputs and measurements"
     );
+    // Of an answer the size of its context crosses, and none of its text.
+    let output = project(&parse_record(SOURCE))
+        .iter()
+        .map(|distillate| serde_json::from_str(distillate.frame()).unwrap())
+        .find(|frame: &serde_json::Value| frame["envelope"]["kind"] == "model.output")
+        .expect("an output crossed");
+    let pairs = output["pairs"].as_object().unwrap();
+    assert!(pairs["capacity"].is_u64() && pairs.len() == 1, "{output}");
+}
+
+/// **The engine's name and build cross, and what a loop asked for by name**,
+/// and none of what stands beside either. A record that names no engine gives
+/// the pairs it has.
+///
+/// Perturbation: leave any of the four out of the election, or elect the whole
+/// member that holds it, and this fails.
+#[test]
+fn a_replay_is_told_the_engine_and_the_asks() {
+    let engine = r#"{"backend":"b","mechanism":"m","build":{"ggml_version":"1","ggml_commit":"c","libraries":[1]}}"#;
+    let with = |engine: &str| format!(r#"{{"model":"m","output_tokens":[1]{engine}}}"#);
+    let record = [
+        line(
+            "r",
+            1,
+            "model.measurement",
+            Some("t-1"),
+            &with(&format!(r#","engine":{engine}"#)),
+        ),
+        line(
+            "r",
+            2,
+            "loop.ask",
+            Some("t-1"),
+            r#"{"ask":"recall","value":{"words":"private"}}"#,
+        ),
+        line("r", 3, "model.measurement", Some("t-2"), &with("")),
+    ]
+    .concat();
+    let pairs: Vec<serde_json::Value> = project(&parse_record(&record))
+        .iter()
+        .map(|one| serde_json::from_str::<serde_json::Value>(one.frame()).unwrap()["pairs"].clone())
+        .collect();
+    let drawn = serde_json::json!({"model": "m", "output_tokens": [1]});
+    let mut told = drawn.clone();
+    for (path, value) in [
+        ("engine.backend", "b"),
+        ("engine.build.ggml_version", "1"),
+        ("engine.build.ggml_commit", "c"),
+    ] {
+        told[path] = value.into();
+    }
+    assert_eq!(pairs, [told, serde_json::json!({"ask": "recall"}), drawn]);
 }
 
 /// **The projection splices verbatim.** Values a re-encoding would change -
@@ -256,10 +308,12 @@ fn distillates_leave_in_landing_order() {
             "message.system",
             "message.user",
             "model.request",
+            "model.output",
             "model.measurement",
             "message.assistant",
             "message.user",
             "model.request",
+            "model.output",
             "model.measurement",
             "message.assistant",
         ],
@@ -286,7 +340,7 @@ fn the_seal_is_an_empty_object_on_its_own_line() {
     }
     let text = String::from_utf8(wire).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 12, "opener, ten distillates, the seal");
+    assert_eq!(lines.len(), 14, "opener, twelve distillates, the seal");
     assert_eq!(*lines.last().unwrap(), "{}", "the seal's one spelling");
     let opener: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(opener["session"], "s-karl-1", "the election opens the flow");
@@ -779,6 +833,56 @@ fn effective_rules_ignore_only_irrelevant_order_and_the_cut_bounds_evidence() {
     assert_eq!(report["preloaded"], 6);
 }
 
+/// **A record past the bound is refused with a word**, and one that does not
+/// open with another. The file is a hole and holds nothing on the disk.
+///
+/// Perturbation: raise the bound, or leave either word out, and this fails.
+#[test]
+fn a_preload_refuses_a_record_past_its_bound() {
+    let door = Door::new();
+    let path = door.dir.join("large");
+    let ask = |held: Option<u64>| {
+        if let Some(held) = held {
+            std::fs::File::create(&path).unwrap().set_len(held).unwrap();
+        }
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+            .args(["preload".as_ref(), path.as_os_str(), "-".as_ref()])
+            .output()
+            .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        serde_json::from_slice::<serde_json::Value>(&out.stderr).unwrap()
+    };
+    assert_eq!(ask(None)["reason"], "record_not_read");
+    let refusal = ask(Some(268_435_457));
+    assert_eq!(refusal["reason"], "record_past_bound");
+    let why = refusal["analysis_refusal"].as_str().unwrap();
+    assert!(why.contains("large holds 268435457 bytes"), "{why}");
+    assert!(why.contains("at most 268435456 bytes"), "{why}");
+}
+
+/// **`-` is standard input, whatever file of that name stands there**, so the
+/// size of that file is not asked.
+///
+/// Perturbation: ask the size of every operand, and this fails.
+#[test]
+fn a_file_named_as_standard_input_is_not_measured() {
+    let door = Door::new();
+    let file = std::fs::File::create(door.dir.join("-")).unwrap();
+    file.set_len(268_435_457).unwrap();
+    let record = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/serving-source.ndjson"
+    );
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["preload", "-", "-"])
+        .current_dir(&door.dir)
+        .stdin(std::fs::File::open(record).unwrap())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && !out.stdout.is_empty(), "{said}");
+}
+
 /// Report assertions use independently stated expectations for BOTH modes;
 /// falsifying any member fails here even if the wire is otherwise valid.
 #[test]
@@ -787,7 +891,9 @@ fn the_report_names_the_selection_that_crossed() {
     let diagnostic = serde_json::json!({"all_kinds":false,"keys":[
         {"kind":"load","paths":["tee","turn_context"]},
         {"kind":"model.request","paths":["rendered","template","sampling"]},
-        {"kind":"model.measurement","paths":["input_tokens","output_tokens","model","weights_hash"]},
+        {"kind":"model.measurement","paths":["input_tokens","output_tokens","model","weights_hash","engine.backend","engine.build.ggml_version","engine.build.ggml_commit"]},
+        {"kind":"model.output","paths":["capacity"]},
+        {"kind":"loop.ask","paths":["ask"]},
         {"kind":"message.system","paths":["role","content"]},
         {"kind":"message.user","paths":["role","content"]},
         {"kind":"message.assistant","paths":["role","content"]},
@@ -809,9 +915,11 @@ fn the_report_names_the_selection_that_crossed() {
         ),
     ] {
         let (wire, report) = Door::loaded(&selection_record(RAW_RULE, "r-one"), &args);
+        let stream: String = wire.iter().map(|frame| format!("{frame}\n")).collect();
+        let sha = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&stream));
         assert_eq!(
             report,
-            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true,"feeds":[{"form":"record"}]})
+            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true,"bytes":stream.len(),"sha256":sha,"feeds":[{"form":"record"}]})
         );
         let opener: serde_json::Value = serde_json::from_str(&wire[0]).unwrap();
         assert_eq!(
@@ -1320,6 +1428,16 @@ fn the_rebuild_refuses_a_lineage_the_record_does_not_hold() {
             "{head}{}",
             tail(
                 r#"{"save_point":"sp","run":"elsewhere","sequence":1,"turn":1,"named_at_restore":false,"built_from":{"parent":"other","run":"elsewhere","through":1}}"#
+            )
+        ),
+        &["--through", "r-b:1", "--as", "branch"],
+        "does not hold",
+    );
+    Door::refuses(
+        &format!(
+            "{head}{}",
+            tail(
+                r#"{"save_point":"sp","run":"elsewhere","sequence":1,"turn":1,"named_at_restore":false}"#
             )
         ),
         &[],

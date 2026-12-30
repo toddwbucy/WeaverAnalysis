@@ -497,6 +497,104 @@ fn a_crash_that_left_nothing_is_passed_over_and_its_turns_are_said() {
     }
 }
 
+/// **A run that plays on from another says nothing of what became of it**, and
+/// is none of the agent's own. A crashed run it was cut from is not over by it,
+/// nor are that run's later turns lost, and a rebuild goes on as if it were not
+/// there, saying so. One cut at a turn of the played run is a rebuild of that.
+///
+/// Perturbation: take its `load` for the agent's in `is_over`, in `lost_turns`
+/// or in the `reset`, end the rebuild with it, pass it over in silence, or say
+/// nothing of one that is picked and still open, and this fails.
+#[test]
+fn a_run_that_plays_on_is_none_of_the_agents_own() {
+    let scratch = Scratch::new();
+    let every = every_kind();
+    let write = |name: &str, record: &str| scratch.write(name, record);
+    let mut from = saved("b", 3);
+    from["built_from"] = json!({"parent": "s", "run": "b", "through": 1});
+    let reset = json!({"prior_run": "b", "reason": "no-clean-unload"});
+    let b = load("b", &every, &json!({})) + &turns("b", 2) + &half("b", 7);
+    let p = |named: &Value| load("p", &every, named) + &turns("p", 1);
+    let cut = p(&json!({"lineage": from}));
+    let d = load(
+        "d",
+        &every,
+        &json!({"changes": changes("b", 6, 6), "reset": reset}),
+    );
+    let d = d + &turns("d", 1);
+
+    let ahead = [through("b", 6), through("d", 3)].concat();
+    let (b_, p_, d_) = (write("b", &b), write("p", &cut), write("d", &d));
+    for files in [[&b_, &p_, &d_], [&b_, &d_, &p_]] {
+        let files = files.map(String::as_str);
+        assert_eq!(rebuilt(&files, &[]).unwrap(), ahead, "{files:?}");
+        assert_eq!(lost(&files, &[]), []);
+        assert_eq!(report(&files, &[])["runs_played_on"], json!(["p"]));
+    }
+    // One cut past what the agent went on with keeps no turn from being lost.
+    let mut later = saved("b", 6);
+    later["built_from"] = json!({"parent": "s", "run": "b", "through": 2});
+    let later = write("later", &p(&json!({"lineage": later})));
+    let short = json!({"changes": changes("b", 3, 3), "reset": reset});
+    let short = write("short", &(load("d", &every, &short) + &turns("d", 1)));
+    let gone = [("b".to_owned(), "t-2".to_owned())];
+    assert_eq!(lost(&[&b_, &later, &short], &[]), gone);
+    // Nothing but the run played on names the crashed one, so it stays open.
+    let named = json!({"lineage": from, "reset": reset});
+    let named = write("named", &p(&named));
+    for played in [&p_, &named] {
+        let files = [b_.as_str(), played.as_str()];
+        assert_eq!(rebuilt(&files, &[]).unwrap(), through("b", 8));
+        assert_eq!(lost(&files, &[]), []);
+        assert_eq!(report(&files, &[])["runs_open"][0]["run"], "b");
+        let open = write("open", &run_file(&b, false));
+        let refused = rebuilt(&[&open, played], &[]).unwrap_err();
+        assert!(refused.contains("end"), "{refused}");
+    }
+    let of_p = ["--through", "p:1", "--as", "other"];
+    let held = [through("b", 3), through("p", 3)].concat();
+    assert_eq!(rebuilt(&[&b_, &p_], &of_p).unwrap(), held);
+    assert!(report(&[&b_, &p_], &of_p).get("runs_played_on").is_none());
+    // One that the cut picked may still be written, as any other run.
+    let picked = ("p".to_owned(), false);
+    assert!(open(&[&b_, &p_], &of_p).contains(&picked));
+    let over = p(&json!({"lineage": from})) + &line("p", 4, "unload", None, &json!({}));
+    let over = write("over", &over);
+    assert!(!open(&[&b_, &over], &of_p).contains(&picked));
+    let whole = ["--run", "p", "--as", "other"];
+    assert_eq!(rebuilt(&[&b_, &p_], &whole).unwrap(), held);
+    // Such a `load` names what it holds in `changes` too, as after a crash.
+    let mut over = saved("a", 3);
+    over["built_from"] = from["built_from"].clone();
+    let named = json!({"lineage": over, "changes": changes("b", 3, 3)});
+    let record = saved_then_crashed() + &p(&named);
+    let held = [through("a", 3), through("b", 3), through("p", 3)].concat();
+    let record = write("landed", &record);
+    assert_eq!(rebuilt(&[&record], &whole).unwrap(), held);
+
+    // `chat` names what a run was cut from, as its `load` spells it.
+    let (said, _, _) = ask(&["chat", &b_, &p_, "--brief"]);
+    let said = said.lines().map(|line| serde_json::from_str(line).unwrap());
+    let runs: Vec<Value> = said.filter(|line: &Value| line["line"] == "run").collect();
+    assert!(runs[0].get("built_from").is_none());
+    assert_eq!(runs[1]["built_from"], from["built_from"]);
+}
+
+/// **The report says what the stream is**, its size and its digest, for whoever
+/// carries it on.
+///
+/// Perturbation: leave the opener or the seal out of either, and this fails.
+#[test]
+fn a_preload_reports_the_size_and_digest_of_its_stream() {
+    let scratch = Scratch::new();
+    let record = scratch.write("record", &saved_then_crashed());
+    let (stream, _, well) = ask(&["preload", &record, "-"]);
+    assert!(well);
+    let report = report(&[&record], &[]);
+    assert_eq!(report["bytes"], stream.len());
+    assert_eq!(report["sha256"], format!("{:x}", Sha256::digest(&stream)));
+}
+
 /// **A run that nothing proves over is said to be open, and no turn of it to be
 /// lost**: a bare record may be of a run still being written, given before an
 /// older one or as the last, or of a crash whose `reset` names another run. A

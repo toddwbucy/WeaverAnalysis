@@ -39,7 +39,28 @@ pub const ELECTION: &[ElectedKind] = &[
     },
     ElectedKind {
         kind: "model.measurement",
-        paths: &["input_tokens", "output_tokens", "model", "weights_hash"],
+        paths: &[
+            "input_tokens",
+            "output_tokens",
+            "model",
+            "weights_hash",
+            // The engine that drew them, as of 2026-12-30.
+            "engine.backend",
+            "engine.build.ggml_version",
+            "engine.build.ggml_commit",
+        ],
+    },
+    // **The size of the context that the source ran in**, as of 2026-12-30,
+    // since a declaration changed since then would replay it in another.
+    ElectedKind {
+        kind: "model.output",
+        paths: &["capacity"],
+    },
+    // **What a loop asked for**, as of 2026-12-30, by name alone: one that
+    // cleared the context and asked for no recall owes none.
+    ElectedKind {
+        kind: "loop.ask",
+        paths: &["ask"],
     },
     // **The four message kinds with `role` and `content`**, per Spec
     // section 3 as of 2026-09-06 and issue #432: a session standing from a
@@ -160,6 +181,14 @@ pub fn cut_through<'a>(
             turn,
         })?;
     Ok(&events[..=close])
+}
+
+/// Every event of the record through the last one of `run`, per Spec section 4
+/// as of 2026-12-30: one run picked out of a record that holds many, whole.
+pub fn cut_run<'a>(events: &'a [Event], run: &str) -> Result<&'a [Event], CutRefusal> {
+    let last = events.iter().rposition(|event| event.envelope.run == run);
+    let last = last.ok_or_else(|| CutRefusal::RunNotHeld(run.to_string()))?;
+    Ok(&events[..=last])
 }
 
 /// The opener's frame: the election whole, with the session it declares

@@ -11,6 +11,8 @@
 //! agent's trace streams out of its admin service to Weaver Web, and the
 //! declaration grammar dropped the table (WeaverAgent act S).
 
+use serde_json::value::RawValue;
+
 use crate::record::{Event, value_at};
 
 /// The analyst's three inputs, the charter's exceptions each for its own
@@ -79,6 +81,69 @@ fn one_value(
         }
     }
     held.ok_or(DeriveRefusal::MemberAbsent { member })
+}
+
+/// The members [`derive`] reads, by the kind that holds them.
+const READ: &[(&str, &[&str])] = &[
+    ("model.measurement", &["model"]),
+    ("model.request", &["sampling.seed", "stop.max_tokens"]),
+    ("model.output", &["capacity"]),
+];
+
+/// The events that decide a derivation, gathered from a drain: **of each run
+/// the first event, and the first to hold each value that is read**, with that
+/// value alone for its payload, and each event of the turn a cut names. An
+/// event left out says nothing that one before it did not, so [`derive`] and
+/// the cut answer over these as over the whole record.
+#[derive(Default)]
+pub struct Gathered {
+    /// The run and the turn's name of a cut.
+    turn: Option<(String, String)>,
+    seen: std::collections::HashSet<(String, String, String)>,
+    pub events: Vec<Event>,
+}
+
+impl Gathered {
+    pub fn through(turn: Option<(&str, u64)>) -> Self {
+        Self {
+            turn: turn.map(|(run, turn)| (run.to_owned(), format!("t-{turn}"))),
+            ..Self::default()
+        }
+    }
+}
+
+impl crate::stream::Reader for Gathered {
+    fn event(&mut self, event: &Event) -> crate::stream::Step {
+        let envelope = &event.envelope;
+        let mut new = |what: String| {
+            let of = (envelope.session.clone(), envelope.run.clone(), what);
+            self.seen.insert(of)
+        };
+        let mut kept = new(String::new());
+        let mut members = Vec::new();
+        let read = READ.iter().find(|(kind, _)| *kind == envelope.kind);
+        for path in read.map_or(&[][..], |(_, paths)| paths) {
+            let value = event.payload.as_deref().and_then(|p| value_at(p, path));
+            let Some(value) = value.filter(|value| new(format!("{path} {}", value.get()))) else {
+                continue;
+            };
+            kept = true;
+            members.push(match path.split_once('.') {
+                Some((outer, inner)) => format!(r#""{outer}":{{"{inner}":{value}}}"#),
+                None => format!(r#""{path}":{value}"#),
+            });
+        }
+        kept |= self.turn.as_ref().is_some_and(|(run, turn)| {
+            *run == envelope.run && envelope.turn.as_ref() == Some(turn)
+        });
+        if kept {
+            self.events.push(Event {
+                envelope: envelope.clone(),
+                payload: RawValue::from_string(format!("{{{}}}", members.join(","))).ok(),
+            });
+        }
+        crate::stream::Step::Continue
+    }
 }
 
 /// The derived declaration, as the TOML the operator loads, per

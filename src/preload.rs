@@ -24,7 +24,44 @@
 
 use std::io::Write;
 
+use sha2::{Digest, Sha256};
+
 use crate::project::Distillate;
+
+/// A sink that knows what went through it, so that whoever carries the stream
+/// can say what it carries before the first byte of it.
+pub struct Told<W> {
+    sink: W,
+    sha: Sha256,
+    pub bytes: u64,
+}
+
+impl<W: Write> Told<W> {
+    pub fn new(sink: W) -> Self {
+        Self {
+            sink,
+            sha: Sha256::new(),
+            bytes: 0,
+        }
+    }
+
+    pub fn sha256(&self) -> String {
+        format!("{:x}", self.sha.clone().finalize())
+    }
+}
+
+impl<W: Write> Write for Told<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let written = self.sink.write(bytes)?;
+        self.sha.update(&bytes[..written]);
+        self.bytes += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.sink.flush()
+    }
+}
 
 /// The standing preload: the opener has crossed and distillates may follow.
 /// Constructed only by [`open`], which consumes the sink, and consumed by

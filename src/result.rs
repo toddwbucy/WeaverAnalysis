@@ -7,9 +7,11 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
+use crate::unsure::{NO_LENGTHS, NO_TEXT, NOT_FITTING, Written, written};
 
 /// What became of the replay, with the sentence a person reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -70,6 +72,94 @@ pub struct Differed {
     pub layer: Option<u64>,
 }
 
+/// What became of one turn in the replay. **A word for a page to act on**, and
+/// no sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Came {
+    Same,
+    Differed,
+    /// The replay ended inside it, and what it holds of it is the same.
+    NotWhole,
+    NotReached,
+    NotAsked,
+}
+
+/// One turn of the run, up to the one asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Turn {
+    pub turn: String,
+    pub state: Came,
+}
+
+/// Why something is absent, as a word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Lack {
+    pub reason: &'static str,
+}
+
+/// The place where the replay parted, for a page to draw. **Every word of it is
+/// the record's but `replayed`**, since a replay feeds the recorded piece
+/// whatever it chose, and its own text is the recorded text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Parted {
+    pub turn: String,
+    /// `answer`, `input` or `inside`.
+    pub what: &'static str,
+    /// The sequence of the `model.output` that the answer stands in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// The place in the pieces of the part, from 0, and how many the record
+    /// holds there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub piece: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pieces: Option<usize>,
+    /// The recorded text up to the place, and the piece that stood there: of
+    /// several that share a character, all of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recorded: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_words: Option<Lack>,
+    /// The piece the replay chose, by its own close.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replayed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_replayed: Option<Lack>,
+    /// The side that had ended there: `recorded` or `replayed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<u64>,
+}
+
+/// The text of one recorded generation, as its output and its measurement
+/// hold it.
+#[derive(Debug, Default)]
+struct Output {
+    sequence: Option<String>,
+    text: Option<String>,
+    lengths: Option<Box<RawValue>>,
+}
+
+impl Output {
+    /// The text before a token, and the part that the token wrote, which is
+    /// empty past the last.
+    fn at(&self, token: usize, of: usize) -> Result<(String, String), &'static str> {
+        let lengths = self.lengths.as_ref().ok_or(NO_LENGTHS.reason)?;
+        let text = self.text.as_ref().ok_or(NO_TEXT.reason)?;
+        let lengths: Vec<usize> =
+            serde_json::from_str(lengths.get()).map_err(|_| NOT_FITTING.reason)?;
+        let parts = written(text, &lengths, &vec![0.0; of]).ok_or(NOT_FITTING.reason)?;
+        let ends = |part: &&Written| part.token + part.tokens <= token;
+        let before: String = parts.iter().take_while(ends).map(|p| &*p.text).collect();
+        let part = parts.iter().find(|part| !ends(part));
+        Ok((before, part.map_or(String::new(), |part| part.text.clone())))
+    }
+}
+
 /// The replay's result, held to the run it replayed.
 #[derive(Debug, Clone, Serialize)]
 pub struct Held {
@@ -83,8 +173,12 @@ pub struct Held {
     /// turn's close.
     pub generations: usize,
     pub of: usize,
+    /// Every turn of the run up to the one asked for, in order.
+    pub turns: Vec<Turn>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub differed: Option<Differed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parted: Option<Parted>,
     /// Why it stopped, the replay's own word and what stood beside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -140,6 +234,11 @@ pub struct Recorded {
     turn: String,
     closed: bool,
     generations: Vec<Generation>,
+    /// The run's turns in order, and beside each generation its text.
+    turns: Vec<String>,
+    outputs: Vec<Output>,
+    /// The output that no measurement has closed yet, with its turn.
+    written: Option<(Option<String>, Output)>,
     /// The first of them that does not read. It is said by [`held`], since
     /// this reader stands beside another whose refusals come first.
     unread: Option<String>,
@@ -152,6 +251,9 @@ impl Recorded {
             turn: turn.to_owned(),
             closed: false,
             generations: Vec::new(),
+            turns: Vec::new(),
+            outputs: Vec::new(),
+            written: None,
             unread: None,
         }
     }
@@ -166,8 +268,38 @@ impl Reader for Recorded {
         if envelope.kind == "turn.closed" {
             self.closed = envelope.turn.as_ref() == Some(&self.turn);
         }
+        if let Some(turn) = &envelope.turn
+            && !self.turns.contains(turn)
+        {
+            self.turns.push(turn.clone());
+        }
+        // An output that was not measured by then is closed by nothing after.
+        if matches!(envelope.kind.as_str(), "load" | "model.request") {
+            self.written = None;
+        }
+        let member = |name| value_at(event.payload.as_deref()?, name);
+        if envelope.kind == "model.output" {
+            let text = member("emission").and_then(|text| serde_json::from_str(text.get()).ok());
+            let output = Output {
+                sequence: Some(envelope.sequence.clone()),
+                text,
+                lengths: None,
+            };
+            self.written = Some((envelope.turn.clone(), output));
+        }
+        let held = self.generations.len();
         if let Step::Refuse(why) = measured(event, &mut self.generations) {
             self.unread.get_or_insert(why);
+        }
+        if self.generations.len() > held {
+            let own = self
+                .written
+                .take()
+                .filter(|(turn, _)| *turn == envelope.turn);
+            self.outputs.push(Output {
+                lengths: member("output_token_bytes").map(ToOwned::to_owned),
+                ..own.map_or(Output::default(), |(_, output)| output)
+            });
         }
         Step::Continue
     }
@@ -259,6 +391,8 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
         run,
         turn,
         generations: recorded,
+        turns,
+        outputs,
         ..
     } = recorded;
     if recorded.last().is_none_or(|last| last.turn != turn) {
@@ -311,6 +445,8 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
     let (mut within, mut before) = (0, None);
     // How many generations showed that the two belong together.
     let mut shown = 0;
+    // How many came out the same from their first token to their last.
+    let mut same = 0;
     for (at, (was, came)) in recorded.iter().zip(&replayed).enumerate() {
         within = if before == Some(&was.turn) {
             within + 1
@@ -334,6 +470,7 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
                 return Err(other(within, &was.turn, what));
             }
         }
+        same = at + 1;
         for (part, was_part, came_part) in [
             ("input", &was.input, &came.input),
             ("output", &was.output, &came.output),
@@ -341,6 +478,7 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
             let Some(token) = parts(was_part, came_part) else {
                 continue;
             };
+            same = at;
             let (a, b) = (was_part.get(token).copied(), came_part.get(token).copied());
             // A replay that was cut off may hold the beginning of its last
             // answer, and one that differed parts where its close says. **The
@@ -375,6 +513,76 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
         );
     }
 
+    // The replay closes at the generation where it parted, so that is its last.
+    let at = replayed.len().checked_sub(1).filter(|_| said.is_some());
+    let parted = at.zip(differed.as_ref()).map(|(at, place)| {
+        let turn = recorded[at].turn.clone();
+        let Some((part, token)) = place.part.zip(place.token) else {
+            return Parted {
+                turn,
+                what: "inside",
+                layer: place.layer,
+                ..Parted::default()
+            };
+        };
+        let pieces = match part {
+            "input" => recorded[at].input.len(),
+            _ => recorded[at].output.len(),
+        };
+        let mut parted = Parted {
+            turn,
+            what: "input",
+            piece: Some(token),
+            pieces: Some(pieces),
+            ended: match (place.recorded, place.recomputed) {
+                (None, _) => Some("recorded"),
+                (_, None) => Some("replayed"),
+                _ => None,
+            },
+            ..Parted::default()
+        };
+        if part == "input" {
+            return parted;
+        }
+        parted.what = "answer";
+        parted.output = outputs[at].sequence.clone();
+        let text = |name: &str| said.and_then(|said| Some(said[name].as_str()?.to_owned()));
+        match outputs[at].at(token, pieces) {
+            Ok((before, piece)) => {
+                parted.before = Some(before);
+                parted.recorded = place.recorded.map(|_| piece);
+            }
+            Err(reason) => {
+                parted.no_words = Some(Lack { reason });
+                parted.recorded = text("recorded_text").filter(|_| place.recorded.is_some());
+            }
+        }
+        if place.recomputed.is_some() {
+            parted.replayed = text("recomputed_text");
+            let lack = Lack {
+                reason: "not_in_record",
+            };
+            parted.no_replayed = parted.replayed.is_none().then_some(lack);
+        }
+        parted
+    });
+    let of_turn = |turn: String| {
+        let own = |one: &Generation| one.turn == turn;
+        let state = if !recorded.iter().any(own) {
+            Came::NotAsked
+        } else if parted.as_ref().is_some_and(|parted| parted.turn == turn) {
+            Came::Differed
+        } else if recorded[same..].iter().all(|one| !own(one)) {
+            Came::Same
+        } else if replayed[..shown].iter().any(own) {
+            Came::NotWhole
+        } else {
+            Came::NotReached
+        };
+        Turn { turn, state }
+    };
+    let turns = turns.into_iter().map(of_turn).collect();
+
     let reason = part_of("reason").filter(|_| state == State::Stopped);
     let mut beside = reason.and_then(Value::as_object).cloned();
     if let Some(beside) = &mut beside {
@@ -393,7 +601,9 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
         reader_elected: open.reader_elected,
         generations: replayed.len(),
         of: recorded.len(),
+        turns,
         differed,
+        parted,
         reason: reason
             .and_then(|reason| reason["kind"].as_str())
             .map(str::to_owned),

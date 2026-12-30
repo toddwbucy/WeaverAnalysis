@@ -106,26 +106,33 @@ pub struct Prepared<'a> {
     pub mode: Mode,
 }
 
-/// Complete semantic preflight before the composition root can dial. The cut
+/// Complete semantic preflight before the composition root can dial. **A cut
+/// names a run, and a turn of it or none**, which is the run whole. It
 /// bounds session and rule evidence; diagnostic mode does not manufacture a
 /// missing source rule, but carries that absence onward for certification.
 pub fn preflight<'a>(
     events: &'a [Event],
     diagnostic: bool,
     destination: Option<&'a str>,
-    through: Option<(&str, u64)>,
+    cut: Option<(&str, Option<u64>)>,
 ) -> Result<Prepared<'a>, String> {
     // **A diagnostic cut is what a replay of that turn is fed**, per Spec
     // section 15: one run, and the prompt it opened under.
-    let (events, replayed) = match through {
-        Some((run, turn)) if diagnostic => (
-            events,
-            Some(crate::replay::fed(events, run, turn).map_err(|refused| refused.why)?),
-        ),
-        Some((run, turn)) => (
-            crate::project::cut_through(events, run, turn).map_err(|why| why.to_string())?,
-            None,
-        ),
+    let (events, replayed) = match cut {
+        Some((run, turn)) if diagnostic => {
+            let fed = match turn {
+                Some(turn) => crate::replay::fed(events, run, turn),
+                None => crate::replay::fed_whole(events, run),
+            };
+            (events, Some(fed.map_err(|refused| refused.why)?))
+        }
+        Some((run, turn)) => {
+            let prefix = match turn {
+                Some(turn) => crate::project::cut_through(events, run, turn),
+                None => crate::project::cut_run(events, run),
+            };
+            (prefix.map_err(|why| why.to_string())?, None)
+        }
         None => (events, None),
     };
     let selected = replayed.unwrap_or_else(|| events.iter().collect());
@@ -145,7 +152,7 @@ pub fn preflight<'a>(
     if destination == Some("") {
         return Err("the destination must be nonempty".into());
     }
-    if (diagnostic || through.is_some()) && (destination.is_none() || destination == Some(source)) {
+    if (diagnostic || cut.is_some()) && (destination.is_none() || destination == Some(source)) {
         return Err(
             "diagnostic projection and a cut require --as distinct from the source session".into(),
         );
@@ -156,6 +163,11 @@ pub fn preflight<'a>(
     let (events, election, mode) = if diagnostic {
         (selected, Election::diagnostic(), Mode::Diagnostic)
     } else {
+        // A cut names its run. Without one the rebuild is of the agent.
+        let events = match cut {
+            Some(_) => events,
+            None => crate::lineage::own(events),
+        };
         let chain = crate::lineage::chain(events)?;
         crate::clear::check(events, &chain)?;
         let (election, without) = recorded(&chain)?;

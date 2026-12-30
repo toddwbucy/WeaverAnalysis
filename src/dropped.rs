@@ -1639,6 +1639,12 @@ mod tests {
                 .find(|(known, _)| *known == kind)
                 .is_some_and(|(_, members)| matches!(place(members, path), Place::Known))
         };
+        // One known whole is known in each of its members, which are not
+        // walked: `engine` holds `engine.backend`.
+        let known = |kind: &str, path: &str| {
+            let above = path.match_indices('.').map(|(at, _)| &path[..at]);
+            above.chain([path]).any(|path| known(kind, path))
+        };
         for elected in crate::project::ELECTION {
             for path in elected.paths {
                 assert!(known(elected.kind, path), "{} {path}", elected.kind);

@@ -71,6 +71,22 @@ fn measured<'a>(replay: &'a mut [Value], turn: &str) -> &'a mut Value {
     &mut replay.iter_mut().find(of).unwrap()["payload"]
 }
 
+/// The lines numbered on from the first, as no line was lost.
+fn numbered(lines: &mut [Value]) {
+    for (at, line) in lines.iter_mut().enumerate() {
+        line["sequence"] = at.to_string().into();
+    }
+}
+
+/// Each turn of the answer with what became of it.
+fn states(line: &Value) -> Vec<String> {
+    let of = |turn: &Value| {
+        let word = |name: &str| turn[name].as_str().unwrap().to_owned();
+        format!("{} {}", word("turn"), word("state"))
+    };
+    line["turns"].as_array().unwrap().iter().map(of).collect()
+}
+
 fn close(replay: &mut [Value], outcome: Value) {
     replay.last_mut().unwrap()["payload"] = json!({"outcome": outcome});
 }
@@ -114,7 +130,7 @@ fn a_replay_that_followed_the_record_says_so() {
     assert_eq!(line["replay_session"], replay[0]["session"]);
     assert_eq!(line["header"]["runs"], json!([replay[0]["run"], RUN]));
     assert_eq!(line["header"]["facts"][0]["bracket"], "certified");
-    for absent in ["differed", "reason", "why"] {
+    for absent in ["differed", "parted", "reason", "why"] {
         assert!(line.get(absent).is_none(), "{absent}");
     }
     let chat = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
@@ -125,6 +141,7 @@ fn a_replay_that_followed_the_record_says_so() {
     let chat = String::from_utf8(chat.stdout).unwrap();
     let exchange: Value = serde_json::from_str(chat.lines().nth(1).unwrap()).unwrap();
     assert_eq!(line["turn_sha256"], exchange["turn_sha256"]);
+    assert_eq!(states(&line), ["t-1 same", "t-2 same"]);
     // One cut at the first turn is the first turn's.
     let line = result(&through(&replay, "t-1"), &record, "t-1").unwrap();
     assert_eq!(
@@ -513,4 +530,280 @@ fn a_replay_that_refused_the_model_after_a_generation_says_so() {
     close(&mut other, unanswered);
     measured(&mut other, "t-2")["weights_hash"] = json!("00");
     assert!(result(&other, &record, "t-2").is_err());
+}
+
+/// The recorded turn with words of its own: each token wrote its number and a
+/// blank, but the fourth and the fifth, which share one character.
+fn worded(record: &mut [Value], turn: &str) -> usize {
+    let tokens = measured(record, turn)["output_tokens"].as_array().unwrap();
+    let many = tokens.len();
+    let each = |at: usize| match at {
+        3 => ("\u{e9}".to_owned(), 1),
+        4 => (String::new(), 1),
+        _ => (format!("{at} "), format!("{at} ").len()),
+    };
+    let (text, lengths): (String, Vec<usize>) = (0..many).map(each).unzip();
+    measured(record, turn)["output_token_bytes"] = json!(lengths);
+    let of = |line: &&mut Value| line["kind"] == "model.output" && line["turn"] == turn;
+    record.iter_mut().find(of).unwrap()["payload"]["emission"] = json!(text);
+    many
+}
+
+/// **The place where a replay parted can be drawn**: the recorded text before
+/// it, the recorded piece, and the piece the replay chose where its close says
+/// it. Nothing else of the replay is a word it chose.
+///
+/// Perturbation: cut inside a shared character, take the replay's own text for
+/// its choice, name another output, leave a lack unsaid, or say a side that had
+/// not ended, and this fails.
+#[test]
+fn a_place_that_parted_can_be_drawn() {
+    let (replay, mut record) = pair();
+    let many = worded(&mut record, "t-2");
+    let output = |line: &&Value| line["kind"] == "model.output" && line["turn"] == "t-2";
+    let sequence = record.iter().find(output).unwrap()["sequence"].clone();
+    let at = |place: usize, record: &[Value], more: Value| {
+        let mut other = replay.clone();
+        let was = measured(&mut other, "t-2")["output_tokens"][place].clone();
+        measured(&mut other, "t-2")["output_tokens"][place] = json!(5);
+        let mut said = json!({"kind": "token_path", "position": 77, "recorded": was,
+            "recomputed": 5});
+        said.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        close(&mut other, json!({"kind": "diverged", "divergence": said}));
+        let line = result(&other, record, "t-2").unwrap();
+        assert_eq!(states(&line), ["t-1 same", "t-2 differed"]);
+        line["parted"].clone()
+    };
+    let none = json!({"reason": "not_in_record"});
+    assert_eq!(
+        at(2, &record, json!({})),
+        json!({"turn": "t-2", "what": "answer", "output": sequence, "piece": 2, "pieces": many,
+            "before": "0 1 ", "recorded": "2 ", "no_replayed": none})
+    );
+    let texts = json!({"recorded_text": "x", "recomputed_text": "ten"});
+    let told = at(2, &record, texts.clone());
+    assert_eq!(
+        (&told["recorded"], &told["replayed"]),
+        (&json!("2 "), &json!("ten"))
+    );
+    assert!(told.get("no_replayed").is_none());
+    for place in [3, 4] {
+        let shared = at(place, &record, json!({}));
+        assert_eq!(shared["piece"], place);
+        assert_eq!(shared["before"], "0 1 2 ");
+        assert_eq!(shared["recorded"], "\u{e9}");
+    }
+
+    let lack = |change: &dyn Fn(&mut Vec<Value>), reason: &str| {
+        let mut record = record.clone();
+        change(&mut record);
+        let parted = at(2, &record, json!({}));
+        assert_eq!(parted["no_words"], json!({"reason": reason}));
+        assert!(parted.get("before").is_none() && parted.get("recorded").is_none());
+        // The close may still say both pieces.
+        let parted = at(2, &record, texts.clone());
+        assert_eq!(
+            (&parted["recorded"], &parted["replayed"]),
+            (&json!("x"), &json!("ten"))
+        );
+    };
+    let bytes = |to: Value| {
+        move |record: &mut Vec<Value>| measured(record, "t-2")["output_token_bytes"] = to.clone()
+    };
+    let without = |record: &mut Vec<Value>| {
+        let of = measured(record, "t-2").as_object_mut().unwrap();
+        of.remove("output_token_bytes");
+    };
+    lack(&without, "no_lengths");
+    lack(&bytes(json!([1])), "not_fitting");
+    lack(&bytes(json!("many")), "not_fitting");
+    let mute = |record: &mut Vec<Value>| {
+        let of = |line: &&mut Value| line["kind"] == "model.output" && line["turn"] == "t-2";
+        record.iter_mut().find(of).unwrap()["payload"]["emission"] = json!(7);
+    };
+    lack(&mute, "no_text");
+}
+
+/// **A measurement takes no output from before the run's `load` or the request
+/// it answers**, since that text is another answer's.
+///
+/// Perturbation: keep the output over either of the two, and this fails.
+#[test]
+fn an_output_left_unmeasured_is_no_later_answer_s() {
+    let (replay, mut record) = pair();
+    worded(&mut record, "t-2");
+    let mut other = replay.clone();
+    let was = std::mem::replace(
+        &mut measured(&mut other, "t-2")["output_tokens"][2],
+        json!(5),
+    );
+    let said = json!({"kind": "token_path", "position": 77, "recorded": was, "recomputed": 5});
+    close(&mut other, json!({"kind": "diverged", "divergence": said}));
+    let place = |record: &[Value], kind: &str| {
+        let of = |line: &Value| line["kind"] == kind && line["turn"] == "t-2";
+        record.iter().position(of).unwrap()
+    };
+    let (request, output) = (
+        place(&record, "model.request"),
+        place(&record, "model.output"),
+    );
+    let mut asked_again = record.clone();
+    let left = asked_again.remove(output);
+    asked_again.insert(request, left);
+    let mut loaded_again = record.clone();
+    let mut load = record[0].clone();
+    assert_eq!(load["kind"], "load");
+    load["payload"] = json!({});
+    loaded_again.insert(output + 1, load);
+    for mut record in [asked_again, loaded_again] {
+        numbered(&mut record);
+        let line = result(&other, &record, "t-2").unwrap();
+        let parted = &line["parted"];
+        assert_eq!(parted["no_words"], json!({"reason": "no_text"}), "{line}");
+        for absent in ["output", "before", "recorded"] {
+            assert!(parted.get(absent).is_none(), "{absent}: {line}");
+        }
+    }
+}
+
+/// **A side that had ended is said**, what went in parts with no words, and so
+/// does the inside of the model.
+///
+/// Perturbation: say the other side, give the words of an answer for what went
+/// in, or name no turn where every word is the same, and this fails.
+#[test]
+fn a_place_with_no_piece_on_one_side_says_which() {
+    let (replay, mut record) = pair();
+    let many = worded(&mut record, "t-2");
+    let parted = |replay: &[Value]| {
+        let line = result(replay, &record, "t-2").unwrap();
+        assert_eq!(states(&line), ["t-1 same", "t-2 differed"]);
+        line["parted"].clone()
+    };
+    let token = |recorded: &Value, came: &Value| {
+        json!({"kind": "diverged", "divergence": {"kind": "token_path", "position": 7,
+            "recorded": recorded, "recomputed": came}})
+    };
+    let mut longer = replay.clone();
+    let tokens = &mut measured(&mut longer, "t-2")["output_tokens"];
+    tokens.as_array_mut().unwrap().push(json!(6));
+    close(&mut longer, token(&json!(0), &json!(6)));
+    let line = parted(&longer);
+    assert_eq!(
+        (&line["ended"], &line["piece"]),
+        (&json!("recorded"), &json!(many))
+    );
+    assert!(
+        line["before"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!(" {} ", many - 1))
+    );
+    assert!(line.get("recorded").is_none() && line.get("no_replayed").is_some());
+
+    let mut shorter = replay.clone();
+    let tokens = &mut measured(&mut shorter, "t-2")["output_tokens"];
+    let last = tokens.as_array_mut().unwrap().pop().unwrap();
+    close(&mut shorter, token(&last, &json!(0)));
+    let line = parted(&shorter);
+    assert_eq!(line["ended"], "replayed");
+    assert_eq!(line["recorded"], format!("{} ", many - 1));
+    assert!(line.get("replayed").is_none() && line.get("no_replayed").is_none());
+
+    let mut fed = replay.clone();
+    let input = &mut measured(&mut fed, "t-2")["input_tokens"];
+    let (was, of) = (input[1].clone(), input.as_array().unwrap().len());
+    input[1] = json!(9);
+    close(&mut fed, token(&was, &json!(9)));
+    let whole = json!({"turn": "t-2", "what": "input", "piece": 1, "pieces": of});
+    assert_eq!(parted(&fed), whole);
+
+    let mut inside = replay.clone();
+    let readout = json!({"kind": "readout", "position": 9, "layer": 4});
+    close(
+        &mut inside,
+        json!({"kind": "diverged", "divergence": readout}),
+    );
+    let whole = json!({"turn": "t-2", "what": "inside", "layer": 4});
+    assert_eq!(parted(&inside), whole);
+}
+
+/// **Each turn up to the one asked for says what became of it**, also one that
+/// asked the model for nothing, and one the replay ended in or before.
+///
+/// Perturbation: call a turn the same that the replay did not reach or did not
+/// end, leave a silent turn out, or list one past the one asked for, and this
+/// fails.
+#[test]
+fn every_turn_says_what_became_of_it() {
+    let (replay, record) = pair();
+    let at = |lines: &[Value], turn: &str| {
+        let of = |line: &Value| line["turn"] == turn;
+        lines.iter().position(of).unwrap()
+    };
+    // A turn between the two that asked the model for nothing.
+    let mut silent = record.clone();
+    let second = at(&silent, "t-2");
+    let like = |kind: &str| {
+        let of = |line: &&Value| line["kind"] == kind && line["turn"] == "t-1";
+        let mut line = record.iter().find(of).unwrap().clone();
+        line["turn"] = "t-1b".into();
+        line
+    };
+    silent.splice(second..second, [like("turn.started"), like("turn.closed")]);
+    numbered(&mut silent);
+    let line = result(&replay, &silent, "t-2").unwrap();
+    assert_eq!(states(&line), ["t-1 same", "t-1b not_asked", "t-2 same"]);
+    let line = result(&through(&replay, "t-1"), &silent, "t-1").unwrap();
+    assert_eq!(states(&line), ["t-1 same"]);
+
+    let mut early = through(&replay, "t-1");
+    let was = measured(&mut early, "t-1")["output_tokens"][0].clone();
+    measured(&mut early, "t-1")["output_tokens"][0] = json!(9);
+    let said = json!({"kind": "token_path", "position": 7, "recorded": was, "recomputed": 9});
+    close(&mut early, json!({"kind": "diverged", "divergence": said}));
+    let line = result(&early, &silent, "t-2").unwrap();
+    assert_eq!(
+        states(&line),
+        ["t-1 differed", "t-1b not_asked", "t-2 not_reached"]
+    );
+
+    // It broke off in the middle of an answer, or between two of one turn.
+    let mut open = replay[..replay.len() - 1].to_vec();
+    let tokens = &mut measured(&mut open, "t-2")["output_tokens"];
+    tokens.as_array_mut().unwrap().truncate(2);
+    let line = result(&open, &record, "t-2").unwrap();
+    assert_eq!(states(&line), ["t-1 same", "t-2 not_whole"]);
+    let rename = |lines: &[Value]| -> Vec<Value> {
+        let mut lines = lines.to_vec();
+        let of = |line: &&mut Value| line["turn"] == "t-1" || line["turn"] == "t-2";
+        lines
+            .iter_mut()
+            .filter(of)
+            .for_each(|line| line["turn"] = "t-1".into());
+        lines
+    };
+    let joined: Vec<Value> = {
+        let mut once = rename(&record);
+        let close = at(&record, "t-2") - 1;
+        assert_eq!(once[close]["kind"], "turn.closed");
+        once.drain(close..=close + 1);
+        numbered(&mut once);
+        once
+    };
+    let mut half = through(&replay, "t-1");
+    half.pop();
+    let line = result(&half, &joined, "t-1").unwrap();
+    assert_eq!(states(&line), ["t-1 not_whole"]);
+
+    // A replay that refused the model after a generation compared none of it.
+    let mut refused = through(&replay, "t-1");
+    measured(&mut refused, "t-1")["weights_hash"] = json!("00");
+    let reason = json!({"kind": "identity_refused", "detail": "other weights"});
+    close(&mut refused, json!({"kind": "abandoned", "reason": reason}));
+    let line = result(&refused, &record, "t-2").unwrap();
+    assert_eq!(states(&line), ["t-1 not_reached", "t-2 not_reached"]);
+    assert!(line.get("parted").is_none());
 }
