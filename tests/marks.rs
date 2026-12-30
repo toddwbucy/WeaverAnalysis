@@ -505,6 +505,35 @@ fn a_mark_that_does_not_say_enough_is_refused() {
     }
 }
 
+/// **A name is what follows `--by`, whatever it is**: a person chooses their
+/// own, and one that reads as an option is a name there and no option. The same
+/// stands for `--by-id`, whose form is then judged.
+///
+/// Perturbation: refuse a name that begins with two hyphens, or take it for
+/// the option it reads as, and this fails.
+#[test]
+fn a_name_never_reads_as_an_option() {
+    let scratch = Scratch::new();
+    for name in ["--withdraw", "--by", "--by-id", "--", "--Robin", "-"] {
+        let line = mark(FIXTURE, SECOND, "t-1", "correct", name, &["--by-id", ROBIN]);
+        let held: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(held["by"], name);
+        assert!(held.get("withdrawn").is_none_or(|w| w == false), "{line}");
+        let file = scratch.write("marks", &line);
+        let (lines, status) = judged(&[&file, FIXTURE]);
+        assert_eq!((&lines[0]["state"], status), (&json!("standing"), Some(0)));
+        // The option itself still works after such a name.
+        let taken = mark(FIXTURE, SECOND, "t-1", "correct", name, &["--withdraw"]);
+        let held: Value = serde_json::from_str(&taken).unwrap();
+        assert_eq!(
+            (&held["by"], &held["withdrawn"]),
+            (&json!(name), &json!(true))
+        );
+    }
+    let said = refusal(&told("correct", &["--by-id", "--withdraw"], b""));
+    assert!(said.contains("--by-id is pe- and sixteen"), "{said}");
+}
+
 /// **A line that is no mark refuses the file and is named by its number**, and
 /// so do a file that is not there and one that names nobody. A file with no
 /// mark is a file with none.

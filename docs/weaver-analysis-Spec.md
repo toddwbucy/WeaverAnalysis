@@ -6306,7 +6306,7 @@ envelopes' `wall_ms` as `started_wall_ms` and `closed_wall_ms`, the start's `sou
 does not hold is absent, and a `null` is spliced as one.
 
 **`steps` are what happened in the turn, in landing order**, each with its `kind`, its
-`sequence` and its payload's members spliced: the five message kinds, `model.request`
+`sequence`, as of 2026-12-30 its envelope's `wall_ms`, and its payload's members spliced: the five message kinds, `model.request`
 with `rendered`, which is what that ask put in front of the model anew, `model.output`, the two
 tool kinds, `recall`, `flush`, `elision`, `fault`, `refusal`, the three records of a
 changed row (section 8.9), and each `loop.ask` but a
@@ -6614,8 +6614,10 @@ so the words of the turn are its record's, which must be kept.
 **`mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--note
 <text> | --texts -] [--withdraw]` writes one such line** to the standard output, and the caller adds it to
 the file. The verb writes no file. The name is the caller's: none is taken from the
-machine or its account, and one left out is refused. No value begins with `--`, so a
-value left out does not take the option after it. A turn that has not ended, or that
+machine or its account, and one left out is refused. **What follows `--by` or `--by-id` is
+the name or the id, whatever it is**, as of 2026-12-30: a person chooses their own name, and
+one such as `--withdraw` was refused before. No other value begins with `--`, so one that is
+left out does not take the option after it. A turn that has not ended, or that
 the records do not hold whole, has no digest and takes no mark.
 
 **`--texts -` takes the person's words from standard input**, as of 2026-12-29, as one JSON

@@ -340,13 +340,21 @@ fn search(page: &mut String, step: &Value, short: Option<&str>) {
     );
 }
 
-/// A row as a person reads it, a column on each line.
+/// The columns that the harness fills, last on the page.
+const FILLED: [&str; 3] = ["turn", "at", "origin"];
+
+/// A row as a person reads it, a column on each line: what the agent's
+/// program gave first, and then what the harness filled.
 fn row(columns: &Map<String, Value>) -> String {
     let line = |(name, value): (&String, &Value)| match value {
         Value::Null => format!("{name}: (empty)"),
         value => format!("{name}: {}", words(value)),
     };
-    columns.iter().map(line).collect::<Vec<_>>().join("\n")
+    let (filled, given): (Vec<_>, Vec<_>) = columns
+        .iter()
+        .partition(|(name, _)| FILLED.contains(&name.as_str()));
+    let all = given.into_iter().chain(filled);
+    all.map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// One entry of the agent's tables that its loop added, changed or removed,
