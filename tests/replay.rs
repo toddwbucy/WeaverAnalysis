@@ -648,7 +648,7 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
         ),
         (
             // An event of that run which is no prompt.
-            "give that run's record too",
+            "holds no prompt there",
             Box::new(|events| {
                 events[1].2["returned"][0]["sequence"] = "0".into();
             }),
@@ -820,6 +820,19 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
         );
         let why = lines[0]["why"].as_str().unwrap();
         assert!(why.contains(reason), "{reason}: {why}");
+        let word = match reason {
+            "give that run's record too" => "prompt_run_not_held",
+            "did not record the prompt"
+            | "is not the one the run says"
+            | "holds no prompt there"
+            | "does not say by digest which" => "prompt_not_known",
+            "asked the model for nothing" => "not_asked",
+            "with no recall between them" => "context_not_known",
+            _ => "not_replayable",
+        };
+        assert_eq!(lines[0]["reason"], word, "{reason}");
+        let named = (word == "prompt_run_not_held").then(|| json!(["r-lost"]));
+        assert_eq!(lines[0].get("runs_not_held"), named.as_ref(), "{reason}");
     }
     // What stands in the way of none of it.
     let recalled = recall("recall", json!([]), Value::Null);
@@ -885,16 +898,24 @@ fn an_answer_past_the_bound_names_the_last_turn_inside_it() {
         three,
         "a bound is inside itself"
     );
-    let why = sized(3, three - 1).unwrap_err();
+    let last = |bound| {
+        let refused = sized(3, bound).unwrap_err();
+        assert_eq!(refused.reason, "too_long");
+        refused.last_turn
+    };
+    let why = sized(3, three - 1).unwrap_err().why;
     assert!(
         why.contains(&format!("{three} bytes")) && why.ends_with("to is t-2"),
         "{why}"
     );
-    assert!(sized(3, two).unwrap_err().ends_with("to is t-2"));
-    assert!(sized(3, two - 1).unwrap_err().ends_with("to is t-1"));
+    // The turn is a member of its own, absent where none fits.
+    assert_eq!(last(two).as_deref(), Some("t-2"));
+    assert_eq!(last(two - 1).as_deref(), Some("t-1"));
+    assert_eq!(last(one - 1), None);
     assert!(
         sized(3, one - 1)
             .unwrap_err()
+            .why
             .ends_with("no turn of the run can be replayed to")
     );
 }
@@ -1039,7 +1060,7 @@ fn the_last_turn_that_fits_is_one_that_asked_the_model() {
     let events = parse_record(&format!("{}{}", seeding(), lines(CHAT, &said)));
     let fed = fed(&events, CHAT, 3).unwrap();
     let whole = fits(&fed, "t-3", "again", usize::MAX).unwrap().bytes;
-    let why = fits(&fed, "t-3", "again", whole - 1).unwrap_err();
+    let why = fits(&fed, "t-3", "again", whole - 1).unwrap_err().why;
     assert!(why.ends_with("to is t-1"), "{why}");
 }
 
@@ -1068,6 +1089,7 @@ fn a_run_in_two_inputs_is_not_planned_from_one_of_them() {
         "{}",
         lines[0]
     );
+    assert_eq!(lines[0]["reason"], "run_in_pieces");
     assert_eq!(lines[1]["state"], "ready", "{}", lines[1]);
     assert_eq!(lines[1]["session"], "again-2");
     assert_eq!(
@@ -1202,4 +1224,103 @@ fn a_plan_of_one_run_or_turn_passes_over_the_rest() {
         let said = refusal(&ask(more));
         assert!(said.contains(why), "{more:?}: {said}");
     }
+}
+
+/// **A page acts on a refused plan by its members and never by its sentence**:
+/// `reason` is a fixed word, a mark's own where the mark is refused, and
+/// `runs_not_held` names every run of the prompt that was not given, once each
+/// and in the recall's order, so one ask more is enough for the prompt.
+///
+/// Perturbation: name one run of several, one that is held, or one twice, call
+/// a held run missing, or give two grounds one word, and this fails.
+#[test]
+fn a_refused_plan_says_what_a_page_can_act_on() {
+    let scratch = Scratch::new();
+    let prompt = |run: &str| lines(run, &[("message.system", None, message("system", run))]);
+    let sha = |run: &str| format!("{:x}", Sha256::digest(run.as_bytes()));
+    let mut said = chat();
+    let at = |run: &str, sequence: &str| json!({"run": run, "sequence": sequence});
+    let named = [
+        at("r-b", "0"),
+        at("r-c", "0"),
+        at("r-a", "0"),
+        at("r-b", "0"),
+    ];
+    said[1] = recall("identity", json!(named), json!([sha("r-a")]));
+    let record = lines(CHAT, &said);
+    let bare = scratch.write("bare", &record);
+    let [a, b, c] = ["r-a", "r-b", "r-c"].map(|run| scratch.write(run, &prompt(run)));
+    let file = scratch.write("marks", &marks(&[&bare], &[("t-2", "replay", "Robin")]));
+    let refused = |records: &[&str]| {
+        let (mut lines, status) = plan(&file, records);
+        assert_eq!((status, &lines[0]["state"]), (Some(1), &json!("refused")));
+        lines.remove(0)
+    };
+    for (given, missing) in [
+        (vec![bare.as_str()], vec!["r-b", "r-c", "r-a"]),
+        (vec![&c, &bare], vec!["r-b", "r-a"]),
+        (vec![&a, &b, &bare], vec!["r-c"]),
+    ] {
+        let line = refused(&given);
+        assert_eq!(line["reason"], "prompt_run_not_held");
+        assert_eq!(line["runs_not_held"], json!(missing));
+    }
+    // A run that is held and lacks its prompt is not missing, and no further
+    // run would mend it, whatever else is missing.
+    let empty = scratch.write("empty", &lines("r-c", &[("load", None, json!({}))]));
+    for given in [vec![bare.as_str(), &empty], vec![&a, &b, &empty, &bare]] {
+        let line = refused(&given);
+        assert_eq!(line["reason"], "prompt_not_known");
+        assert!(line.get("runs_not_held").is_none(), "{line}");
+    }
+
+    // A file that a replay needs, the prompt's or the run's own.
+    let seed = scratch.write("seed", &seeding());
+    let whole = run_file(&lines(CHAT, &chat()), true);
+    let cut: Vec<&str> = whole.lines().collect();
+    // A line of the third turn is lost, so the marked one is whole.
+    let cut = [&cut[..cut.len() - 4], &cut[cut.len() - 3..]].concat();
+    let broken = scratch.write("broken", &(cut.join("\n") + "\n"));
+    let open = scratch.write("open", &run_file(&lines(CHAT, &chat()), false));
+    let closed = scratch.write("closed", &whole);
+    let open_seed = scratch.write("open-seed", &run_file(&seeding(), false));
+    let file = scratch.write("marks", &marks(&[&closed], &[("t-2", "replay", "Robin")]));
+    let refused = |records: &[&str]| plan(&file, records).0.remove(0)["reason"].clone();
+    assert_eq!(refused(&[&seed, &broken]), "record_broken");
+    assert_eq!(refused(&[&seed, &open]), "record_open");
+    assert_eq!(refused(&[&open_seed, &closed]), "record_open");
+    assert_eq!(refused(&[&seed, &closed]), Value::Null);
+
+    // A refused mark keeps its own word.
+    assert_eq!(refused(&[&seed]), "run_not_held");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut stale: Value = serde_json::from_str(&text).unwrap();
+    stale["turn_sha256"] = "00".into();
+    let stale = scratch.write("stale", &format!("{stale}\n"));
+    assert_eq!(
+        plan(&stale, &[&seed, &closed]).0[0]["reason"],
+        "turn_changed"
+    );
+}
+
+/// A plan past the bound names the last turn that fits as a member of its
+/// line, and the turn it names can be planned.
+///
+/// Perturbation: leave the member out, and this fails.
+#[test]
+fn a_plan_past_the_bound_names_the_last_turn_that_fits() {
+    let scratch = Scratch::new();
+    let mut said = chat();
+    let at = place(&said, "model.request", Some("t-3"));
+    said[at].2["rendered"] = "a".repeat(weaver_analysis::replay::ANSWER_BOUND).into();
+    let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, &said)));
+    let made = marks(
+        &[&record],
+        &[("t-3", "replay", "Robin"), ("t-2", "replay", "Robin")],
+    );
+    let (lines, _) = plan(&scratch.write("marks", &made), &[&record]);
+    assert_eq!(lines[0]["reason"], "too_long");
+    assert_eq!(lines[0]["last_turn"], "t-2");
+    assert_eq!(lines[1]["state"], "ready", "{}", lines[1]);
+    assert!(lines[1].get("last_turn").is_none());
 }

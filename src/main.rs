@@ -651,14 +651,31 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // **A crashed run's file may lack its `end`**, as of 2026-12-29: a later
     // `load` that names the run proves it over, by what it took of it or by the
     // `reset` it recorded. A replay asks for the `end`.
-    let open = wholes.iter().map(|whole| &whole.entry).filter(|entry| {
-        let over = |run: &String| {
-            weaver_analysis::lineage::is_over(&events, run)
-                || weaver_analysis::lineage::is_reset(&events, run)
+    let over = |run: &String| {
+        weaver_analysis::lineage::is_over(&events, run)
+            || weaver_analysis::lineage::is_reset(&events, run)
+    };
+    for entry in wholes.iter().map(|whole| &whole.entry) {
+        if !diagnostic && !entry.runs.is_empty() && entry.runs.iter().all(over) {
+            continue;
+        }
+        let Some(mut why) = entry.refusal("preload", true) else {
+            continue;
         };
-        diagnostic || entry.runs.is_empty() || !entry.runs.iter().all(over)
-    });
-    if let Some(why) = weaver_analysis::input::refusal(open, "preload", true) {
+        // **The run that a later `reset` names and no input holds is said**, as
+        // of 2026-12-30: its file may be the one that proves this run over.
+        let not_held = entry
+            .runs
+            .iter()
+            .filter(|run| !diagnostic && !over(run))
+            .find_map(|run| weaver_analysis::lineage::not_held_after(&events, run));
+        if let Some((by, prior)) = not_held {
+            why += &format!(
+                ". The `load` of run {by:?} names run {prior:?} in its `reset`, and no input \
+                 holds that run: where this input's run is over, the file of run {prior:?} may \
+                 say so, given between the two"
+            );
+        }
         return refused(why);
     }
     let inputs = wholes_read(&wholes);
@@ -1525,6 +1542,7 @@ const REPLAY_PLAN: &str = "replay-plan takes <marks> <record>... --as <session> 
 /// work, and the arguments of the two calls that set it up. It makes neither.
 fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     use weaver_analysis::marks::{Says, State, Turns, judge, read as read_marks};
+    use weaver_analysis::replay::Refused;
     let refuse = |why: String| {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         std::process::ExitCode::FAILURE
@@ -1607,19 +1625,22 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     };
     // One plan per turn, however many persons marked it, in the order the
     // turns were first marked.
-    let mut asked: Vec<(&str, &str, Vec<usize>, Option<String>)> = Vec::new();
+    let mut asked: Vec<(&str, &str, Vec<usize>, Option<Refused>)> = Vec::new();
     for (judged, (at, mark, _)) in judge(&marks, Some(&turns)).into_iter().zip(&marks) {
         if mark.mark != Says::Replay || !matches!(judged.state, State::Standing | State::Refused) {
             continue;
         }
         // A mark that stands and one refused on the same turn are two lines:
         // the refused one is of a turn the records no longer hold.
+        let ground = judged
+            .why
+            .map(|why| Refused::of(judged.reason.unwrap_or("not_replayable"), why));
         let held = asked.iter_mut().find(|(run, turn, _, why)| {
-            (*run, *turn) == (mark.run.as_str(), mark.turn.as_str()) && *why == judged.why
+            (*run, *turn) == (mark.run.as_str(), mark.turn.as_str()) && *why == ground
         });
         match held {
             Some((_, _, lines, _)) => lines.push(*at),
-            None => asked.push((&mark.run, &mark.turn, vec![*at], judged.why)),
+            None => asked.push((&mark.run, &mark.turn, vec![*at], ground)),
         }
     }
     // One turn holds one replay that can work, so an ask of one turn takes
@@ -1651,7 +1672,18 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
                 }
                 more
             }
-            Err(why) => serde_json::json!({"state": "refused", "why": why}),
+            Err(refused) => {
+                let mut more = serde_json::json!({
+                    "state": "refused", "reason": refused.reason, "why": refused.why,
+                });
+                if !refused.runs_not_held.is_empty() {
+                    more["runs_not_held"] = refused.runs_not_held.into();
+                }
+                if let Some(turn) = refused.last_turn {
+                    more["last_turn"] = turn.into();
+                }
+                more
+            }
         };
         let (line_of, more) = (line.as_object_mut(), more);
         if let (Some(line), serde_json::Value::Object(more)) = (line_of, more) {
@@ -1871,8 +1903,8 @@ impl Records {
         session: String,
         devices: &str,
         ordinals: &[u32],
-    ) -> Result<serde_json::Value, String> {
-        use weaver_analysis::replay::{ANSWER_BOUND, fed, fits};
+    ) -> Result<serde_json::Value, weaver_analysis::replay::Refused> {
+        use weaver_analysis::replay::{ANSWER_BOUND, Refused, fed, fits};
         let number: u64 = turn
             .strip_prefix("t-")
             .and_then(|number| number.parse().ok())
@@ -1897,9 +1929,12 @@ impl Records {
             held
         };
         let [own] = holders(true)[..] else {
-            return Err(format!(
-                "run {run} stands in more than one of the inputs up to turn {turn}, and derive \
-                 reads one: give the run as one record"
+            return Err(Refused::of(
+                "run_in_pieces",
+                format!(
+                    "run {run} stands in more than one of the inputs up to turn {turn}, and \
+                     derive reads one: give the run as one record"
+                ),
             ));
         };
         let mut needed = holders(false);
@@ -1907,9 +1942,15 @@ impl Records {
         needed.sort_unstable();
         needed.dedup();
         for at in &needed {
-            if let Some(why) = self.wholes[*at].entry.refusal("a replay", true) {
-                return Err(why);
-            }
+            use weaver_analysis::input::Flaw;
+            let entry = &self.wholes[*at].entry;
+            let reason = match entry.flaw(true) {
+                Some(Flaw::Break(_)) => "record_broken",
+                Some(Flaw::NoEnd) => "record_open",
+                None => continue,
+            };
+            let why = entry.refusal("a replay", true).unwrap_or_default();
+            return Err(Refused::of(reason, why));
         }
         if fed
             .iter()
