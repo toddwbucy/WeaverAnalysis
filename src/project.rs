@@ -41,6 +41,12 @@ pub const ELECTION: &[ElectedKind] = &[
         kind: "model.measurement",
         paths: &["input_tokens", "output_tokens", "model", "weights_hash"],
     },
+    // **The size of the context that the source ran in**, as of 2026-12-30,
+    // since a declaration changed since then would replay it in another.
+    ElectedKind {
+        kind: "model.output",
+        paths: &["capacity"],
+    },
     // **The four message kinds with `role` and `content`**, per Spec
     // section 3 as of 2026-09-06 and issue #432: a session standing from a
     // preloaded record rebuilds its prefix and its conversation from these

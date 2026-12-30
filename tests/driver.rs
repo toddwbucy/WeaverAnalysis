@@ -205,9 +205,17 @@ fn no_kind_crosses_past_the_election() {
     }
     assert_eq!(
         project(&parse_record(SOURCE)).len(),
-        10,
-        "one load, the prefix, two turns' messages, two requests, two measurements"
+        12,
+        "one load, the prefix, two turns' messages, requests, outputs and measurements"
     );
+    // Of an answer the size of its context crosses, and none of its text.
+    let output = project(&parse_record(SOURCE))
+        .iter()
+        .map(|distillate| serde_json::from_str(distillate.frame()).unwrap())
+        .find(|frame: &serde_json::Value| frame["envelope"]["kind"] == "model.output")
+        .expect("an output crossed");
+    let pairs = output["pairs"].as_object().unwrap();
+    assert!(pairs["capacity"].is_u64() && pairs.len() == 1, "{output}");
 }
 
 /// **The projection splices verbatim.** Values a re-encoding would change -
@@ -256,10 +264,12 @@ fn distillates_leave_in_landing_order() {
             "message.system",
             "message.user",
             "model.request",
+            "model.output",
             "model.measurement",
             "message.assistant",
             "message.user",
             "model.request",
+            "model.output",
             "model.measurement",
             "message.assistant",
         ],
@@ -286,7 +296,7 @@ fn the_seal_is_an_empty_object_on_its_own_line() {
     }
     let text = String::from_utf8(wire).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 12, "opener, ten distillates, the seal");
+    assert_eq!(lines.len(), 14, "opener, twelve distillates, the seal");
     assert_eq!(*lines.last().unwrap(), "{}", "the seal's one spelling");
     let opener: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(opener["session"], "s-karl-1", "the election opens the flow");
@@ -788,6 +798,7 @@ fn the_report_names_the_selection_that_crossed() {
         {"kind":"load","paths":["tee","turn_context"]},
         {"kind":"model.request","paths":["rendered","template","sampling"]},
         {"kind":"model.measurement","paths":["input_tokens","output_tokens","model","weights_hash"]},
+        {"kind":"model.output","paths":["capacity"]},
         {"kind":"message.system","paths":["role","content"]},
         {"kind":"message.user","paths":["role","content"]},
         {"kind":"message.assistant","paths":["role","content"]},
