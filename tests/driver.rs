@@ -218,6 +218,50 @@ fn no_kind_crosses_past_the_election() {
     assert!(pairs["capacity"].is_u64() && pairs.len() == 1, "{output}");
 }
 
+/// **The engine's name and build cross, and what a loop asked for by name**,
+/// and none of what stands beside either. A record that names no engine gives
+/// the pairs it has.
+///
+/// Perturbation: leave any of the four out of the election, or elect the whole
+/// member that holds it, and this fails.
+#[test]
+fn a_replay_is_told_the_engine_and_the_asks() {
+    let engine = r#"{"backend":"b","mechanism":"m","build":{"ggml_version":"1","ggml_commit":"c","libraries":[1]}}"#;
+    let with = |engine: &str| format!(r#"{{"model":"m","output_tokens":[1]{engine}}}"#);
+    let record = [
+        line(
+            "r",
+            1,
+            "model.measurement",
+            Some("t-1"),
+            &with(&format!(r#","engine":{engine}"#)),
+        ),
+        line(
+            "r",
+            2,
+            "loop.ask",
+            Some("t-1"),
+            r#"{"ask":"recall","value":{"words":"private"}}"#,
+        ),
+        line("r", 3, "model.measurement", Some("t-2"), &with("")),
+    ]
+    .concat();
+    let pairs: Vec<serde_json::Value> = project(&parse_record(&record))
+        .iter()
+        .map(|one| serde_json::from_str::<serde_json::Value>(one.frame()).unwrap()["pairs"].clone())
+        .collect();
+    let drawn = serde_json::json!({"model": "m", "output_tokens": [1]});
+    let mut told = drawn.clone();
+    for (path, value) in [
+        ("engine.backend", "b"),
+        ("engine.build.ggml_version", "1"),
+        ("engine.build.ggml_commit", "c"),
+    ] {
+        told[path] = value.into();
+    }
+    assert_eq!(pairs, [told, serde_json::json!({"ask": "recall"}), drawn]);
+}
+
 /// **The projection splices verbatim.** Values a re-encoding would change -
 /// an exponent spelling, a float at full precision, an integer past 2^53 -
 /// cross byte-identical into the distillate's frame.
@@ -797,8 +841,9 @@ fn the_report_names_the_selection_that_crossed() {
     let diagnostic = serde_json::json!({"all_kinds":false,"keys":[
         {"kind":"load","paths":["tee","turn_context"]},
         {"kind":"model.request","paths":["rendered","template","sampling"]},
-        {"kind":"model.measurement","paths":["input_tokens","output_tokens","model","weights_hash"]},
+        {"kind":"model.measurement","paths":["input_tokens","output_tokens","model","weights_hash","engine.backend","engine.build.ggml_version","engine.build.ggml_commit"]},
         {"kind":"model.output","paths":["capacity"]},
+        {"kind":"loop.ask","paths":["ask"]},
         {"kind":"message.system","paths":["role","content"]},
         {"kind":"message.user","paths":["role","content"]},
         {"kind":"message.assistant","paths":["role","content"]},
@@ -820,9 +865,11 @@ fn the_report_names_the_selection_that_crossed() {
         ),
     ] {
         let (wire, report) = Door::loaded(&selection_record(RAW_RULE, "r-one"), &args);
+        let stream: String = wire.iter().map(|frame| format!("{frame}\n")).collect();
+        let sha = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&stream));
         assert_eq!(
             report,
-            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true,"feeds":[{"form":"record"}]})
+            serde_json::json!({"mode":mode,"source_session":"source","destination_session":destination,"session":destination,"election":election,"preloaded":count,"sealed":true,"bytes":stream.len(),"sha256":sha,"feeds":[{"form":"record"}]})
         );
         let opener: serde_json::Value = serde_json::from_str(&wire[0]).unwrap();
         assert_eq!(
@@ -1331,6 +1378,16 @@ fn the_rebuild_refuses_a_lineage_the_record_does_not_hold() {
             "{head}{}",
             tail(
                 r#"{"save_point":"sp","run":"elsewhere","sequence":1,"turn":1,"named_at_restore":false,"built_from":{"parent":"other","run":"elsewhere","through":1}}"#
+            )
+        ),
+        &["--through", "r-b:1", "--as", "branch"],
+        "does not hold",
+    );
+    Door::refuses(
+        &format!(
+            "{head}{}",
+            tail(
+                r#"{"save_point":"sp","run":"elsewhere","sequence":1,"turn":1,"named_at_restore":false}"#
             )
         ),
         &[],

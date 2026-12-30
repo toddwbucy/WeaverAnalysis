@@ -39,13 +39,28 @@ pub const ELECTION: &[ElectedKind] = &[
     },
     ElectedKind {
         kind: "model.measurement",
-        paths: &["input_tokens", "output_tokens", "model", "weights_hash"],
+        paths: &[
+            "input_tokens",
+            "output_tokens",
+            "model",
+            "weights_hash",
+            // The engine that drew them, as of 2026-12-30.
+            "engine.backend",
+            "engine.build.ggml_version",
+            "engine.build.ggml_commit",
+        ],
     },
     // **The size of the context that the source ran in**, as of 2026-12-30,
     // since a declaration changed since then would replay it in another.
     ElectedKind {
         kind: "model.output",
         paths: &["capacity"],
+    },
+    // **What a loop asked for**, as of 2026-12-30, by name alone: one that
+    // cleared the context and asked for no recall owes none.
+    ElectedKind {
+        kind: "loop.ask",
+        paths: &["ask"],
     },
     // **The four message kinds with `role` and `content`**, per Spec
     // section 3 as of 2026-09-06 and issue #432: a session standing from a

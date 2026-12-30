@@ -408,6 +408,9 @@ pub enum Line {
         /// that no save point held.
         #[serde(skip_serializing_if = "Option::is_none")]
         changes: Option<Box<RawValue>>,
+        /// The `load`'s own, where the run plays on from a turn of another.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        built_from: Option<Box<RawValue>>,
     },
     Exchange(Box<Exchange>),
     /// What landed in no turn.
@@ -458,6 +461,7 @@ struct Run {
     opened_under: Option<Vec<String>>,
     losses: Losses,
     changes: Option<Box<RawValue>>,
+    built_from: Option<Box<RawValue>>,
 }
 
 /// The conversation, gathered on the drain.
@@ -543,8 +547,11 @@ impl Run {
                 .and_then(|p| value_at(p, key))
                 .map(RawValue::to_owned)
         };
-        if line.kind == "load" && self.changes.is_none() {
-            self.changes = spliced("changes").filter(|value| value.get() != "null");
+        if line.kind == "load" {
+            let held = |key| spliced(key).filter(|value| value.get() != "null");
+            self.changes = self.changes.take().or_else(|| held("changes"));
+            let from = "lineage.built_from";
+            self.built_from = self.built_from.take().or_else(|| held(from));
         }
         if line.kind == "recall"
             && self.opened_under.is_none()
@@ -1020,10 +1027,12 @@ impl Chat {
                         runs_not_held,
                         state_lost,
                         changes,
+                        built_from,
                         ..
                     } => {
                         *runs_not_held = std::mem::take(&mut lacks);
                         *changes = run.changes.take();
+                        *built_from = run.built_from.take();
                         *state_lost = run.losses.loss();
                         *prompt = seated.as_ref().map(|seated| {
                             let of = |sha: &String| Prompt {
@@ -1084,6 +1093,7 @@ impl Reader for Chat {
                 runs_not_held: Vec::new(),
                 state_lost: None,
                 changes: None,
+                built_from: None,
             };
             let mut lines = vec![opened];
             for said in self.early.remove(&line.run).into_iter().flatten() {
