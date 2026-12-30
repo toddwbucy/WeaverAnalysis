@@ -607,12 +607,12 @@ fn an_ask_is_counted_by_the_form_of_its_value() {
 /// **Seen is read from how each call ended**, by the closed table of section
 /// 11: `run_python` by its `exit`, or the `signal` in its place, and
 /// `write_file` by its path. The outcome `result` alone is no success. A
-/// call the clock killed failed, a refused one ran nothing, and every other
+/// call killed by the clock or for its memory failed, a refused one ran nothing, and every other
 /// ending cannot say. A tool of another name is not read by its content,
 /// which for the shell is any text. Each call is in one count.
 ///
 /// Perturbation: call a `result` a success whatever its exit; read a signal
-/// as a success; call any kill a failure; call a kill by the clock unsaid;
+/// as a success; call any kill a failure; call a kill by the clock, or for memory, unsaid;
 /// say `false` beside an errored call; say nothing beside a refused one; read
 /// the shell's text as an answer; read a real number as an exit. Each fails
 /// this. Watched under each.
@@ -645,6 +645,14 @@ fn seen_is_read_from_how_each_call_ended() {
             call(
                 "run_python",
                 json!({"outcome": "killed", "partial": "{}", "by": "clock"}),
+            ),
+            t,
+            2,
+        ),
+        (
+            call(
+                "run_python",
+                json!({"outcome": "killed", "partial": "{}", "by": "memory"}),
             ),
             t,
             2,
@@ -715,8 +723,8 @@ fn seen_is_read_from_how_each_call_ended() {
     }
     let total = of_line(&lines, "total")[0];
     assert_eq!(calls(total), sum);
-    assert_eq!(sum, [27, 2, 5, 1, 1, 2, 1, 4, 11, 0]);
-    assert_eq!(said(total, "seen"), [5, 3, 19]);
+    assert_eq!(sum, [28, 2, 6, 1, 1, 2, 1, 4, 11, 0]);
+    assert_eq!(said(total, "seen"), [6, 3, 19]);
 }
 
 /// **A completion ends the call its turn started last, and a start with no

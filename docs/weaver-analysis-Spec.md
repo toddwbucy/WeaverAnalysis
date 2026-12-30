@@ -4342,9 +4342,9 @@ trace dependency, rather than through a new link from this crate.
   - Asked and Found have no member and no road where the docs search is not named, and
     the total names every query asked, watched to fail when either is written `false`,
     when a road is given, and when the names are left off the total;
-  - Seen is read from how each call ended, over twenty-seven endings, watched to fail
+  - Seen is read from how each call ended, over twenty-eight endings, watched to fail
     when a `result` passes whatever its exit, when a signal passes, when any kill is a
-    failure, when a kill by the clock is unsaid, when `false` is said beside an errored
+    failure, when a kill by the clock or for memory is unsaid, when `false` is said beside an errored
     call, when a refused one leaves Seen unsaid, when the shell's text is read as an
     answer, and when a real number is an exit;
   - a completion takes no name across a line lost or a tool line that names no turn,
@@ -6086,10 +6086,10 @@ decides.
 | Count | The call | Seen |
 |---|---|---|
 | `passed` | a `run_python` whose `exit` is 0, a `write_file` whose answer holds a `path` and neither `exit` nor `signal` | did not fail |
-| `failed` | a `run_python` whose `exit` is another integer, or that holds a `signal` in its place; any call `killed` by `clock` | **failed** |
+| `failed` | a `run_python` whose `exit` is another integer, or that holds a `signal` in its place; any call `killed` by `clock` or by `memory` | **failed** |
 | `refused` | `refused` | did not fail: nothing ran |
 | `errored` | `errored` | cannot say |
-| `killed` | `killed` by anything but the clock | cannot say |
+| `killed` | `killed` by any other word | cannot say |
 | `other_tool` | a `result` of a tool that is neither of the two | cannot say |
 | `other_type` | an `exit` that is no integer, or a `signal` that is neither an integer nor a string | cannot say |
 | `unread` | any other completion, and a `result` whose tool no start named | cannot say |
@@ -6097,6 +6097,15 @@ decides.
 
 - **The outcome `result` alone is no success.** It says the program ran to its own end,
   and a program that failed did.
+- **`killed` by `memory` is a failure whose end is not told**, as of 2026-12-30. WeaverAgent
+  #1052, not yet merged, writes the word where a process of the program was killed for
+  passing the limit on its memory, or for the machine's own shortage. **The program itself
+  may have gone on after a child of it was killed**, and may have exited 0. The answer gives
+  no exit, so the count cannot tell the two apart. It is `failed` because a process of the
+  program was killed for its memory, and WeaverAgent's own state document has the same row.
+  The count does not hold the word. `chat` hands it on as the step's `by`, and
+  `chat --text` says "The tool was stopped, or a part of it (killed, memory)" of it alone.
+  Every other word keeps the sentence it had.
 - **`refused` and `errored` are counted apart from a failure**, and the two part on what
   they say. A refused call ran nothing, so no program failed. An errored one may have:
   the gate answers `errored` for a runner it lost, whose program may have run part way
@@ -6767,7 +6776,9 @@ refused, though a line of either may cross. **Such a turn before the cut is pass
 model lacks nothing by it**: WeaverAgent's engine judges an ask before it takes in a word of
 it, so a refused one left nothing in the context, and a later turn that was told of it was
 told in its own `rendered`, which is fed. This was read in WeaverAgent's code and not tried on
-an agent. **A generation that drew no token is fed
+an agent. **Playing on from just after a turn that asked the model nothing is refused with it,
+in the first version.** If a person needs it later, it is a word more on the ask, and this
+check is not taken away for it. **A generation that drew no token is fed
 again as it ran**, its input and the end mark, so an empty `output_tokens` is no refusal.
 The rest is what WeaverAgent's replay
 refuses of a record: a request and a measurement that do not pair, a member the replay

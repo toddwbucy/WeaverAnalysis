@@ -2480,10 +2480,12 @@ fn a_row_the_record_does_not_hold_is_not_told_as_empty() {
 }
 
 /// **A tool that did not run is not told as one that did not finish**, nor is
-/// one whose end nobody saw.
+/// one whose end nobody saw, nor one of which only a part may have been killed.
 ///
-/// Perturbation: say one sentence of every outcome but `result`, or leave off
-/// what ended a killed one, and this fails.
+/// Perturbation: say one sentence of every outcome but `result`, leave off
+/// what ended a killed one, say of one killed for its memory that it did not
+/// finish, or say of another kill that a part of it may have been stopped, and
+/// this fails.
 #[test]
 fn a_tool_s_end_is_told_for_what_it_was() {
     for (payload, said) in [
@@ -2498,6 +2500,14 @@ fn a_tool_s_end_is_told_for_what_it_was() {
         (
             json!({"outcome": "killed", "partial": "half", "by": "clock"}),
             "The tool did not finish (killed, clock):\n  | half\n",
+        ),
+        (
+            json!({"outcome": "killed", "partial": "half", "by": "memory"}),
+            "The tool was stopped, or a part of it (killed, memory):\n  | half\n",
+        ),
+        (
+            json!({"outcome": "killed", "partial": null, "by": "cancel"}),
+            "The tool did not finish (killed, cancel).\n",
         ),
         (
             json!({"outcome": "killed", "partial": null, "by": "fault"}),
