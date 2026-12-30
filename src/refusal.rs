@@ -1,0 +1,61 @@
+//! conforms: analysis-a-refused-ask-says-its-word
+//!
+//! Why the program refuses an ask, per `weaver-analysis-web-contract` section
+//! 2.8 as of 2026-12-30: a fixed word for a page, and the sentence for a
+//! person. **What a page can act on is the word and never the sentence.**
+
+use crate::marks::Ground;
+
+/// The ask itself is none this program knows: its verb, an option, a mark's
+/// name, or what it must stand with.
+pub const ASK_NOT_KNOWN: &str = "ask_not_known";
+/// A line of the marks file holds a member or a mark of a later version.
+pub const MARKS_LINE_NOT_KNOWN: &str = "marks_line_not_known";
+/// A record cannot be opened or read, or holds no run.
+pub const RECORD_NOT_READ: &str = "record_not_read";
+/// A record given as the conversation is a replay's.
+pub const RECORD_IS_REPLAY: &str = "record_is_replay";
+/// Any ground that has no word of its own.
+pub const OTHER: &str = "other";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub reason: &'static str,
+    pub why: String,
+}
+
+impl Refusal {
+    pub fn of(reason: &'static str, why: impl Into<String>) -> Self {
+        Self {
+            reason,
+            why: why.into(),
+        }
+    }
+
+    pub fn ask(usage: impl Into<String>) -> Self {
+        Self::of(ASK_NOT_KNOWN, usage)
+    }
+
+    pub fn record(why: impl Into<String>) -> Self {
+        Self::of(RECORD_NOT_READ, why)
+    }
+
+    /// The one line on standard error.
+    pub fn line(&self) -> String {
+        serde_json::json!({"analysis_refusal": self.why, "reason": self.reason}).to_string()
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(why: String) -> Self {
+        Self::of(OTHER, why)
+    }
+}
+
+/// A run or a turn that is not held, or a turn that takes no mark, says so by
+/// the word that a refused mark gives.
+impl From<Ground> for Refusal {
+    fn from(ground: Ground) -> Self {
+        Self::of(ground.reason, ground.why)
+    }
+}

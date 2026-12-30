@@ -101,7 +101,7 @@ fn every_reading_verb_leads_with_its_header() {
     let certified = scratch.write("certified.ndjson", CERTIFIED);
     let capture_text = capture();
     let capture = scratch.write("capture.ndjson", &capture_text);
-    let emitter = format!("weaver-analysis/{}", env!("CARGO_PKG_VERSION"));
+    let emitter = weaver_analysis::header::emitter();
     let both = vec![LEFT, RIGHT];
     for (verb, arguments, own, records, runs) in [
         (

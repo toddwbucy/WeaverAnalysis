@@ -16,7 +16,14 @@
 //! The signals summary carries recorded run conditions and an explicitly
 //! named deposit, with absent members omitted and raw values spliced.
 
+use weaver_analysis::refusal::{RECORD_IS_REPLAY, Refusal};
 use weaver_analysis::{AnalystInputs, Gated};
+
+/// The one line of a refused ask, and its status.
+fn refuse(why: Refusal) -> std::process::ExitCode {
+    eprintln!("{}", why.line());
+    std::process::ExitCode::FAILURE
+}
 
 /// Every write to the standard output goes through here, the line form
 /// adding the newline.
@@ -52,10 +59,7 @@ fn emit(text: std::fmt::Arguments<'_>, newline: bool) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(141),
         Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"analysis_refusal": format!("the standard output failed: {error}")})
-            );
+            refuse(format!("the standard output failed: {error}").into());
             std::process::exit(1);
         }
     }
@@ -83,10 +87,6 @@ fn say_held(inputs: &weaver_analysis::input::Inputs, names: &[weaver_analysis::d
 
 fn main() -> std::process::ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let refused = |why: &str| {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        std::process::ExitCode::FAILURE
-    };
     match arguments.split_first().map(|(v, rest)| (v.as_str(), rest)) {
         Some(("derive", rest)) => run_derive(rest),
         Some(("preload", rest)) => run_preload(rest),
@@ -109,7 +109,7 @@ fn main() -> std::process::ExitCode {
         Some(("failures", [text])) => run_failures(text),
         Some(("compare-cells", rest)) => run_compare_cells(rest),
         Some(("stages", rest)) => run_stages(rest),
-        _ => refused(
+        _ => refuse(Refusal::ask(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
              [--through <run>:<turn>] [--readout] [--field-depth <n>] [--surprisal] \
              | read <diagnostic-trace> | compare <capture> <capture> \
@@ -134,7 +134,7 @@ fn main() -> std::process::ExitCode {
              | compare-cells <cell>=<scores> <cell>=<scores>... [--pair <first>,<second>]... \
              | stages <record>... [--docs <query>] \
              (each <record> or <trace> a run's file from Weaver Web's store or a bare record)",
-        ),
+        )),
     }
 }
 
@@ -1106,10 +1106,10 @@ fn conversation(
     paths: &[&str],
     verb: &str,
     unsure_of: Option<(&str, &str)>,
-) -> Result<Conversation, String> {
+) -> Result<Conversation, Refusal> {
     let mut chat = weaver_analysis::chat::Chat::default();
     chat.unsure_of = unsure_of.map(|(run, turn)| (run.to_owned(), turn.to_owned()));
-    let sources = weaver_analysis::input::open_all(paths)?;
+    let sources = weaver_analysis::input::open_all(paths).map_err(Refusal::record)?;
     conversation_of(paths, sources, verb, chat, None)
 }
 
@@ -1121,7 +1121,7 @@ fn conversation_of(
     verb: &str,
     mut chat: weaver_analysis::chat::Chat,
     gathers: Option<&mut dyn weaver_analysis::Reader>,
-) -> Result<Conversation, String> {
+) -> Result<Conversation, Refusal> {
     let mut facts = weaver_analysis::header::Facts::default();
     let mut beside;
     let reader: &mut dyn weaver_analysis::Reader = match gathers {
@@ -1140,16 +1140,20 @@ fn conversation_of(
     };
     let (drained, inputs) = weaver_analysis::input::drain_opened(paths, sources, &mut both);
     if let weaver_analysis::Drained::Refused(why) = drained {
-        return Err(why);
+        return Err(Refusal::record(why));
     }
     if let Some(run) = &chat.replay {
-        return Err(format!(
-            "run {run} is a replay, whose turns are another run's: {verb} reads the run it replayed"
+        return Err(Refusal::of(
+            RECORD_IS_REPLAY,
+            format!(
+                "run {run} is a replay, whose turns are another run's: {verb} reads the run it \
+                 replayed"
+            ),
         ));
     }
     let runs = chat.runs().to_vec();
     if runs.is_empty() {
-        return Err("the record holds no run".into());
+        return Err(Refusal::record("the record holds no run"));
     }
     Ok(Conversation {
         lines: chat.finish(),
@@ -1186,10 +1190,6 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
     use weaver_analysis::marks::{
         BY_BOUND, INPUT_BOUND, Mark, PERSON_ID, Says, Turns, Words, is_person_id, text_of, words,
     };
-    let refuse = |why: String| {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        std::process::ExitCode::FAILURE
-    };
     let mut paths: Vec<&str> = Vec::new();
     let [
         mut run,
@@ -1219,36 +1219,46 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
                 paths.push(other);
                 continue;
             }
-            _ => return refuse(MARK.into()),
+            _ => return refuse(Refusal::ask(MARK)),
         };
         match (place.is_none(), arguments.next()) {
             // A word that begins an option is one, and no value left out
             // before it takes it.
             (true, Some(value)) if !value.starts_with("--") => *place = Some(value),
-            _ => return refuse(MARK.into()),
+            _ => return refuse(Refusal::ask(MARK)),
         }
     }
     let (Some(run), Some(turn), Some(says), Some(by)) = (run, turn, says, by) else {
-        return refuse(MARK.into());
+        return refuse(Refusal::ask(MARK));
     };
     if paths.is_empty() {
-        return refuse(MARK.into());
+        return refuse(Refusal::ask(MARK));
     }
     let Some(mark) = Says::named(says) else {
-        return refuse(format!("{says} is no mark: a mark is {}", Says::NAMES));
+        return refuse(Refusal::ask(format!(
+            "{says} is no mark: a mark is {}",
+            Says::NAMES
+        )));
     };
     let by = by.trim();
     if by.is_empty() {
-        return refuse("a mark names who made it, and --by is empty".into());
+        return refuse(
+            "a mark names who made it, and --by is empty"
+                .to_owned()
+                .into(),
+        );
     }
     if by.len() > BY_BOUND {
-        return refuse(format!(
-            "--by is {} bytes, past the {BY_BOUND} that a name may be",
-            by.len()
-        ));
+        return refuse(
+            format!(
+                "--by is {} bytes, past the {BY_BOUND} that a name may be",
+                by.len()
+            )
+            .into(),
+        );
     }
     if by_id.is_some_and(|id| !is_person_id(id)) {
-        return refuse(format!("--by-id is {PERSON_ID}"));
+        return refuse(format!("--by-id is {PERSON_ID}").into());
     }
     let given = match texts {
         None => match note.map(|note| text_of("note", note)).transpose() {
@@ -1256,16 +1266,20 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
                 note: note.flatten(),
                 ..Words::default()
             },
-            Err(why) => return refuse(why),
+            Err(why) => return refuse(why.into()),
         },
         Some(value) if value != "-" => {
-            return refuse("--texts takes - alone, which is the standard input".into());
+            return refuse(Refusal::ask(
+                "--texts takes - alone, which is the standard input",
+            ));
         }
         Some(_) if note.is_some() => {
-            return refuse("--note is not given beside --texts".into());
+            return refuse(Refusal::ask("--note is not given beside --texts"));
         }
         Some(_) if paths.contains(&"-") => {
-            return refuse("--texts - reads the standard input, so no record is -".into());
+            return refuse(Refusal::ask(
+                "--texts - reads the standard input, so no record is -",
+            ));
         }
         Some(_) => {
             use std::io::Read;
@@ -1273,13 +1287,13 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
             let mut input = Vec::new();
             let most = INPUT_BOUND as u64 + 1;
             if let Err(why) = std::io::stdin().take(most).read_to_end(&mut input) {
-                return refuse(format!(
-                    "the standard input of --texts does not read: {why}"
-                ));
+                return refuse(
+                    format!("the standard input of --texts does not read: {why}").into(),
+                );
             }
             match words(&input, mark, withdrawn) {
                 Ok(given) => given,
-                Err(why) => return refuse(why),
+                Err(why) => return refuse(why.into()),
             }
         }
     };
@@ -1289,7 +1303,7 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
     };
     let (session, sha) = match Turns::of(&read.lines).held(run, turn) {
         Ok((_, session, sha)) => (session, sha),
-        Err(ground) => return refuse(ground.why),
+        Err(ground) => return refuse(ground.into()),
     };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1322,10 +1336,6 @@ fn run_mark(rest: &[String]) -> std::process::ExitCode {
 /// run's marks and passes the others over, and `--brief` leaves the turns out.
 fn run_marks(rest: &[String]) -> std::process::ExitCode {
     use weaver_analysis::marks::{State, Turns, judge, read as read_marks};
-    let refuse = |why: String| {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        std::process::ExitCode::FAILURE
-    };
     let usage = "marks takes <marks> [<record>...] [--run <run>] [--brief], and <marks> is a path";
     let mut files: Vec<&str> = Vec::new();
     let mut run = None::<&str>;
@@ -1335,20 +1345,20 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
         match argument {
             "--run" => match (run, arguments.next()) {
                 (None, Some(value)) if !value.starts_with("--") => run = Some(value),
-                _ => return refuse(usage.into()),
+                _ => return refuse(Refusal::ask(usage)),
             },
             "--brief" if !brief => brief = true,
             other if other == "-" || !other.starts_with("--") => files.push(other),
-            _ => return refuse(usage.into()),
+            _ => return refuse(Refusal::ask(usage)),
         }
     }
     let (file, paths) = match files.split_first() {
         Some((file, paths)) if *file != "-" => (*file, paths),
-        _ => return refuse(usage.into()),
+        _ => return refuse(Refusal::ask(usage)),
     };
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
-        Err(why) => return refuse(format!("the marks {file} do not read: {why}")),
+        Err(why) => return refuse(format!("the marks {file} do not read: {why}").into()),
     };
     let mut marks = match read_marks(&text) {
         Ok(marks) => marks,
@@ -1367,7 +1377,7 @@ fn run_marks(rest: &[String]) -> std::process::ExitCode {
     let mut elsewhere = None;
     if let Some(run) = run {
         if let Some(Err(ground)) = turns.as_ref().map(|turns| turns.named(run, None)) {
-            return refuse(ground.why);
+            return refuse(ground.into());
         }
         elsewhere = Some(pass_over(&mut marks, run, None));
     }
@@ -1440,10 +1450,6 @@ const REPLAY_RESULT: &str = "replay-result takes <replay> <record>... --run <run
 /// not belong together.
 fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
     use weaver_analysis::chat::Line;
-    let refuse = |why: String| {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        std::process::ExitCode::FAILURE
-    };
     let mut files: Vec<&str> = Vec::new();
     let [mut run, mut turn] = [const { None::<&str> }; 2];
     let mut arguments = rest.iter().map(String::as_str);
@@ -1455,20 +1461,20 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
                 files.push(other);
                 continue;
             }
-            _ => return refuse(REPLAY_RESULT.into()),
+            _ => return refuse(Refusal::ask(REPLAY_RESULT)),
         };
         match (place.is_none(), arguments.next()) {
             (true, Some(value)) if !value.starts_with("--") => *place = Some(value),
-            _ => return refuse(REPLAY_RESULT.into()),
+            _ => return refuse(Refusal::ask(REPLAY_RESULT)),
         }
     }
     let (Some(run), Some(turn), true) = (run, turn, files.len() > 1) else {
-        return refuse(REPLAY_RESULT.into());
+        return refuse(Refusal::ask(REPLAY_RESULT));
     };
     // **Each input is opened and read once**, so one may be a pipe.
     let mut sources = match weaver_analysis::input::open_all(&files) {
         Ok(sources) => sources,
-        Err(why) => return refuse(why),
+        Err(why) => return refuse(Refusal::record(why)),
     };
     let records = sources.split_off(1);
     let mut recorded = weaver_analysis::result::Recorded::of(run, turn);
@@ -1480,7 +1486,7 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
     };
     let sha = match weaver_analysis::marks::Turns::of(&read.lines).held(run, turn) {
         Ok((_, _, sha)) => sha.to_owned(),
-        Err(ground) => return refuse(ground.why),
+        Err(ground) => return refuse(ground.into()),
     };
     // A replay goes through every turn before the marked one, so one that
     // lost a part would be told as a replay of another turn.
@@ -1492,11 +1498,12 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
         .take_while(|held| held.turn != turn)
         .find(|held| !held.whole)
     {
-        return refuse(format!(
+        let why = format!(
             "turn {} of run {run} is not whole in the records, and a replay of turn {turn} goes \
              through it",
             short.turn
-        ));
+        );
+        return refuse(why.into());
     }
     // **Neither record is held whole**: a replay that kept the inside of the
     // model is far larger than what is read of it here.
@@ -1508,15 +1515,15 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
     let (drained, mut inputs) =
         weaver_analysis::input::drain_opened(&files[..1], sources, &mut both);
     if let weaver_analysis::Drained::Refused(why) = drained {
-        return refuse(why);
+        return refuse(Refusal::record(why));
     }
     // A replay with no end is an answer and no refusal, so only a break is.
     if let Some(why) = inputs.refusal("replay-result", false) {
-        return refuse(why);
+        return refuse(Refusal::record(why));
     }
     let held = match weaver_analysis::result::held(replay, recorded) {
         Ok(held) => held,
-        Err(why) => return refuse(why),
+        Err(why) => return refuse(why.into()),
     };
     inputs.entries.extend(read.inputs.entries);
     inputs.records.extend(read.inputs.records);
@@ -1543,10 +1550,6 @@ const REPLAY_PLAN: &str = "replay-plan takes <marks> <record>... --as <session> 
 fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     use weaver_analysis::marks::{Says, State, Turns, judge, read as read_marks};
     use weaver_analysis::replay::Refused;
-    let refuse = |why: String| {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        std::process::ExitCode::FAILURE
-    };
     let mut files: Vec<&str> = Vec::new();
     let [mut session, mut devices, mut only_run, mut only_turn] = [const { None::<&str> }; 4];
     let mut arguments = rest.iter().map(String::as_str);
@@ -1556,35 +1559,35 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
             "--devices" => &mut devices,
             "--run" => &mut only_run,
             "--turn" => &mut only_turn,
-            "-" => return refuse(REPLAY_PLAN.into()),
+            "-" => return refuse(Refusal::ask(REPLAY_PLAN)),
             other if !other.starts_with("--") => {
                 files.push(other);
                 continue;
             }
-            _ => return refuse(REPLAY_PLAN.into()),
+            _ => return refuse(Refusal::ask(REPLAY_PLAN)),
         };
         match (place.is_none(), arguments.next()) {
             (true, Some(value)) if !value.is_empty() && !value.starts_with("--") => {
                 *place = Some(value)
             }
-            _ => return refuse(REPLAY_PLAN.into()),
+            _ => return refuse(Refusal::ask(REPLAY_PLAN)),
         }
     }
     let (Some((file, paths)), Some(session), Some(devices)) =
         (files.split_first(), session, devices)
     else {
-        return refuse(REPLAY_PLAN.into());
+        return refuse(Refusal::ask(REPLAY_PLAN));
     };
     if paths.is_empty() || (only_turn.is_some() && only_run.is_none()) {
-        return refuse(REPLAY_PLAN.into());
+        return refuse(Refusal::ask(REPLAY_PLAN));
     }
     let ordinals = match devices_of(devices) {
         Ok(ordinals) => ordinals,
-        Err(why) => return refuse(why),
+        Err(why) => return refuse(why.into()),
     };
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
-        Err(why) => return refuse(format!("the marks {file} do not read: {why}")),
+        Err(why) => return refuse(format!("the marks {file} do not read: {why}").into()),
     };
     let mut marks = match read_marks(&text) {
         Ok(marks) => marks,
@@ -1599,7 +1602,7 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     });
     let held = match held {
         Ok(held) => held,
-        Err(why) => return refuse(why),
+        Err(why) => return refuse(Refusal::record(why)),
     };
     let sources = held.iter().map(|bytes| Box::new(&bytes[..]) as _).collect();
     let chat = weaver_analysis::chat::Chat::default();
@@ -1611,7 +1614,7 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
     let mut elsewhere = None;
     if let Some(run) = only_run {
         if let Err(ground) = turns.named(run, only_turn) {
-            return refuse(ground.why);
+            return refuse(ground.into());
         }
         elsewhere = Some(pass_over(&mut marks, run, only_turn));
     }
@@ -1621,7 +1624,7 @@ fn run_replay_plan(rest: &[String]) -> std::process::ExitCode {
         .collect();
     let mut records = match wholes {
         Ok(wholes) => Records::of(wholes),
-        Err(why) => return refuse(why),
+        Err(why) => return refuse(Refusal::record(why)),
     };
     // One plan per turn, however many persons marked it, in the order the
     // turns were first marked.
@@ -2015,10 +2018,6 @@ const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brie
 /// person reads. `--run`, `--turn` and `--brief` keep an answer small, per
 /// `weaver-analysis-web-contract` section 2.8.
 fn run_chat(rest: &[String]) -> std::process::ExitCode {
-    let refuse = |why: String| {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        std::process::ExitCode::FAILURE
-    };
     let mut paths: Vec<&str> = Vec::new();
     let [mut run, mut turn] = [const { None::<&str> }; 2];
     let [mut brief, mut text, mut unsure] = [false; 3];
@@ -2043,11 +2042,11 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
                 paths.push(other);
                 continue;
             }
-            _ => return refuse(CHAT.into()),
+            _ => return refuse(Refusal::ask(CHAT)),
         };
         match (place.is_none(), arguments.next()) {
             (true, Some(value)) if !value.starts_with("--") => *place = Some(value),
-            _ => return refuse(CHAT.into()),
+            _ => return refuse(Refusal::ask(CHAT)),
         }
     }
     if paths.is_empty()
@@ -2055,7 +2054,7 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
         || (brief && text)
         || (unsure && (turn.is_none() || text))
     {
-        return refuse(CHAT.into());
+        return refuse(Refusal::ask(CHAT));
     }
     let unsure_of = run.zip(turn).filter(|_| unsure);
     let Conversation {

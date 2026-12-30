@@ -28,6 +28,7 @@ use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
 use crate::lost::{Loss, Losses, Short};
 use crate::record::{Event, value_at};
+use crate::refusal::Refusal;
 use crate::shown::{self, After, Row};
 use crate::stream::{Reader, Step as Drain};
 use crate::turns::{TurnKind, Turns};
@@ -396,6 +397,10 @@ pub enum Line {
         /// Absent where the run says of no prompt.
         #[serde(skip_serializing_if = "Option::is_none")]
         prompt: Option<Vec<Prompt>>,
+        /// The runs that hold a part of the prompt and are not among the
+        /// inputs, where its words are not all held.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        runs_not_held: Vec<String>,
         /// Absent where the record says of no loss.
         #[serde(skip_serializing_if = "Option::is_none")]
         state_lost: Option<Loss>,
@@ -449,6 +454,8 @@ struct Run {
     closed: Option<usize>,
     /// The digests a `recall` says the open seated.
     seated: Option<Vec<String>>,
+    /// The runs that hold the prompt the run opened under, each once.
+    opened_under: Option<Vec<String>>,
     losses: Losses,
     changes: Option<Box<RawValue>>,
 }
@@ -468,6 +475,24 @@ pub struct Chat {
 
 fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+/// The text a payload holds at a path, however the record spells it.
+fn text_at(payload: &RawValue, path: &str) -> Option<String> {
+    serde_json::from_str(value_at(payload, path)?.get()).ok()
+}
+
+/// The runs that a recall of the prompt names, each once. Of an entry its
+/// `run` alone is read, so nothing else in it can hide the run.
+fn prompt_runs(returned: Option<&RawValue>) -> Vec<String> {
+    let named = returned.and_then(|named| serde_json::from_str::<Vec<&RawValue>>(named.get()).ok());
+    let mut runs: Vec<String> = Vec::new();
+    for run in named.iter().flatten().filter_map(|of| text_at(of, "run")) {
+        if !runs.contains(&run) {
+            runs.push(run);
+        }
+    }
+    runs
 }
 
 /// The words of a text in letters of one case, without the marks at their
@@ -515,6 +540,12 @@ impl Run {
         };
         if line.kind == "load" && self.changes.is_none() {
             self.changes = spliced("changes").filter(|value| value.get() != "null");
+        }
+        if line.kind == "recall"
+            && self.opened_under.is_none()
+            && payload.and_then(|p| text_at(p, "ask.verb")).as_deref() == Some("identity")
+        {
+            self.opened_under = Some(prompt_runs(spliced("returned").as_deref()));
         }
         self.closed = None;
         if !follows || line.kind == "turn.started" {
@@ -912,15 +943,21 @@ impl Line {
 /// The lines of one run, or with a turn its `run` line and that one exchange,
 /// or why the records hold no such thing. **It takes lines already finished**,
 /// so what only the other runs hold, as a prompt's words, is still said.
-pub fn only(mut lines: Vec<Line>, run: &str, turn: Option<&str>) -> Result<Vec<Line>, String> {
+pub fn only(mut lines: Vec<Line>, run: &str, turn: Option<&str>) -> Result<Vec<Line>, Refusal> {
     lines.retain(|line| line.run() == run);
     if lines.is_empty() {
-        return Err(format!("the records hold no run {run}"));
+        return Err(Refusal::of(
+            "run_not_held",
+            format!("the records hold no run {run}"),
+        ));
     }
     if let Some(turn) = turn {
         let asked = |line: &Line| matches!(line, Line::Exchange(held) if held.turn == turn);
         if !lines.iter().any(asked) {
-            return Err(format!("run {run} holds no turn {turn}"));
+            return Err(Refusal::of(
+                "turn_not_held",
+                format!("run {run} holds no turn {turn}"),
+            ));
         }
         lines.retain(|line| matches!(line, Line::Run { .. }) || asked(line));
     }
@@ -963,16 +1000,27 @@ impl Chat {
                     _ => None,
                 })
                 .collect();
+            // A run that names its prompt by digest and finds every text needs
+            // no other, though another holds them too.
+            let words_held =
+                |seated: &Vec<String>| seated.iter().all(|sha| texts.contains_key(sha));
+            let mut lacks = run.opened_under.take().unwrap_or_default();
+            if run.seated.as_ref().is_some_and(words_held) {
+                lacks.clear();
+            }
+            lacks.retain(|run| !self.order.contains(run));
             let seated = run.seated.take().or((!own.is_empty()).then_some(own));
             let open = run.open.as_ref().map(|open| open.at);
             for (at, line) in run.lines.iter_mut().enumerate() {
                 match line {
                     Line::Run {
                         prompt,
+                        runs_not_held,
                         state_lost,
                         changes,
                         ..
                     } => {
+                        *runs_not_held = std::mem::take(&mut lacks);
                         *changes = run.changes.take();
                         *state_lost = run.losses.loss();
                         *prompt = seated.as_ref().map(|seated| {
@@ -1031,6 +1079,7 @@ impl Reader for Chat {
                 session: line.session.clone(),
                 wall_ms: line.wall_ms.clone(),
                 prompt: None,
+                runs_not_held: Vec::new(),
                 state_lost: None,
                 changes: None,
             };
