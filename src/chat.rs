@@ -581,6 +581,8 @@ impl Run {
             for line in &mut self.lines {
                 if let Line::Exchange(held) = line {
                     held.measured = held.steps.len();
+                    held.decoded = held.steps.len();
+                    held.ran.broken();
                 }
             }
         }
@@ -836,15 +838,18 @@ impl Exchange {
 
     /// A decode the loop asked for has answered. **Its ask stands after all it
     /// drew**, one output for each round of its tools, and what it gave the
-    /// loop is the last.
+    /// loop is the last. **One that a request follows is not the last**: the
+    /// output of that request is not held.
     fn decode(&mut self) {
         if self.uncounted {
             return;
         }
         let output = self.steps[self.decoded..]
             .iter()
-            .rposition(|step| step.kind == "model.output");
-        self.decodes.push(output.map(|at| self.decoded + at));
+            .rposition(|step| ["model.output", "model.request"].contains(&step.kind.as_str()))
+            .map(|at| self.decoded + at)
+            .filter(|at| self.steps[*at].kind == "model.output");
+        self.decodes.push(output);
         self.decoded = self.steps.len();
     }
 
@@ -951,7 +956,10 @@ impl Exchange {
             answer.text = output.and_then(|at| {
                 let after = self.steps[at + 1..]
                     .iter()
-                    .take_while(|step| step.kind != "model.output" && !step.late)
+                    .take_while(|step| {
+                        !["model.output", "model.request"].contains(&step.kind.as_str())
+                            && !step.late
+                    })
                     .find(|step| step.kind == "message.assistant")
                     .and_then(Step::text)
                     .filter(|text| !text.is_empty());

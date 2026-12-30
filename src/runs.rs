@@ -87,6 +87,9 @@ pub struct Held {
 pub struct Generation {
     pub turn: Option<String>,
     pub requested: bool,
+    /// The outputs since its request. A second is another generation's, whose
+    /// request is not held, so what is measured next is not this one's.
+    outputs: usize,
     pub rendered: Option<String>,
     pub sampling: Option<Members>,
     pub measured: bool,
@@ -128,10 +131,9 @@ impl Collector {
     /// The generation a request or a measurement in `turn` belongs to: the
     /// run's last, where it is still open in the same turn, else a new one.
     fn open<'a>(held: &'a mut Held, turn: &Option<String>, by_request: bool) -> &'a mut Generation {
-        let reuse = held
-            .generations
-            .last()
-            .is_some_and(|g| &g.turn == turn && !g.measured && !(by_request && g.requested));
+        let reuse = held.generations.last().is_some_and(|g| {
+            &g.turn == turn && !g.measured && g.outputs < 2 && !(by_request && g.requested)
+        });
         if !reuse {
             held.generations.push(Generation {
                 turn: turn.clone(),
@@ -166,6 +168,9 @@ impl Reader for Collector {
                 if held.loaded {
                     return Step::Refuse(format!("run {} has a repeated load", envelope.run));
                 }
+                if !held.generations.is_empty() {
+                    return Step::Refuse(format!("run {} has a late load", envelope.run));
+                }
                 held.loaded = true;
                 // **A composer that is there and does not read is noted**,
                 // as of 2026-12-24, and so is each member below: until that
@@ -193,6 +198,13 @@ impl Reader for Collector {
                 generation.requested = true;
                 generation.rendered = rendered;
                 generation.sampling = sampling;
+            }
+            // An output alone opens none: a decode that failed leaves one with
+            // no request and no measurement.
+            "model.output" => {
+                if let Some(last) = held.generations.last_mut() {
+                    last.outputs += 1;
+                }
             }
             "model.measurement" => {
                 let not_read = &mut held.not_read;

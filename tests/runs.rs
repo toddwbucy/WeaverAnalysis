@@ -115,6 +115,39 @@ fn the_fixture_is_the_one_its_source_names() {
     );
 }
 
+/// **A measurement takes no request from before a `load`, nor one that an
+/// output before its own has taken.** Either way the comparison is refused.
+///
+/// Perturbation: read a `load` that comes late, or keep a request over a
+/// second output, and this fails.
+#[test]
+fn a_measurement_takes_no_request_that_is_not_its_own() {
+    let scratch = Scratch::new();
+    let moved = |kind: &str, copy: bool| {
+        let own: Vec<&str> = FIXTURE.lines().filter(|l| run_of(l) == RIGHT).collect();
+        let of = |kind: &str| {
+            let named = format!("\"kind\":\"{kind}\"");
+            own.iter().position(|line| line.contains(&named)).unwrap()
+        };
+        let (from, to) = (of(kind), of("model.measurement"));
+        let mut lines = own.clone();
+        lines.insert(to, own[from]);
+        if !copy {
+            lines.remove(from);
+        }
+        scratch.write(kind, &(lines.join("\n") + "\n"))
+    };
+    let left: String = FIXTURE
+        .split_inclusive('\n')
+        .filter(|l| run_of(l) == LEFT)
+        .collect();
+    let left = scratch.write("left", &left);
+    let why = refusal(&compare_runs(&[&left, &moved("load", false)]));
+    assert!(why.contains("has a late load"), "{why}");
+    let why = refusal(&compare_runs(&[&left, &moved("model.output", true)]));
+    assert!(why.contains("no model.measurement on one side"), "{why}");
+}
+
 /// **An equal pair is identical**: the real record's two loads, which agree
 /// on their loop, weights, sampling and rendered prompt and drew the same
 /// token at the same entropy, whether read as two loads of one record or as

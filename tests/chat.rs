@@ -299,6 +299,46 @@ fn the_answer_is_the_one_the_close_names() {
     );
 }
 
+/// **A decode's answer is no output from before its last request or a `load`**,
+/// and the answer's text is no message of a later request.
+///
+/// Perturbation: take the last output whatever stands after it, or the first
+/// message after it, and this fails.
+#[test]
+fn a_decode_whose_output_is_not_held_names_no_earlier_one() {
+    let left = ("model.output", json!({"emission": "Left."}));
+    let request = || ("model.request", json!({"rendered": "q"}));
+    let said = ("message.assistant", message("assistant", &["Later."]));
+    let done = || asked(json!({"text": "x"}));
+    let answer = |middle: &[(&'static str, Value)], n: u64| {
+        let record = turn(
+            "q",
+            middle,
+            json!({"close": "clean", "reply": {"decode": n}}),
+        );
+        // A `load` names no turn.
+        let record: String = record
+            .lines()
+            .map(|line| {
+                let mut line: Value = serde_json::from_str(line).unwrap();
+                if line["kind"] == "load" {
+                    line["turn"] = Value::Null;
+                }
+                format!("{line}\n")
+            })
+            .collect();
+        exchanges(&read(&record))[0]["answer"].clone()
+    };
+    let none = json!({"by": "model", "decode": 1});
+    let again = [request(), left.clone(), request(), said.clone(), done()];
+    assert_eq!(answer(&again, 1), none);
+    let loaded = [request(), left.clone(), ("load", json!({})), done()];
+    assert_eq!(answer(&loaded, 1), none);
+    let two = [request(), left, done(), request(), said, done()];
+    let own = json!({"by": "model", "decode": 1, "output": "3", "text": "Left."});
+    assert_eq!(answer(&two, 1), own);
+}
+
 /// **A decode is one ask of the loop, whatever it drew**: with a tool it has
 /// an output for each round, and its answer is the last. One that failed is
 /// counted and drew none, and one past the loop's limit is not counted.

@@ -332,6 +332,19 @@ cross this crate byte-identical to what the record spelled, per section 3, and i
 is the same reason `weaver-trace`'s tee holds a payload as raw text on the other
 side of the same wire.
 
+**What is joined by place is joined within one generation**, as of 2026-12-30. The record does
+not name the generation of a line, so a reader joins a request, an output and a measurement by
+what stood last in the turn. A line may be missing though no break is said, since a decode that
+failed leaves an output with no request and no measurement. So no reader joins an output to a
+measurement over a `load` or a `model.request`, nor a request over a `load`, a second output or
+a measurement, nor gives a decode an output that a request follows. What then has no line of
+its own is absent or refused, and never another's:
+- `replay-result`, `chat --unsure` and `chat`'s `ran_on` leave out the words or the names;
+- `chat`'s `answer` names no `output`;
+- `signals` gives an entry without the request's sampling, and refuses a late `load`;
+- `compare-runs` refuses the pair, and a late `load`;
+- `field` counts instead, since a generation's fields land before its request (section 5).
+
 **Semantic readers skip unknown kinds and members.** Unknown content cannot
 become a request or measurement, decide diagnostic pairing, or influence an
 interpretation that does not read it. The record carries no version marker,
@@ -2006,7 +2019,11 @@ the realized rank** where that rank is within the list, and where the draw fell 
 the reported depth it is the entry of the generation's `model.measurement`
 `output_tokens` at the field's ordinal within that generation, the fields pairing with
 the drawn tokens one for one in landing order because the stop token is neither
-retained nor ranked, and where neither answers it is absent rather than invented. One
+retained nor ranked, and where neither answers it is absent rather than invented. **It is
+absent too where the measurement did not draw as many tokens as fields stand before it**, as of
+2026-12-30, or a `load` stands between: the fields are then not all its own. A generation's
+fields land before its `model.request`, so no request parts them. In every real
+generation read for this rule the two numbers are equal. One
 line answers per run holding the position, each naming its run, because turn keys
 repeat across the runs of a serving record, and `--run` narrows the read to one run
 and ends it when that run has answered. **It gates on no certified close**, unlike the
@@ -6356,7 +6373,8 @@ message of the turn holds words of that digest.
 **A decode is counted among those the loop asked for, and not among the turn's outputs**,
 as of 2026-12-29. One decode has an output for each round of its tools, and the harness
 writes its `loop.ask` after all of them, so its answer is the last output that stands
-between the ask of the decode before it and its own. `output` is that output's sequence.
+between the ask of the decode before it and its own, where no `model.request` follows it.
+`output` is that output's sequence.
 The text is the first message's that follows the output, or the output's own where no
 message with text does. A decode that failed is counted and has none, and an ask past the
 loop's limit is not counted. **`output` and `text` are absent where the record does not say
@@ -6375,7 +6393,8 @@ or else of the measurement, with its `name`, less its folders too, and its `scal
 these three are compared. **`adapter` is `null` where the record says that none was loaded,
 and absent where it says nothing of one**, as a record from before the member does. Each of
 the others is absent where the record does not name it. An output takes nothing of a line that
-stands on the other side of a gap. Each output of the turn before its close stands in one
+stands on the other side of a gap, of a `load`, or of another generation's `model.request`.
+Each output of the turn before its close stands in one
 entry, and `ran_on` is absent where there is none and with `--brief`.
 
 ```graph
