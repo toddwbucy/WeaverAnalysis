@@ -1482,7 +1482,7 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   without it, so that `load` proves no run over and no turn lost, whatever else it names. A
   rebuild with no cut ends with the last run of the agent's own, and the report names each
   run passed over in `runs_played_on`. A cut that names a turn of a played run rebuilds that
-  run's state. A record of played runs alone is read as before. **No agent has written the
+  run's state, and names the run in `runs_open` as any other where it may still be written. A record of played runs alone is read as before. **No agent has written the
   member yet**, so every record of it here is made up.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
@@ -6602,7 +6602,8 @@ not asked, else `not_measured`. It is given for one turn, and not with `--text`.
   is cut inside a character. A token that wrote nothing has an empty `text`.
 - **No word is named by a guess.** Where `bits` stands and `written` cannot, `no_written` has a
   `reason` and `words`: `no_lengths` where the record holds no such member, `no_text` where it
-  holds no output or no text for the measurement, and `not_fitting` where the lengths do not
+  holds no output or no text for the measurement, an output before a later `model.request` or
+  `load` being none of it, and `not_fitting` where the lengths do not
   read, are not one for each token, or do not add up to the text.
 - **The surprisal is not read here.** It says how unlikely the token drawn was, and stands only
   where a run elected it. `signals` gives both.
@@ -6794,7 +6795,9 @@ a prompt of another run where the recall has no `seated`. Where the run holds a 
 of its own beside another run's, its own is the one compared, as the replay does. An input with
 a break or without its `end`, a run whose settings `derive` refuses, one that stands in more
 than one input up to the turn, since `derive` reads one, one that names no session, and
-an answer past the bound are refused too.
+an answer past the bound are refused too. **So are needed inputs that hold more together than a
+preload reads** (section 4), as `record_past_bound`: the preload that the plan would name reads
+them whole, whatever its cut.
 
 **The bound is on the one answer that feeds the replay**, 16 MiB, and it stands in
 `src/replay.rs` alone. It is WeaverAgent's number and this copy follows it. The size is
@@ -6917,7 +6920,9 @@ is refused too.
   close's `recomputed_text` alone, and `recorded_text` stands in where the record cannot be
   cut (`weaver-admin-operator-contract` section 8.21). **No agent writes those two yet**, so
   the tests of them are made up. What is absent has a word for its reason, and no sentence:
-  what a person reads is Weaver Web's.
+  what a person reads is Weaver Web's. **An output is its measurement's only where neither a
+  `load` nor a `model.request` stands between them.** One left unmeasured before either is no
+  later answer's, whose words are then absent as `no_text`.
 - **`reason`** on one that stopped is the close's own word, and `why` what stood beside it.
 - **`generations` and `of`**: how many the replay holds, of how many the record holds up to
   the turn's close. `turn_sha256` is the turn's as `chat` gives it (section 13), and

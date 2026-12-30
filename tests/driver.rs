@@ -860,6 +860,29 @@ fn a_preload_refuses_a_record_past_its_bound() {
     assert!(why.contains("at most 268435456 bytes"), "{why}");
 }
 
+/// **`-` is standard input, whatever file of that name stands there**, so the
+/// size of that file is not asked.
+///
+/// Perturbation: ask the size of every operand, and this fails.
+#[test]
+fn a_file_named_as_standard_input_is_not_measured() {
+    let door = Door::new();
+    let file = std::fs::File::create(door.dir.join("-")).unwrap();
+    file.set_len(268_435_457).unwrap();
+    let record = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/serving-source.ndjson"
+    );
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["preload", "-", "-"])
+        .current_dir(&door.dir)
+        .stdin(std::fs::File::open(record).unwrap())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && !out.stdout.is_empty(), "{said}");
+}
+
 /// Report assertions use independently stated expectations for BOTH modes;
 /// falsifying any member fails here even if the wire is otherwise valid.
 #[test]

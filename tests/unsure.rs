@@ -246,6 +246,27 @@ fn a_measurement_goes_with_its_own_output() {
     assert_eq!(each[1]["pieces"], 2);
 }
 
+/// **An output left unmeasured is no later generation's**: not past a request,
+/// and not past a `load`.
+///
+/// Perturbation: keep the output over either of the two, and this fails.
+#[test]
+fn an_output_before_a_request_or_a_load_is_not_taken() {
+    for (kind, turn) in [("model.request", "t-1"), ("load", "")] {
+        let record = run(&[
+            ("turn.started", "t-1", r#"{"request":"Hello?"}"#),
+            ("model.output", "t-1", OUTPUT),
+            (kind, turn, "{}"),
+            ("model.measurement", "t-1", FIRST),
+            ("turn.closed", "t-1", r#"{"close":"clean"}"#),
+        ]);
+        let line = unsure(&record.replace(r#""turn":"","#, ""));
+        let each = line["unsure"]["generations"].as_array().unwrap();
+        assert_eq!(each.len(), 1, "{line}");
+        assert!(each[0].get("output").is_none(), "{kind}: {line}");
+    }
+}
+
 /// A turn of one generation, with the text it wrote as the record spells it.
 fn wrote(emission: &str, measurement: &str) -> Value {
     let output = format!(r#"{{"emission":{emission},"finish":"completed"}}"#);

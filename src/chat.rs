@@ -592,6 +592,11 @@ impl Run {
             self.built_from = self.built_from.take().or_else(|| held(from));
             let under = "lineage.save_point";
             self.save_point = self.save_point.take().or_else(|| held(under));
+            for line in &mut self.lines {
+                if let Line::Exchange(held) = line {
+                    held.measured = held.steps.len();
+                }
+            }
         }
         if line.kind == "recall"
             && self.opened_under.is_none()
@@ -783,6 +788,10 @@ impl Run {
         step.wall_ms = line.wall_ms;
         let held = self.exchange(at);
         step.late = held.closed.is_some();
+        // An output that was not measured by then is closed by nothing after.
+        if step.kind == "model.request" {
+            held.measured = held.steps.len();
+        }
         if step.kind == "message.user" {
             let typed = held.request.as_ref();
             let typed = typed.and_then(|v| serde_json::from_str::<String>(v.get()).ok());

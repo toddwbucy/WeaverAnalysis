@@ -36,7 +36,7 @@ static ALLOCATOR: Counting = Counting;
 /// the sizes are asked, or read a pipe to its end, and this fails.
 #[test]
 fn inputs_past_the_bound_are_refused_by_name() {
-    use weaver_analysis::input::read_all_uncounted;
+    use weaver_analysis::input::{read_all_uncounted, within};
     let _alone = ALONE.lock().unwrap();
     let dir = std::env::temp_dir().join(format!("weaver-bound-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
@@ -50,6 +50,13 @@ fn inputs_past_the_bound_are_refused_by_name() {
         read_all_uncounted(&[&one, &two], 2 * size).unwrap().len(),
         2
     );
+    // What a verb holds already is judged by the same sum.
+    let both = read_all_uncounted(&[&one, &two], 2 * size).unwrap();
+    assert!(within(both.iter(), 2 * size).is_ok());
+    let past = within(both.iter(), 2 * size - 1).unwrap_err();
+    assert_eq!(past.reason, "record_past_bound");
+    assert!(past.why.contains("the 2 inputs together hold"));
+    drop(both);
     let refused = |paths: &[&str], bound| {
         let before = HELD.load(Ordering::SeqCst);
         PEAK.store(before, Ordering::SeqCst);
