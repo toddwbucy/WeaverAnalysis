@@ -97,9 +97,31 @@ pub fn is_reset(events: &[Event], run: &str) -> bool {
     let last = events.iter().rposition(|event| event.envelope.run == run);
     events[last.unwrap_or(events.len())..]
         .iter()
-        .filter(|event| event.envelope.kind == "load")
-        .filter_map(|load| value_at(load.payload.as_deref()?, "reset.prior_run"))
-        .any(|prior| serde_json::from_str::<String>(prior.get()).is_ok_and(|prior| prior == run))
+        .filter_map(prior_run)
+        .any(|prior| prior == run)
+}
+
+/// The run that a `load` names in its `reset`.
+fn prior_run(load: &Event) -> Option<String> {
+    if load.envelope.kind != "load" {
+        return None;
+    }
+    let prior = value_at(load.payload.as_deref()?, "reset.prior_run")?;
+    serde_json::from_str(prior.get()).ok()
+}
+
+/// The first `load` after all of `run` whose `reset` names a run that the
+/// record does not hold, as its own run and the one it names. **After a crash a
+/// `load` can fail before the next good one**, and the good one's `reset` then
+/// names the failed run, whose own `load` names the one before it. So the names
+/// go back step by step, and a run left out breaks the way to `run`.
+pub fn not_held_after<'a>(events: &'a [Event], run: &str) -> Option<(&'a str, String)> {
+    let last = events.iter().rposition(|event| event.envelope.run == run)?;
+    events[last + 1..].iter().find_map(|load| {
+        let prior = prior_run(load)?;
+        let held = events.iter().any(|event| event.envelope.run == prior);
+        (!held).then_some((load.envelope.run.as_str(), prior))
+    })
 }
 
 /// A finished turn of a crashed run that no later `load` names, so the agent
