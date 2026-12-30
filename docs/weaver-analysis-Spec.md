@@ -108,9 +108,8 @@ following the lineage the record names (section 4), save a declared table's rows
 that section's rebuild does not stand in this act (section 8.3). So under a laid schema
 the builder writes no save point a serving load restores until the preload seam carries
 the schema, and a serving load refuses one that stands no declared table
-`schema-mismatch` (`weaver-state-Spec` section 3). WeaverAgent's copy of
-`weaver-analysis-state-contract` names that builder and this copy does not yet (the
-copies' authority is unruled).
+`schema-mismatch` (`weaver-state-Spec` section 3). `weaver-analysis-state-contract` names
+that builder.
 
 **Where it runs, ruled 2026-12-02 and reached 2026-12-03.** On the same design, this
 crate runs as its own program on the Weaver Web host, started by Weaver Web, records in
