@@ -688,6 +688,7 @@ is. An "ask" here is such a start, and section 1 stands.
 | --- | --- |
 | `mark-kinds` | the marks there are, one line each |
 | `chat <record>... [--run <run>] [--turn <turn>] [--brief] [--unsure]` | the conversation, or one run or turn of it |
+| `chat <record>... [--run <run>] [--turn <turn>] --tool <name> [--begins <text>]` | the same, thinned to the calls of one tool |
 | `mark <record>... --run <run> --turn <turn> --as <mark> --by <name> [--by-id <id>] [--texts -] [--withdraw]` | one line for the marks file |
 | `marks <marks> [<record>...] [--run <run>] [--brief]` | what became of each mark, or with no record what the file alone says |
 | `replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn <turn>]` | whether a replay can work, and its calls |
@@ -707,6 +708,15 @@ is. An "ask" here is such a start, and section 1 stands.
 - **`--brief` is for a list.** On `chat` an exchange carries no `steps` and its `answer` no
   `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
   no line carries `exchange`.
+
+**`--tool` thins the answer to the calls of one tool**, added 2026-12-30, with which calls
+match and what stands of one as `weaver-analysis-Spec` section 13 says. Each `exchange` then
+has `left_out`, the number of steps dropped from `steps`, and each `run` line has `left_out`
+as `{"turns": n, "between": n}`, the turns and the `between` lines dropped of what would have
+been answered. All are there when 0, and absent without `--tool`. A `score` and a `break`
+stand. The record holds no id for a call, so a call and its result are matched by order, and
+where that cannot be told more results stand than calls. `answer.output` may name a sequence
+whose step is left out. No match is an answer and not a refusal.
 
 **`mark-kinds` says which marks there are**, in the order a page shows them. Each line's
 `line` is `mark_kind`:

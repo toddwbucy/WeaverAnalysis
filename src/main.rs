@@ -123,6 +123,7 @@ fn main() -> std::process::ExitCode {
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] \
              | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--unsure] \
+             [--tool <name> [--begins <text>]] \
              | mark-kinds \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
@@ -2072,8 +2073,9 @@ impl Records {
 }
 
 const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brief] [--text] \
-                    [--unsure], --turn with --run, --brief without --text, and --unsure with \
-                    --turn and without --text";
+                    [--unsure] [--tool <name> [--begins <text>]], --turn with --run, --brief \
+                    without --text, --unsure with --turn and without --text, --begins with \
+                    --tool, and --tool without --brief, --text or --unsure";
 
 /// **A conversation read**, per `weaver-analysis-Spec` section 13: one JSON
 /// line per run, exchange and thing between them, or with `--text` the page a
@@ -2081,13 +2083,15 @@ const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brie
 /// `weaver-analysis-web-contract` section 2.8.
 fn run_chat(rest: &[String]) -> std::process::ExitCode {
     let mut paths: Vec<&str> = Vec::new();
-    let [mut run, mut turn] = [const { None::<&str> }; 2];
+    let [mut run, mut turn, mut tool, mut begins] = [const { None::<&str> }; 4];
     let [mut brief, mut text, mut unsure] = [false; 3];
     let mut arguments = rest.iter().map(String::as_str);
     while let Some(argument) = arguments.next() {
         let place = match argument {
             "--run" => &mut run,
             "--turn" => &mut turn,
+            "--tool" => &mut tool,
+            "--begins" => &mut begins,
             "--unsure" if !unsure => {
                 unsure = true;
                 continue;
@@ -2115,6 +2119,10 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
         || (turn.is_some() && run.is_none())
         || (brief && text)
         || (unsure && (turn.is_none() || text))
+        || (begins.is_some() && tool.is_none())
+        || (tool.is_some() && (brief || text || unsure))
+        // An empty name names no tool, and every argument begins with nothing.
+        || [tool, begins].contains(&Some(""))
     {
         return refuse(Refusal::ask(CHAT));
     }
@@ -2139,6 +2147,9 @@ fn run_chat(rest: &[String]) -> std::process::ExitCode {
         lines
             .iter_mut()
             .for_each(weaver_analysis::chat::Line::brief);
+    }
+    if let Some(tool) = tool {
+        lines = weaver_analysis::calls::of_tool(lines, tool, begins);
     }
     if text {
         outln!("{}", weaver_analysis::page::page(&lines).trim_end());

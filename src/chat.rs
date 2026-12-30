@@ -64,6 +64,7 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("state.remove", ROW),
     ("fault", &["case"]),
     ("refusal", &["seam", "asked", "refusal", "case"]),
+    ("score", &["predicate", "passed", "ratio"]),
 ];
 
 /// The members of a changed or a removed row's record.
@@ -320,6 +321,9 @@ pub struct Exchange {
     pub request: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Steps::left_out")]
     pub steps: Steps,
+    /// The number of steps that `--tool` dropped from `steps` (`calls.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -382,6 +386,13 @@ pub struct Prompt {
     pub text: Option<String>,
 }
 
+/// The lines of a run that a reading for one tool dropped.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct LeftOut {
+    pub turns: usize,
+    pub between: usize,
+}
+
 /// One line of the reading.
 #[derive(Debug, Serialize)]
 #[serde(tag = "line", rename_all = "snake_case")]
@@ -411,6 +422,9 @@ pub enum Line {
         /// The `load`'s own, where the run plays on from a turn of another.
         #[serde(skip_serializing_if = "Option::is_none")]
         built_from: Option<Box<RawValue>>,
+        /// What `--tool` dropped of the run (`calls.rs`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        left_out: Option<LeftOut>,
     },
     Exchange(Box<Exchange>),
     /// What landed in no turn.
@@ -586,6 +600,7 @@ impl Run {
                         person: None,
                         request: None,
                         steps: Steps::default(),
+                        left_out: None,
                         close: None,
                         reason: None,
                         capped: None,
@@ -1094,6 +1109,7 @@ impl Reader for Chat {
                 state_lost: None,
                 changes: None,
                 built_from: None,
+                left_out: None,
             };
             let mut lines = vec![opened];
             for said in self.early.remove(&line.run).into_iter().flatten() {

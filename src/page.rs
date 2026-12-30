@@ -591,6 +591,27 @@ impl Told {
                      is not known. It may have been short in any exchange above."
                 },
             ),
+            "score" => {
+                let passed = match step["passed"].as_bool() {
+                    Some(true) => "passed",
+                    Some(false) => "did not pass",
+                    None => "the record does not say whether it passed",
+                };
+                let ratio = &step["ratio"];
+                let (measured, denominator) = (&ratio["measured"], &ratio["denominator"]);
+                let of = if measured.is_null() || denominator.is_null() {
+                    String::new()
+                } else {
+                    format!(", {} of {}", words(measured), words(denominator))
+                };
+                say(
+                    page,
+                    &format!(
+                        "The run was scored{}: {passed}{of}.",
+                        aside(&step["predicate"])
+                    ),
+                );
+            }
             "fault" => say(
                 page,
                 &format!("Something went wrong here{}.", aside(&step["case"])),
