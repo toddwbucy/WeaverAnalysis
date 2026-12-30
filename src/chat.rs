@@ -27,6 +27,7 @@ use crate::changes::{self, Came};
 use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
 use crate::lost::{Loss, Losses, Short};
+use crate::ran::{self, Ran};
 use crate::record::{Event, value_at};
 use crate::refusal::Refusal;
 use crate::shown::{self, After, Row};
@@ -339,6 +340,11 @@ pub struct Exchange {
     pub capped: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answer>,
+    /// What its outputs ran on, one entry for each different setting.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ran_on: Vec<Ran>,
+    #[serde(skip)]
+    ran: ran::Reading,
     /// Whether the turn put anything to the model: absent where the copy
     /// holds no sign of it and does not hold the turn whole.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -611,6 +617,8 @@ impl Run {
                         reason: None,
                         capped: None,
                         answer: None,
+                        ran_on: Vec::new(),
+                        ran: ran::Reading::default(),
                         model_asked: None,
                         reply_end: None,
                         state_short: None,
@@ -718,10 +726,21 @@ impl Run {
                 }
                 ASK
             }
-            kind => match SHOWN.iter().find(|(shown, _)| *shown == kind) {
-                Some((_, members)) => members,
-                None => return,
-            },
+            kind => {
+                // One past the close is not in the turn's digest.
+                if let Some(held) = at.map(|at| self.exchange(at))
+                    && held.closed.is_none()
+                {
+                    if !follows {
+                        held.ran.broken();
+                    }
+                    held.ran.read(kind, &line.sequence, line.payload.as_deref());
+                }
+                match SHOWN.iter().find(|(shown, _)| *shown == kind) {
+                    Some((_, members)) => members,
+                    None => return,
+                }
+            }
         };
         let mut step = Step {
             kind: line.kind,
@@ -848,6 +867,7 @@ impl Exchange {
             false => sound.then_some(false),
         };
         self.unfit();
+        self.ran_on = self.ran.told();
         for at in 0..self.steps.len() {
             let step = &self.steps[at];
             if step.member("ask").is_none_or(|ask| !is_word(ask, "query")) {
@@ -965,6 +985,7 @@ impl Line {
     pub fn brief(&mut self) {
         if let Line::Exchange(held) = self {
             held.steps.left_out = true;
+            held.ran_on = Vec::new();
             if let Some(answer) = &mut held.answer {
                 answer.text = None;
             }

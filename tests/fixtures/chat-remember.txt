@@ -75,7 +75,7 @@ Turn t-3   28 December 2026, 16:41:49 UTC
 The person typed:
     Is it warm enough outside to water them now?
 
-The agent's working memory was cleared here.
+The agent's working memory was cut back here, from 6400 tokens to 31.
 
 Also shown to the agent, not typed by the person:
   | [From the record]
