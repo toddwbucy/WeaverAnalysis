@@ -1517,8 +1517,9 @@ file from before it is asked for. `src/over.rs` holds it.
   different answer would be laid to the changed message.
 - **The report's `over`** names the save point: `save_point`, `run` and `sequence`, as the
   `load` holds them. Its `mode` is `over_save_point`. **Its `change`** names the turn after the
-  cut, `at`, and `from_sha256`, the digest of the source's own message there, `null` where the
-  source holds no later turn. No page has to hold that rule. A message that does not read
+  cut, `at`, and `from_sha256`, the digest of the source's own message there. It is `null` where
+  the source holds no later turn, or the agent's own at its shutdown (section 5), whose message
+  nobody wrote. A turn that is `unsettled` gives its digest. No page has to hold that rule. A message that does not read
   leaves the member out.
 - **The count of lines that landed may be lower than the count sent.** The stream holds also
   what a table's schema refused in the run itself, and the agent passes over it uncounted. No
@@ -4515,9 +4516,6 @@ leaves it, and the section it belongs to says what was settled.
   since 2026-12-29**, which settles it from either end. The wind-down's own still cannot be
   told from a person's turn on an older record. A mark on its `turn.started` would settle
   that, and is WeaverAgent's to write.
-- **The cells of the docs lookup experiment, opened 2026-12-24** (section 11). Which
-  cells it has, and which pairs are planned, is the operator's ruling, asked that day.
-  `compare-cells` fixes no name, so the ruling changes no code.
 - **Which member is a cell's verdict, opened 2026-12-24** (section 11). `first_status`
   where a line holds one, read from the failure-text step's files and its summary and
   from no document of WeaverTrain's. A statement of the four status members by
@@ -5867,7 +5865,7 @@ for an experiment's cells, so it writes the table, each pair's counts with the t
 and each cell's rate with its interval, and a reader decides.
 
 **The cells are the caller's, and so are their names.** Which cells the experiment has
-is the operator's ruling, asked on 2026-12-24 and not made. So the verb fixes no cell's
+is the operator's ruling, asked on 2026-12-24 and not made (#124). So the verb fixes no cell's
 name, and no count but the least, two. The names follow the ruling when it is made, with
 no act here.
 
@@ -6443,8 +6441,9 @@ after it stand the lines that `chat` gives of the two, the first run's before th
 - **`from`** is the run's own `lineage.built_from`, and **`shared`** the first run's turns
   up to the cut, which both stand on.
 - **`changed`** holds the two next lines, `first` and `second`, each a `turn` and its
-  `request`. A run with no such turn has no such member. `same` is by the two digests of the
-  run's `replay.changed`, or without them by the two lines as typed.
+  `request`. A run with no such turn has no such member, **and the agent's own turn at a
+  shutdown is none**, since nobody typed its line. `same` is by the two digests of the run's
+  `replay.changed`, or without them by the two lines as typed.
 - **Nothing after the changed line is called a difference**, and no turn past it is paired
   with another: the two are two conversations.
 - **What makes the two unlike for another reason is said** in `unlike`: `weights`,

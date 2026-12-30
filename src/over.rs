@@ -22,6 +22,7 @@ use crate::project::{CutRefusal, cut_through};
 use crate::record::{Event, value_at};
 use crate::refusal::{OTHER, Refusal};
 use crate::selection::{Mode, Prepared, recorded};
+use crate::turns::{TurnKind, Turns};
 
 /// The run opened on no save point.
 pub const NO_SAVE_POINT: &str = "no_save_point";
@@ -45,8 +46,9 @@ pub struct Under {
 #[derive(Debug, Serialize)]
 pub struct Change {
     pub at: u64,
-    /// `null` where the source holds no later turn, and absent where it holds
-    /// one whose message does not read.
+    /// `null` where the source holds no later turn of a person's: none, or the
+    /// agent's own at its shutdown, whose message nobody wrote. Absent where it
+    /// holds one whose message does not read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from_sha256: Option<Option<String>>,
 }
@@ -54,16 +56,19 @@ pub struct Change {
 pub fn change(events: &[Event], run: &str, through: u64) -> Change {
     let at = through.saturating_add(1);
     let key = format!("t-{at}");
-    let mut next = events
-        .iter()
-        .filter(|event| {
-            event.envelope.run == run && event.envelope.turn.as_deref() == Some(key.as_str())
-        })
-        .peekable();
-    let from_sha256 = if next.peek().is_none() {
+    let own = || events.iter().filter(|event| event.envelope.run == run);
+    let mut turns = Turns::default();
+    for event in own() {
+        let at = &event.envelope;
+        let payload = event.payload.as_deref();
+        turns.observe(&at.kind, at.turn.as_deref(), &at.sequence, payload);
+    }
+    let from_sha256 = if matches!(turns.kind(&key), None | Some(TurnKind::WindDown)) {
         Some(None)
     } else {
-        next.find(|event| event.envelope.kind == "turn.started")
+        own()
+            .filter(|event| event.envelope.turn.as_deref() == Some(key.as_str()))
+            .find(|event| event.envelope.kind == "turn.started")
             .and_then(|event| value_at(event.payload.as_deref()?, "request"))
             .and_then(|text| serde_json::from_str::<String>(text.get()).ok())
             .map(|text| Some(format!("{:x}", Sha256::digest(text.as_bytes()))))

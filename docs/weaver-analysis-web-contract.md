@@ -698,9 +698,10 @@ refused, with its lines written.
   `ask_not_known`, or `other`.
 - **The same report's `change` names what a play-on changes, added 2026-12-30**: `at`, the
   number of the turn after the cut, and `from_sha256`, the digest of the source's own message of
-  that turn, over its text's UTF-8 bytes. It is `null` where the source holds no later turn, and
-  absent where the message does not read. With `over`, `bytes` and `sha256` a sender has every
-  digest that the `go_on` of `weaver-admin-operator-contract` section 8.21.1 asks for.
+  that turn, over its text's UTF-8 bytes. It is `null` where the source holds no later turn, or
+  only the agent's own at its shutdown (`wind_down`), whose message nobody wrote. It is absent
+  where the message does not read. With `over`, `bytes` and `sha256` a sender has every digest
+  that the `go_on` of `weaver-admin-operator-contract` section 8.21.1 asks for.
 - **`preloaded` in that report is the count of lines sent, and fewer may land.** The agent passes
   over a line that a table's schema refuses, and does not count it. So the `count` that the new
   run's `load` gives under `changes` may be lower, and that is no fault. A page that shows both
@@ -777,7 +778,7 @@ run's before the second's:
 | `run` | the run that plays on |
 | `from` | `parent`, `run` and `through`: the session, the run and the number of the last turn kept |
 | `shared` | the names of the turns that both stand on |
-| `changed` | `first` and `second`, each a `turn` and its `request`, absent where that run has no such turn; `same`, absent where it cannot be told; `recorded`, the run's `replay.changed` |
+| `changed` | `first` and `second`, each a `turn` and its `request`, absent where that run has no such turn, or only the agent's own at its shutdown, which nobody typed; `same`, absent where it cannot be told; `recorded`, the run's `replay.changed` |
 | `unlike` | what else is not the same: `weights`, `sampling`, `loop` |
 | `not_known` | those of the three that the records do not say enough of |
 | `fed` | the run's `replay.fed`, absent where the record holds none. Its `tools` is `off` for now, and this will likely change, so a page reads it each time |
