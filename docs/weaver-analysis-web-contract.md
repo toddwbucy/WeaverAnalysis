@@ -636,8 +636,9 @@ added and never changed.
 Added 2026-12-28. **`replay-plan` turns the `replay` marks into the two calls that set a
 replay up**, and makes neither (`weaver-analysis-Spec` section 15). A `replay` line that
 is `ready` carries `derive` and `preload`, each a list of arguments to give the emitter as
-they stand, and the `session` that both name. One that is `refused` carries `why`, which
-is a sentence for a person. Its status is 1 where one is refused, with its lines written.
+they stand, and the `session` that both name. One that is `refused` carries `reason`
+(section 2.8) and `why`, which is a sentence for a person. Its status is 1 where one is
+refused, with its lines written.
 
 - **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
   opened under from an earlier run. Its election names `recall`'s `seated` too.
@@ -772,6 +773,36 @@ given, so a pipe must stand there anew when they are made.
 **No `no_replay` is no promise.** `replay-plan` alone says that a replay can work, and gives
 its reason under `why`. Its absence, and `no_mark`'s beside an absent `turn_sha256`, also
 mean an emitter older than the member.
+
+**A refused plan says why by a `reason`**, added 2026-12-30: a fixed word on each `replay` line
+that is `refused`, beside `why`. **A page acts on the members and never reads the sentence.**
+The list is closed as of this date. A mark that is refused gives its own word, from the list
+below for a refused mark, and else it is one of these:
+
+| `reason` | What it means for a page | Member beside it |
+| --- | --- | --- |
+| `prompt_run_not_held` | the run opened under a prompt that stands in a run which was not given: the page asks again with it | `runs_not_held` |
+| `prompt_not_known` | the record does not show which prompt the run opened under | |
+| `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
+| `context_not_known` | the record does not say what the model was shown after its context was emptied | |
+| `too_long` | a replay up to this turn is past the bound | `last_turn` |
+| `record_open` | a file that the replay needs has no `end` | |
+| `record_broken` | a file that the replay needs holds a break | |
+| `run_in_pieces` | the run stands in more than one of the files given | |
+| `not_replayable` | the record holds something that a replay refuses, and `why` says what | |
+
+- **`runs_not_held` is a list and names every run of the prompt that is missing**, each once. So
+  one ask more, with all of them, is enough for the prompt. That ask may still be refused, for
+  another reason. The run that is missing is often the agent's first, since a prompt is
+  entered once and later runs open under it.
+- **`last_turn` is a turn's name in the run that was asked for**, the last one that can be
+  replayed to. A page takes its time from `chat`: `started_wall_ms` on the exchange whose
+  `run` and `turn` are these. Absent beside `too_long`, no turn of the run fits.
+- **A page that gives the marked run alone, and then what `runs_not_held` names**, reads no more
+  of a history than the plan needs.
+- **A page that meets a `reason` it does not know shows `why` as it stands and offers no
+  second ask**, so a later word breaks nothing. Absent on a refused line, the emitter is
+  older than the member.
 
 **How unsure the model was is asked for one turn**, added 2026-12-29: `chat <record>...
 --run <run> --turn <turn> --unsure`, whose exchange then holds `unsure` or `no_unsure`

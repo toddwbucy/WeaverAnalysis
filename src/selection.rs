@@ -118,7 +118,10 @@ pub fn preflight<'a>(
     // **A diagnostic cut is what a replay of that turn is fed**, per Spec
     // section 15: one run, and the prompt it opened under.
     let (events, replayed) = match through {
-        Some((run, turn)) if diagnostic => (events, Some(crate::replay::fed(events, run, turn)?)),
+        Some((run, turn)) if diagnostic => (
+            events,
+            Some(crate::replay::fed(events, run, turn).map_err(|refused| refused.why)?),
+        ),
         Some((run, turn)) => (
             crate::project::cut_through(events, run, turn).map_err(|why| why.to_string())?,
             None,

@@ -23,6 +23,38 @@ pub const ANSWER_BOUND: usize = 16 * 1024 * 1024;
 /// What the answer holds around its events, and between two of them a comma.
 const AROUND: usize = r#"{"answer":{"replay":{"events":[]}}}"#.len() + 1;
 
+/// Why a replay cannot work, per `weaver-analysis-web-contract` section 2.8: a
+/// fixed word for a page, and the sentence. **What a page can act on is a
+/// member and never in the sentence alone.**
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub reason: &'static str,
+    pub why: String,
+    /// Every run that holds a part of the prompt and is not among the records.
+    pub runs_not_held: Vec<String>,
+    /// The last turn whose replay is inside the bound, where one is.
+    pub last_turn: Option<String>,
+}
+
+impl Refused {
+    pub fn of(reason: &'static str, why: String) -> Self {
+        Self {
+            reason,
+            why,
+            runs_not_held: Vec::new(),
+            last_turn: None,
+        }
+    }
+}
+
+/// A ground with no word of its own: something in the record that WeaverAgent's
+/// replay refuses.
+impl<T: Into<String>> From<T> for Refused {
+    fn from(why: T) -> Self {
+        Self::of("not_replayable", why.into())
+    }
+}
+
 /// The events a replay of `run` through `turn` is fed: the prompt the run
 /// opened under where an earlier run holds it, and the run's own events
 /// through the turn's close. **Nothing else of another run is among them**,
@@ -31,7 +63,7 @@ const AROUND: usize = r#"{"answer":{"replay":{"events":[]}}}"#.len() + 1;
 /// **The fault that says state was lost is fed with the turn it follows**: the
 /// harness writes it after that turn's close, and a flush in the turn owes no
 /// recall by it, so a cut at the close alone would be refused.
-pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Event>, String> {
+pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Event>, Refused> {
     let through = cut_through(events, run, turn).map_err(|why| why.to_string())?;
     let own: Vec<&Event> = through
         .iter()
@@ -59,34 +91,59 @@ fn is_prompt(event: &Event) -> bool {
 }
 
 /// The prompt's events of other runs, named by the recall the run opened
-/// with.
-fn prompt<'a>(events: &'a [Event], own: &[&'a Event], run: &str) -> Result<Vec<&'a Event>, String> {
+/// with. **Every run that is not held is named at once**, so one ask more is
+/// enough for the prompt.
+fn prompt<'a>(
+    events: &'a [Event],
+    own: &[&'a Event],
+    run: &str,
+) -> Result<Vec<&'a Event>, Refused> {
     let Some(opened) = opening(own) else {
         return Ok(Vec::new());
     };
+    let unknown = |why: String| Refused::of("prompt_not_known", why);
     let returned = member(opened, "returned");
     let mut prompt = Vec::new();
+    let mut lacks: Option<Refused> = None;
     for named in returned.iter().filter_map(Value::as_array).flatten() {
         let of = |key: &str| named.get(key).and_then(Value::as_str);
         let (Some(from), Some(sequence)) = (of("run"), of("sequence")) else {
-            return Err(format!(
+            return Err(unknown(format!(
                 "run {run} opened on an event its recall does not name whole"
-            ));
+            )));
         };
         if from == run {
             continue;
         }
-        let found = events.iter().find(|event| {
-            event.envelope.run == from && event.envelope.sequence == sequence && is_prompt(event)
-        });
+        let mut of_run = events
+            .iter()
+            .filter(|event| event.envelope.run == from)
+            .peekable();
+        if of_run.peek().is_none() {
+            let lacks = lacks.get_or_insert_with(|| {
+                Refused::of(
+                    "prompt_run_not_held",
+                    format!(
+                        "run {run} opened under a prompt that run {from} holds at sequence \
+                         {sequence}, and the records given do not hold it: give that run's \
+                         record too"
+                    ),
+                )
+            });
+            if !lacks.runs_not_held.iter().any(|held| held == from) {
+                lacks.runs_not_held.push(from.to_owned());
+            }
+            continue;
+        }
+        let found = of_run.find(|event| event.envelope.sequence == sequence && is_prompt(event));
         prompt.push(found.ok_or_else(|| {
-            format!(
+            unknown(format!(
                 "run {run} opened under a prompt that run {from} holds at sequence {sequence}, \
-                 and the records given do not hold it: give that run's record too"
-            )
+                 and that run's record holds no prompt there"
+            ))
         })?);
     }
-    Ok(prompt)
+    lacks.map_or(Ok(prompt), Err)
 }
 
 /// The recall of the prompt the run opened under.
@@ -110,12 +167,13 @@ pub struct Fits {
 /// Whether a replay of [`fed`]'s events under the name `destination` can
 /// work, or the first reason it cannot. `bound` is [`ANSWER_BOUND`] but in a
 /// test.
-pub fn fits(fed: &[&Event], turn: &str, destination: &str, bound: usize) -> Result<Fits, String> {
-    seated(fed)?;
+pub fn fits(fed: &[&Event], turn: &str, destination: &str, bound: usize) -> Result<Fits, Refused> {
+    seated(fed).map_err(|why| Refused::of("prompt_not_known", why))?;
     let paired = pairs(fed)?;
     if !paired.contains_key(turn) {
-        return Err(format!(
-            "turn {turn} asked the model for nothing, so there is nothing of it to replay"
+        return Err(Refused::of(
+            "not_asked",
+            format!("turn {turn} asked the model for nothing, so there is nothing of it to replay"),
         ));
     }
     let bytes = size(fed, &paired, turn, destination, bound)?;
@@ -191,7 +249,7 @@ fn is_tokens(value: &Value) -> bool {
 
 /// How many generations each turn holds, or the first thing in the run that
 /// the replay's own grouping refuses (`replay.rs` of WeaverAgent's harness).
-fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
+fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, Refused> {
     let mut paired: BTreeMap<String, usize> = BTreeMap::new();
     let mut last: Option<&str> = None;
     // The turn the record named last, one that asked the model nothing too.
@@ -224,12 +282,12 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
             "model.request" => {
                 let turn = turn.ok_or("a model.request names no turn")?;
                 if asked.contains(turn) {
-                    return Err(format!(
-                        "turn {turn} asks before its earlier ask was measured"
-                    ));
+                    return Err(
+                        format!("turn {turn} asks before its earlier ask was measured").into(),
+                    );
                 }
                 if last != Some(turn) && begun.contains(turn) {
-                    return Err(format!("turn {turn} goes on after another turn began"));
+                    return Err(format!("turn {turn} goes on after another turn began").into());
                 }
                 needs(&["rendered", "template"], Value::is_string)?;
                 // The replay reads the block whole before it reads the six.
@@ -247,7 +305,7 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
             "model.measurement" => {
                 let turn = turn.ok_or("a model.measurement names no turn")?;
                 if !asked.remove(turn) {
-                    return Err(format!("turn {turn} is measured with no ask before it"));
+                    return Err(format!("turn {turn} is measured with no ask before it").into());
                 }
                 needs(&["input_tokens"], is_tokens)?;
                 // **An empty list is a generation that drew nothing**, which
@@ -258,10 +316,10 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
             }
             "flush" | "elision" => {
                 if let Some(turn) = asked.first() {
-                    return Err(format!("a {kind} falls inside a generation of turn {turn}"));
+                    return Err(format!("a {kind} falls inside a generation of turn {turn}").into());
                 }
                 if last != turn && turn.is_some_and(|turn| begun.contains(turn)) {
-                    return Err(format!("a {kind} names a turn after another turn began"));
+                    return Err(format!("a {kind} names a turn after another turn began").into());
                 }
                 needs(&["resident_before", "resident_after"], Value::is_u64)?;
                 if kind == "flush" && !state_lost {
@@ -298,18 +356,24 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, String> {
                 if member(event, "case")
                     .is_some_and(|case| case == "identity_prefix_unrecorded") =>
             {
-                return Err("the run did not record the prompt it opened under".into());
+                return Err(Refused::of(
+                    "prompt_not_known",
+                    "the run did not record the prompt it opened under".into(),
+                ));
             }
             _ => {}
         }
     }
     if let Some(turn) = asked.first() {
-        return Err(format!("turn {turn} asks and was never measured"));
+        return Err(format!("turn {turn} asks and was never measured").into());
     }
     match unrecalled {
-        Some((flush, turn)) if recalls && !independent => Err(format!(
-            "the context was emptied at sequence {flush} and turn {turn} asked with no recall \
-             between them, so the record does not say what that turn was shown"
+        Some((flush, turn)) if recalls && !independent => Err(Refused::of(
+            "context_not_known",
+            format!(
+                "the context was emptied at sequence {flush} and turn {turn} asked with no \
+                 recall between them, so the record does not say what that turn was shown"
+            ),
         )),
         _ => Ok(paired),
     }
@@ -323,7 +387,7 @@ fn size(
     turn: &str,
     destination: &str,
     bound: usize,
-) -> Result<usize, String> {
+) -> Result<usize, Refused> {
     let election = Election::diagnostic();
     let mut bytes = AROUND;
     let mut events = 0;
@@ -350,8 +414,12 @@ fn size(
         Some(last) => format!("the last turn that can be replayed to is {last}"),
         None => "no turn of the run can be replayed to".into(),
     };
-    Err(format!(
+    let why = format!(
         "a replay to turn {turn} is fed by an answer of {bytes} bytes, past the {bound} that \
          WeaverAgent gives: {instead}"
-    ))
+    );
+    Err(Refused {
+        last_turn: last.map(str::to_owned),
+        ..Refused::of("too_long", why)
+    })
 }
