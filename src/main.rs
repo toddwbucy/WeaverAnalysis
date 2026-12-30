@@ -1826,6 +1826,20 @@ fn lost_at(
     })
 }
 
+/// Each run's events in the record's order. **The record is walked once for
+/// all its runs**, as of 2026-12-30, and not once for each: a record may hold
+/// thousands of runs.
+fn by_run(
+    events: &[weaver_analysis::Event],
+) -> std::collections::HashMap<&str, Vec<&weaver_analysis::Event>> {
+    let mut runs: std::collections::HashMap<_, Vec<_>> = Default::default();
+    for event in events {
+        let run = event.envelope.run.as_str();
+        runs.entry(run).or_default().push(event);
+    }
+    runs
+}
+
 /// What a preload's report says of each run it carries past a loss of state,
 /// per `weaver-analysis-Spec` section 16. **The loss is looked for in the whole
 /// record**, since a cut may leave out the fault that says it.
@@ -1843,8 +1857,9 @@ fn lost_in(
         let last = carried.entry(&event.envelope.run).or_default();
         *last = (*last).max(event.envelope.sequence.parse().ok());
     }
+    let runs = by_run(events);
     let said = |(run, last): (&str, Option<u64>)| {
-        let own = events.iter().filter(|event| event.envelope.run == run);
+        let own = runs.get(run)?.iter().copied();
         let loss = weaver_analysis::lost::Losses::of(own).loss()?;
         loss.reached(last).then(|| {
             let mut line = serde_json::json!(loss);
@@ -1893,16 +1908,18 @@ fn left_out(
         .iter()
         .position(|event| std::ptr::eq(event, *last))
         .unwrap_or(events.len());
+    let held = by_run(events);
     let mut runs: Vec<&str> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for event in events {
         let run = event.envelope.run.as_str();
-        if event.envelope.kind == "load" && !runs.contains(&run) {
+        if event.envelope.kind == "load" && seen.insert(run) {
             runs.push(run);
         }
     }
     let apart = lineage::played_on(events);
     for run in runs {
-        let own = || events.iter().filter(|event| event.envelope.run == run);
+        let own = || held[run].iter().copied();
         if apart.contains(&run) {
             if !plan.events.iter().any(|event| event.envelope.run == run) {
                 left.played_on.push(run.into());
