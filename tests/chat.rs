@@ -1292,6 +1292,14 @@ fn a_row_is_said_to_have_stood_where_it_did() {
     let around = format!("<|user|>x\n{ROW}\n<|assistant|>");
     assert_eq!(sees(&[&around]), whole("3"));
     assert_eq!(sees(&["other", &around, &around]), whole("4"));
+    // JSON may spell the ask's word in another way.
+    let plain = searched(json!([["2026-12-20", 7, ROW]]), &[&around]);
+    let spelled = plain.replace(r#""query""#, r#""\u0071uery""#);
+    assert_ne!(spelled, plain);
+    assert_eq!(stood(&spelled), whole("3"));
+    // Another ask's value is no table that a search found.
+    let other = plain.replace(r#""query""#, r#""another""#);
+    assert_eq!(stood(&other), Value::Null);
     let no = json!([{"cell": 2, "found": "no"}]);
     assert_eq!(sees(&["2026-12-20 user: The gate"]), no);
     assert_eq!(sees(&[&ROW[..39]]), no);
@@ -1790,7 +1798,14 @@ fn a_run_given_in_two_inputs_says_why() {
 #[test]
 fn a_turn_the_model_was_not_asked_in_takes_no_replay() {
     let flush = [("flush", json!({}))];
-    let lines = read(&turn("q", &flush, json!({"close": "clean"})));
+    let clean = turn("q", &flush, json!({"close": "clean"}));
+    let lines = read(&clean);
+    assert_eq!(exchanges(&lines)[0]["model_asked"], false);
+    assert_eq!(why(&lines), (true, None, Some(not_asked())));
+    // JSON may spell the same word in another way.
+    let spelled = clean.replace(r#""clean""#, r#""\u0063lean""#);
+    assert_ne!(spelled, clean);
+    let lines = read(&spelled);
     assert_eq!(exchanges(&lines)[0]["model_asked"], false);
     assert_eq!(why(&lines), (true, None, Some(not_asked())));
     let lines = read(&turn("q", &flush, json!({"close": "stopped"})));
