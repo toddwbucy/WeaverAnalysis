@@ -65,6 +65,7 @@ pub mod preload;
 pub mod project;
 pub mod reading;
 pub mod record;
+pub mod refusal;
 pub mod replay;
 pub mod result;
 pub mod runs;

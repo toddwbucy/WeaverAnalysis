@@ -497,7 +497,12 @@ and the summary keep every member they had, and a reader built to the earlier wi
 them where they were. The header carries:
 
 - **`verb`**, the reading that wrote the lines.
-- **`emitter`**, `weaver-analysis/` and the crate's version.
+- **`emitter`**, `weaver-analysis/` and the crate's version. As of 2026-12-30 the version
+  names its build: behind it stand a `+` and the first twelve or more digits of the commit it
+  was built from, and `.changed` after them where the sources were not that commit's. **With
+  no `+` the build knows no commit**: it was made outside a checkout of this repository, as
+  from an archive, or by an older emitter. A reader compares it whole, as the name of a
+  build, and takes no order from it.
 - **`records`**, one entry per input in invocation order, each its `sha256` and its length
   in `bytes`. Present only where every input was read to its end before the first line:
   a reading that writes as it drains, or stops before its input ends, cannot vouch for
@@ -554,6 +559,12 @@ record are spliced as the record spelled them.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
   there were none. **In `answer` it means that, or that the turn is not `whole`**, where
   the output the close names cannot be told and the words may stand among the `steps`.
+- **`runs_not_held` on the `run` line, added 2026-12-30, names the runs to hand over for the
+  words that `prompt` lacks**: a list, each run once, as on a refused plan (section 2.8). It
+  stands where a text is missing and the record names the run that holds it, and so it may
+  stand where the line has no `prompt`. Absent where a `text` is missing, the record names no
+  run, the run it names was given and lacks the words, or the emitter is older than the
+  member.
 - **`output` in `answer`, added 2026-12-29, is the sequence of the `model.output` step that
   is the answer**, where the model gave it. `decode` counts what the loop asked for and not
   the steps: a decode that used tools has several outputs. A page finds the answer among
@@ -673,6 +684,10 @@ is. An "ask" here is such a start, and section 1 stands.
   a turn the records do not hold is refused. `marks` and `replay-plan` pass over the marks
   of other runs, count them as `elsewhere` on the `total` line, and refuse none of them: a
   marks file holds all of an agent's marks, and an ask hands over a part of its runs.
+- **A run given alone may lack its standing instructions**, since they are entered once and
+  later runs open under them. Its `run` line then names the runs to give beside it, as
+  `runs_not_held` (section 2.5, added 2026-12-30). With them given too and `--run` as before,
+  the answer is the same run's with the words in it.
 - **`--brief` is for a list.** On `chat` an exchange carries no `steps` and its `answer` no
   `text`. `steps` stands on every other exchange, so its absence means `--brief`. On `marks`
   no line carries `exchange`.
@@ -936,8 +951,30 @@ plans by `--turn` or for a few.
 | --- | --- | --- |
 | lines | 0 | the answer |
 | lines, `total` last | 1 | the answer, and `marks` or `replay-plan` refuses a mark or a plan in it |
-| nothing | 1 | the program refuses the ask: standard error holds one line, `{"analysis_refusal": "..."}` |
+| nothing | 1 | the program refuses the ask: standard error holds one line, `{"analysis_refusal": "...", "reason": "..."}` |
 | anything | any other, or a signal | the program failed: the page uses nothing of it |
+
+**A refused ask says why by a `reason`**, added 2026-12-30: a fixed word beside the sentence in
+`analysis_refusal`. **A page acts on the word and never reads the sentence.** The list is
+closed as of this date:
+
+| `reason` | What it means for a page |
+| --- | --- |
+| `ask_not_known` | the program knows no such ask, option or mark, or the ask lacks a part. Where the page asks as this section says, the program is older than the page |
+| `marks_line_not_known` | a line of the marks file holds a member or a mark that this program does not know: the program is older than its marks, and nothing is lost |
+| `run_not_held` | no record given holds the run that was asked for |
+| `turn_not_held` | the run was given and has no such turn |
+| `not_ended`, `not_whole` | on `mark` and `replay-result`, as `no_mark` on the turn |
+| `record_not_read` | a record cannot be opened or read, or holds no run. In `replay-result` it may be the replay's, which may hold a break |
+| `record_is_replay` | a record given as the conversation is a replay's, whose turns are another run's |
+| `other` | any other ground, and the sentence says which |
+
+- **A marks file that is damaged is `other`** and not `marks_line_not_known`, as a line that was
+  cut, so a page does not say of it that the program is too old.
+- **A page that meets a word it does not know shows the sentence as it stands**, as for `other`,
+  so a later word breaks nothing. Absent, the emitter is older than the member.
+- **The word is given for the asks of this section, and for an ask that the program does not
+  know at all.** For its other verbs nothing is promised, `derive` and `preload` among them.
 
 An answer that holds no last newline was cut, and is not used. Standard error may also hold
 `{"dropped": [...]}`, which is no failure. An ask that an older program does not know is
@@ -1157,6 +1194,13 @@ that it is over, by `run`, with a `note`. It holds no `unload`, and no later `lo
 so it may still be written. The `note` says whether the rebuild left finished turns of it out
 or holds what there is of it. A run that was unloaded is in neither, though a later run
 may have begun from an older save point.
+
+**So are `reason` beside `analysis_refusal` and `runs_not_held` on `chat`'s `run` line, as of
+2026-12-30** (sections 2.8 and 2.5). `analysis_refusal` is the sentence that it was and stands
+first on its line. A reader that knows neither member reads what it read. **The version in
+`emitter` names the commit of its build as of the same date** (section 2.4). It is the
+version of the emitter as before, and a reader that compared it whole now tells two builds
+apart. The absence of each is told in its section.
 
 **The files of failed loads belong to what an ordinary `preload` is given**, as of 2026-12-30
 (`weaver-analysis-Spec` section 4), each in its place in the order. After a crash a `load` can

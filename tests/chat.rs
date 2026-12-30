@@ -2184,3 +2184,62 @@ fn an_exchange_says_who_sent_the_message() {
     let lines = read(&without);
     assert!(exchanges(&lines)[0].get("person").is_none(), "{lines:?}");
 }
+
+/// **A run whose standing instructions stand in runs that were not given names
+/// those runs**, each once, so a page knows which to hand over. A run that is
+/// given is not named, nor is any where every text is at hand.
+///
+/// Perturbations: name a run that is held, name one twice, name the run
+/// itself, or name one whose words are all held, and this fails.
+#[test]
+fn a_run_names_the_runs_its_prompt_is_missing_from() {
+    let (first, second) = ("You are a garden helper.", "Speak plainly.");
+    let prompt =
+        |name: &str, text: &str| run(name, &[("", "message.system", message("system", &[text]))]);
+    let named = |run: &str, sequence: &str| json!({"run": run, "sequence": sequence});
+    let opened = |returned: Value, seated: Value| {
+        let mut payload = json!({"ask": {"verb": "identity"}, "returned": returned});
+        if !seated.is_null() {
+            payload["seated"] = seated;
+        }
+        // Another recall says nothing of the prompt.
+        let other = json!({"ask": {"verb": "matches"}, "returned": [named("r-else", "0")]});
+        run("r-late", &[("", "recall", payload), ("", "recall", other)])
+    };
+    let missing = |record: &str| -> Option<Value> {
+        let all = read(record);
+        let line = all.iter().find(|line| line["run"] == "r-late").unwrap();
+        assert_eq!(line["line"], "run");
+        line.get("runs_not_held").cloned()
+    };
+    let of = json!([
+        named("r-one", "0"),
+        named("r-two", "0"),
+        named("r-one", "1"),
+        named("r-late", "0")
+    ]);
+    let both = json!([sha(first), sha(second)]);
+    let late = opened(of.clone(), both.clone());
+    let (one, two) = (prompt("r-one", first), prompt("r-two", second));
+
+    assert_eq!(missing(&late), Some(json!(["r-one", "r-two"])));
+    assert_eq!(missing(&format!("{one}{late}")), Some(json!(["r-two"])));
+    // A run given after the one that names it is given all the same.
+    assert_eq!(missing(&format!("{late}{two}")), Some(json!(["r-one"])));
+    assert_eq!(missing(&format!("{one}{two}{late}")), None);
+    // The same words from another run are the words.
+    let same = format!("{}{}", prompt("r-three", first), prompt("r-four", second));
+    assert_eq!(missing(&format!("{same}{late}")), None);
+    // With no digest there is no telling that the words are at hand.
+    let blind = opened(of, Value::Null);
+    let blind = missing(&format!("{same}{blind}"));
+    assert_eq!(blind, Some(json!(["r-one", "r-two"])));
+    // A record that names no run leaves the words missing and says no more.
+    let unnamed = opened(Value::Null, both);
+    assert_eq!(missing(&unnamed), None);
+    assert!(read(&unnamed)[0]["prompt"][0].get("text").is_none());
+
+    // One run's answer, one turn's and a brief one say it too.
+    let asked = lines(&chat(&["-", "--run", "r-late", "--brief"], &late));
+    assert_eq!(asked[0]["runs_not_held"], json!(["r-one", "r-two"]));
+}
