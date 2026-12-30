@@ -19,10 +19,10 @@ pub struct Deposit {
 pub struct CodeIdentity {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stack: Option<Box<RawValue>>,
-    /// The `load` event's `runner`, `interpreter` and `tree_sha256`, whole as
-    /// the record spelled it, per `weaver-analysis-Spec` section 5 as of
-    /// 2026-12-21: code identity the record carries, as `stack` is. Absent
-    /// where the record holds none.
+    /// The `load` event's `shell_con`, or `runner` as the member was called
+    /// before: `interpreter` and `tree_sha256`, whole as the record spelled it,
+    /// per `weaver-analysis-Spec` section 5: code identity the record carries, as
+    /// `stack` is. Absent where the record holds neither.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runner: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]

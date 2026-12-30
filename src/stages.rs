@@ -127,14 +127,16 @@ pub struct Calls {
     /// `run_python` that exited 0, and `write_file` that wrote its path.
     pub passed: usize,
     /// `run_python` that exited otherwise or was ended by a signal, and any
-    /// call the clock killed.
+    /// call killed by the clock or for passing the limit on its memory. **Of
+    /// the second it is not told whether the program ended there**: it may
+    /// have gone on after a child of it was killed.
     pub failed: usize,
     /// Calls refused: nothing ran.
     pub refused: usize,
     /// Calls the machinery failed. The gate writes one of these for a runner
     /// it lost, whose program may have run part way.
     pub errored: usize,
-    /// Calls killed by anything but the clock.
+    /// Calls killed by anything but the clock and the limit on memory.
     pub killed: usize,
     /// Results of a tool no rule here reads, the shell's among them.
     pub other_tool: usize,
@@ -176,7 +178,7 @@ impl Calls {
             Some("refused") => &mut self.refused,
             Some("errored") => &mut self.errored,
             Some("killed") => match at("by").as_deref() {
-                Some("clock") => &mut self.failed,
+                Some("clock" | "memory") => &mut self.failed,
                 Some(_) => &mut self.killed,
                 None => &mut self.unread,
             },

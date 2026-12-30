@@ -270,6 +270,10 @@ const NOT_ASKED: Why = Why {
     reason: "not_asked",
     words: "The model was not asked anything here.",
 };
+const PLAYS_ON: Why = Why {
+    reason: crate::lineage::RUN_PLAYS_ON,
+    words: "This conversation was cut from another, and it is not yet possible to go back in it.",
+};
 const NOT_MEASURED: Why = Why {
     reason: "not_measured",
     words: "The record does not say how unsure the model was here.",
@@ -314,6 +318,9 @@ pub struct Exchange {
     /// absence is no promise: `replay-plan` says that one can work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_replay: Option<Why>,
+    /// Its run plays on from a turn of another.
+    #[serde(skip)]
+    plays_on: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Box<RawValue>>,
     #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
@@ -437,6 +444,10 @@ pub enum Line {
         /// The `load`'s own, where the run plays on from a turn of another.
         #[serde(skip_serializing_if = "Option::is_none")]
         built_from: Option<Box<RawValue>>,
+        /// The `load`'s own, the digest of the save point the run opened on:
+        /// the one that a play-on from this run needs to be there still.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        save_point: Option<Box<RawValue>>,
         /// What `--tool` dropped of the run (`calls.rs`).
         #[serde(skip_serializing_if = "Option::is_none")]
         left_out: Option<LeftOut>,
@@ -493,6 +504,7 @@ struct Run {
     losses: Losses,
     changes: Option<Box<RawValue>>,
     built_from: Option<Box<RawValue>>,
+    save_point: Option<Box<RawValue>>,
 }
 
 /// The conversation, gathered on the drain.
@@ -583,6 +595,8 @@ impl Run {
             self.changes = self.changes.take().or_else(|| held("changes"));
             let from = "lineage.built_from";
             self.built_from = self.built_from.take().or_else(|| held(from));
+            let under = "lineage.save_point";
+            self.save_point = self.save_point.take().or_else(|| held(under));
             for line in &mut self.lines {
                 if let Line::Exchange(held) = line {
                     held.measured = held.steps.len();
@@ -619,6 +633,7 @@ impl Run {
                         turn_sha256: None,
                         no_mark: None,
                         no_replay: None,
+                        plays_on: false,
                         source: None,
                         loop_name: None,
                         conversation: None,
@@ -936,7 +951,8 @@ impl Exchange {
             (None, false) => Some(NOT_WHOLE),
         };
         let unasked = (self.model_asked == Some(false)).then_some(NOT_ASKED);
-        self.no_replay = self.no_mark.or(unasked);
+        let plays_on = self.plays_on.then_some(PLAYS_ON);
+        self.no_replay = self.no_mark.or(plays_on).or(unasked);
     }
 
     /// What the close says the reply was, with its text where the turn holds
@@ -1098,11 +1114,13 @@ impl Chat {
                         state_lost,
                         changes,
                         built_from,
+                        save_point,
                         ..
                     } => {
+                        *save_point = run.save_point.take();
                         *runs_not_held = std::mem::take(&mut lacks);
                         *changes = run.changes.take();
-                        *built_from = run.built_from.take();
+                        *built_from = run.built_from.clone();
                         *state_lost = run.losses.loss();
                         *prompt = seated.as_ref().map(|seated| {
                             let of = |sha: &String| Prompt {
@@ -1120,6 +1138,7 @@ impl Chat {
                             held.turn_sha256 = None;
                         }
                         held.open = open == Some(at);
+                        held.plays_on = run.built_from.is_some();
                         held.answer = held.answered();
                         held.judge();
                         let asked = self.unsure_of.as_ref();
@@ -1164,6 +1183,7 @@ impl Reader for Chat {
                 state_lost: None,
                 changes: None,
                 built_from: None,
+                save_point: None,
                 left_out: None,
             };
             let mut lines = vec![opened];

@@ -238,7 +238,8 @@ entries do not move. As of 2026-12-24 every line that names a turn that is not a
 carries `turn_kind`: `wind_down` for the turn the harness runs for itself at an unload,
 and `unsettled` for a turn the record does not settle, which is a run's last turn where
 the record does not say which of the two it is, and an earlier turn in the wind-down's
-shape that another turn follows (`weaver-analysis-Spec` section 5). **Its absence means
+shape that another turn follows (`weaver-analysis-Spec` section 5). As of 2026-12-30 a turn
+that names the request it was opened by is never `unsettled`. **Its absence means
 a loop's turn, or a replay's, or a line that names no turn, or an emitter older than
 this clause.** The `runs` reading tells the last apart: an entry of a serving run
 carries `loop_turns`, `wind_down_turns` and `unsettled_turns` beside `turns`, always all
@@ -395,7 +396,9 @@ record spelled it, in the code identity as `runner`, present only where the reco
 carries one. The member is the operator's approval of 2026-12-21. WeaverAgent writes it
 in #879, a draft into its runner act and not yet merged, and `weaver-trace-Spec` section
 3 does not carry it yet. Its absence means a run with no runner, or an emitter older
-than 2026-12-21
+than 2026-12-21. **A `load` that calls it `shell_con` crosses as `runner` too, as of
+2026-12-30**: the program's later name for the same two facts. An emitter from before that
+date leaves the member out for such a record
 - **the task's verdict** where the record carries one, the predicate the task answered,
   `passed`, whether it held, and `ratio`, the run's `measured` count over the task's
   `denominator`, per issue #523. **The ratio crosses as its two terms and never as a
@@ -631,7 +634,7 @@ record are spliced as the record spelled them.
 
 - **`no_mark` and `no_replay` on an exchange, added 2026-12-29**, say why a turn takes no
   mark, and where the turn itself shows that it cannot be replayed. Each holds a `reason`
-  (`not_ended`, `not_whole` or, for a replay alone, `not_asked`) and the `words` for a
+  (`not_ended`, `not_whole` or, for a replay alone, `run_plays_on` or `not_asked`) and the `words` for a
   person. `no_mark` stands exactly where `turn_sha256` does not. Both absent, nothing on the
   turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
@@ -685,6 +688,11 @@ refused, with its lines written.
 
 - **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
   opened under from an earlier run. Its election names `recall`'s `seated` too.
+- **It refuses a turn that asked the model for nothing, as of 2026-12-30**, with the `reason`
+  `not_asked`, the word that `replay-plan` has for it, and writes no stream. An emitter from
+  before writes one that ends at an earlier turn and answers 0. A turn that was stopped while
+  the model wrote is fed as any other. A play-on through such a turn is refused by this, its
+  first stream. `--over-save-point` does not refuse it.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
@@ -694,15 +702,32 @@ refused, with its lines written.
   of the runs whose changes its `load` landed, and once in a while one from before the save
   point, asked for by `run_not_held`. The report's `over` names the save point:
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
-  `tables_carried`, `run_not_held`, `turn_not_held`, `not_ended`, `ask_not_known`, or `other`.
+  `tables_carried`, `run_plays_on`, `run_not_held`, `turn_not_held`, `not_ended`,
+  `ask_not_known`, or `other`.
+- **The same report's `change` names what a play-on changes, added 2026-12-30**: `at`, the
+  number of the turn after the cut, and `from_sha256`, the digest of the source's own message of
+  that turn, over its text's UTF-8 bytes. It is `null` where the source holds no later turn, or
+  only the agent's own at its shutdown (`wind_down`), whose message nobody wrote. It is absent
+  where the message does not read. With `over`, `bytes` and `sha256` a sender has every digest
+  that the `go_on` of `weaver-admin-operator-contract` section 8.21.1 asks for.
+- **`preloaded` in that report is the count of lines sent, and fewer may land.** The agent passes
+  over a line that a table's schema refuses, and does not count it. So the `count` that the new
+  run's `load` gives under `changes` may be lower, and that is no fault. A page that shows both
+  says which is which.
+- **A run that plays on from another is not gone back into, as of 2026-12-30**: `preload` with
+  `--diagnostic` or with `--over-save-point` refuses it with the `reason` `run_plays_on`, as
+  `replay-plan` does (section 2.8). Its record holds only the turns after its cut. Its next
+  message is typed at the open gate. `--over-save-point` gives the same word for a run that went
+  on from one after a crash. This may open later.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
-  64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of both
-  sides as numbers. **`preload` holds its record**, at about two and a half times its size, and
-  refuses more than 268,435,456 bytes of it, all its inputs together, with the `reason`
-  `record_past_bound`. **Files are refused by their sizes, before one of them is read. A pipe has
-  no size to ask**, so it is refused once it has given more, and a file named before it may have
-  been read by then. An input of it that does not open
-  or read has `record_not_read`. No other verb refuses a record for its size.
+  64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of
+  its left record as numbers, about a third of the size of a capture's file, and refuses more
+  than 2,147,483,648 bytes of them. **`preload` holds its record**, at about two and a half
+  times its size, and refuses more than 268,435,456 bytes of it, all its inputs together.
+  **Files are refused by their sizes, before one of them is read. A pipe has no size to ask**, so
+  it is refused once it has given more, and a file named before it may have been read by then.
+  Both refusals have the `reason` `record_past_bound`. An input of either that does not open or
+  read has `record_not_read`. No other verb refuses a record for its size.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
   one replay of a `--turn` has the `--as` session as its own.
@@ -763,7 +788,7 @@ run's before the second's:
 | `run` | the run that plays on |
 | `from` | `parent`, `run` and `through`: the session, the run and the number of the last turn kept |
 | `shared` | the names of the turns that both stand on |
-| `changed` | `first` and `second`, each a `turn` and its `request`, absent where that run has no such turn; `same`, absent where it cannot be told; `recorded`, the run's `replay.changed` |
+| `changed` | `first` and `second`, each a `turn` and its `request`, absent where that run has no such turn, or only the agent's own at its shutdown, which nobody typed; `same`, absent where it cannot be told; `recorded`, the run's `replay.changed` |
 | `unlike` | what else is not the same: `weights`, `sampling`, `loop` |
 | `not_known` | those of the three that the records do not say enough of, and all three where a `load` stands out of its place |
 | `fed` | the run's `replay.fed`, absent where the record holds none. Its `tools` is `off` for now, and this will likely change, so a page reads it each time |
@@ -805,6 +830,7 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | --- | --- | --- |
 | `not_ended` | both | This turn has not ended. |
 | `not_whole` | both | Part of this turn is missing from the record. |
+| `run_plays_on` | `no_replay` | This conversation was cut from another, and it is not yet possible to go back in it. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
 **An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
@@ -914,6 +940,7 @@ below for a refused mark, and else it is one of these:
 | --- | --- | --- |
 | `prompt_run_not_held` | the run opened under a prompt that stands in a run which was not given: the page asks again with it | `runs_not_held` |
 | `prompt_not_known` | the record does not show which prompt the run opened under | |
+| `run_plays_on` | the run plays on from a turn of another, as in `no_replay`, added 2026-12-30: no further record mends it, and the run it was cut from can be replayed | |
 | `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
 | `context_not_known` | the record does not say what the model was shown after its context was emptied | |
 | `too_long` | a replay up to this turn is past the bound | `last_turn` |
@@ -1322,8 +1349,15 @@ of the whole stream it wrote to standard output.
 **So is `built_from` on `chat`'s `run` line, as of 2026-12-30** (`weaver-analysis-Spec` section
 4): `parent`, `run` and `through` as the run's `load` spelled them. **It means that a person
 cut the named run at that turn and played on from there**, so the run is no part of the
-agent's own line of runs, and a page must show it apart. Its absence means a run of the
-agent's own. No agent writes it yet.
+agent's own line of runs, and a page must show it apart. **Such a run's `load` holds `changes`
+too, with no crash behind them**, so a page that finds `built_from` says nothing of a crash.
+Its absence means a run of the agent's own. No agent writes it yet.
+
+**So is `save_point` on the same line, as of 2026-12-30**: the digest of the save point that the
+run opened on, as its `load` spelled it. A play-on from the run needs that save point to be
+there still, so a page holds it against the `sha256` of the agent's save points before a person
+chooses the cut. Its absence means that the run opened on none, and then nothing can play on
+from it, or an emitter older than that date.
 
 **So are `reason` beside `analysis_refusal` and `runs_not_held` on `chat`'s `run` line, as of
 2026-12-30** (sections 2.8 and 2.5). `analysis_refusal` is the sentence that it was and stands

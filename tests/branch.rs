@@ -213,7 +213,8 @@ fn what_was_changed_is_told_as_far_as_the_records_say() {
 /// records do not say is not taken for alike.
 ///
 /// Perturbation: leave out any of the three, hold the seed of each generation
-/// against the other's, or take a missing member for the same, and this fails.
+/// against the other's, take a missing member for the same, or a loop that is
+/// not named for another, and this fails.
 #[test]
 fn another_reason_to_be_unlike_is_said() {
     let one = first().turns(1, &["a", "b"]);
@@ -240,6 +241,11 @@ fn another_reason_to_be_unlike_is_said() {
     assert_eq!(other, (json!(["loop"]), json!([])));
     let other = with(&|made| made.load["loops"][0]["sha256"] = json!(sum));
     assert_eq!(other, (json!(["loop"]), json!([])));
+    // A path names no bytes, nor does a sum that is none.
+    for spelled in [Value::Null, json!("abc")] {
+        let unnamed = with(&|made| made.load["composer"]["sha256"] = spelled.clone());
+        assert_eq!(unnamed, (json!([]), json!(["loop"])), "{spelled}");
+    }
     for member in ["composer", "loops"] {
         let without = with(&|made| {
             made.load.as_object_mut().unwrap().remove(member);
@@ -324,4 +330,48 @@ fn what_is_no_branch_is_refused() {
     ] {
         assert_eq!(branch("usage", &[&one], more).unwrap_err(), "ask_not_known");
     }
+}
+
+/// **The agent's own turn at a shutdown is no next message**, of either run: a
+/// page finds none there, as where the run ended at the cut. One that the
+/// record does not settle is given.
+///
+/// Perturbation: give the turn whatever its kind on the first run or on the
+/// second, or leave out one that is not settled, and this fails.
+#[test]
+fn a_shutdown_s_turn_is_no_next_message() {
+    let ends = |record: &str, turn: &str, reply: Value| {
+        let mut text = record.to_owned();
+        let run = serde_json::from_str::<Value>(record.lines().next().unwrap()).unwrap();
+        let mut close = json!({"close": "clean"});
+        if !reply.is_string() {
+            close["reply"] = reply;
+        }
+        let from = record.lines().count();
+        for (at, (kind, payload)) in [
+            ("turn.started", json!({"request": "Write down the work."})),
+            ("message.user", json!({"role": "user", "content": []})),
+            ("model.output", json!({"emission": "x"})),
+            ("turn.closed", close),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let event = json!({"session": "s", "run": run["run"], "turn": turn,
+                "sequence": (from + at).to_string(), "kind": kind, "payload": payload});
+            text += &format!("{event}\n");
+        }
+        text
+    };
+    let one = first().turns(1, &["a", "b"]);
+    let two = second(2).turns(3, &["c"]);
+    let changed =
+        |one: &str, two: &str| branch("shutdown", &[one, two], RUN).unwrap()[0]["changed"].clone();
+    let typed = json!({"turn": "t-3", "request": "c"});
+    let shut = ends(&one, "t-3", Value::Null);
+    assert_eq!(changed(&shut, &two), json!({"second": typed}));
+    let none = ends(&second(2).turns(3, &[]), "t-3", Value::Null);
+    assert_eq!(changed(&shut, &none), json!({}));
+    let unsettled = changed(&ends(&one, "t-3", "none".into()), &two);
+    assert_eq!(unsettled["first"]["turn"], "t-3");
 }

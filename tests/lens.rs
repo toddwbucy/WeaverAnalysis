@@ -29,7 +29,7 @@ fn json(text: &str) -> weaver_analysis::exact::Json {
 /// them refuses as mute by `weaver-analysis-Spec` section 5. The tests of
 /// the value comparison seat the one provenance both records would have
 /// carried, the worker binary with no loop file and the member not standing.
-fn named(record: &str) -> Capture {
+fn named(record: &str) -> Capture<'static> {
     let mut capture = Capture::of(&parse_record(record));
     capture.provenance = Provenance::of(&json(r#"{"binary":"worker"}"#));
     capture.state_member = Some(false);

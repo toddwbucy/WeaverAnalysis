@@ -508,3 +508,53 @@ fn a_named_source_settles_a_turn_and_a_replay_sorts_none() {
     replay[0].1 = "replay.opened";
     assert_eq!(scratch.counts(&text(&replay)), [Some(1), None, None, None]);
 }
+
+/// **A turn that names the request it was opened by is a person's**, on its
+/// start or on its close, whatever else of it is missing. One that names none
+/// is judged as before, since an older record names none on any turn.
+///
+/// Perturbation: read the member on the start alone or on the close alone, or
+/// take a `null` for a name, and this fails.
+#[test]
+fn a_turn_that_names_its_request_is_settled() {
+    let scratch = Scratch::new("request");
+    const STARTED_BY: &str = r#"{"request":"q","exchange":{"opener":"gate","ordinal":5}}"#;
+    const CLOSED_BY: &str =
+        r#"{"close":"stopped","reason":"fault","exchange":{"opener":"gate","ordinal":5}}"#;
+    let counts = |lines: Vec<Line>, lost: Option<usize>| {
+        let whole = text(&run(&[lines], &[]));
+        let mut lines: Vec<&str> = whole.lines().collect();
+        if let Some(lost) = lost {
+            lines.remove(lost);
+        }
+        scratch.counts(&(lines.join("\n") + "\n"))
+    };
+    let person = [Some(1), Some(1), Some(0), Some(0)];
+    let unsettled = [Some(1), Some(0), Some(0), Some(1)];
+    let open = |started| {
+        let mut lines = wind_down("t-1", NO_REPLY);
+        lines.pop();
+        lines[0].2 = started;
+        lines
+    };
+    assert_eq!(counts(open(STARTED_BY), None), person);
+    assert_eq!(counts(open(STARTED), None), unsettled);
+    assert_eq!(
+        counts(open(r#"{"request":"q","exchange":null}"#), None),
+        unsettled
+    );
+    // The start is lost, or a line inside, and the close still names it.
+    for lost in [1, 2] {
+        assert_eq!(counts(wind_down("t-1", CLOSED_BY), Some(lost)), person);
+        assert_eq!(counts(wind_down("t-1", CUT), Some(lost)), unsettled);
+    }
+    // The wind-down names none, and is told by its shape as before.
+    let record = text(&run(
+        &[looped("t-1", REPLIED), wind_down("t-2", NO_REPLY)],
+        &[UNLOAD],
+    ));
+    assert_eq!(
+        scratch.counts(&record),
+        [Some(2), Some(1), Some(1), Some(0)]
+    );
+}
