@@ -2005,3 +2005,182 @@ fn what_is_not_held_and_what_is_misasked_are_refused() {
         assert!(said.contains(why), "{arguments:?}: {said}");
     }
 }
+
+/// A line of the run that names no turn.
+fn turnless(sequence: u64, kind: &str, payload: Value) -> String {
+    let line = json!({"session": "s", "run": "r", "sequence": sequence.to_string(),
+        "kind": kind, "wall_ms": 9, "payload": payload});
+    format!("{line}\n")
+}
+
+/// **An exchange says what became of its reply**, by the turn that the record's
+/// line names and not by where it stands, and the turn's digest is the same
+/// without it. One of a turn that is not held says nothing, nor does a second.
+///
+/// Perturbation: take the open turn or the last one closed, take the later of
+/// two, or say something where the record does not, and this fails.
+#[test]
+fn an_exchange_says_what_became_of_its_reply() {
+    let gate = |ordinal: u64| json!({"opener": "gate", "ordinal": ordinal});
+    let own = |name: &str| turn("q", &[], json!({"close": "clean"})).replace("t-1", name);
+    let numbered = |text: &str, from: usize| -> String {
+        let lines = text.lines().enumerate().map(|(at, line)| {
+            let mut line: Value = serde_json::from_str(line).unwrap();
+            line["sequence"] = (from + at).to_string().into();
+            format!("{line}\n")
+        });
+        lines.collect()
+    };
+    let first = numbered(&own("t-1"), 1);
+    let many = first.lines().count();
+    let second = numbered(&own("t-2"), many + 1);
+    let after = 2 * many as u64 + 1;
+    let whole = first.clone() + &second;
+    let ended = |turn: Value, end: Value| json!({"exchange": gate(5), "turn": turn, "end": end});
+    let mut delivered = ended(json!("t-1"), json!("delivered"));
+    delivered["report"] = gate(9);
+    let record = [
+        whole.clone(),
+        turnless(after, "reply.ended", ended(json!("t-9"), json!("failed"))),
+        turnless(after + 1, "reply.ended", delivered),
+        turnless(
+            after + 2,
+            "reply.ended",
+            ended(json!("t-1"), json!("failed")),
+        ),
+        turnless(after + 3, "reply.ended", ended(json!(7), json!("failed"))),
+        turnless(after + 4, "reply.ended", json!({"turn": "t-2"})),
+    ]
+    .concat();
+    let (before, lines) = (read(&whole), read(&record));
+    let (old, new) = (exchanges(&before), exchanges(&lines));
+    assert_eq!(
+        new[0]["reply_end"],
+        json!({"sequence": (after + 1).to_string(), "end": "delivered", "report": gate(9)})
+    );
+    assert!(new[1].get("reply_end").is_none(), "{}", new[1]);
+    for (old, new) in old.iter().zip(&new) {
+        assert!(old.get("reply_end").is_none(), "an older record: {old}");
+        assert!(old["turn_sha256"].is_string(), "{old}");
+        assert_eq!(old["turn_sha256"], new["turn_sha256"]);
+    }
+    let record = whole + &turnless(after, "reply.ended", ended(json!("t-2"), json!("failed")));
+    let brief = lines_of(&["-", "--run", "r", "--turn", "t-2", "--brief"], &record);
+    assert_eq!(
+        exchanges(&brief)[0]["reply_end"],
+        json!({"sequence": after.to_string(), "end": "failed"})
+    );
+}
+
+fn lines_of(arguments: &[&str], record: &str) -> Vec<Value> {
+    lines(&chat(arguments, record))
+}
+
+/// **A line that came in and opened no turn says why**, and is called no step.
+/// Nothing of the gate's members is listed as unknown, those of a tool's call
+/// among them.
+///
+/// Perturbation: leave the case off, or a member out of what is known, and
+/// this fails.
+#[test]
+fn a_refusal_at_the_world_says_its_case_and_the_gate_s_members_are_known() {
+    let gate = json!({"opener": "gate", "ordinal": 5});
+    let call = json!({"opener": "harness", "ordinal": 2});
+    let steps = [
+        (
+            "tool.call.started",
+            json!({"name": "shell", "arguments": {}, "exchange": call}),
+        ),
+        (
+            "tool.call.completed",
+            json!({"outcome": "result", "content": "ok", "exchange": call}),
+        ),
+    ];
+    let closed = json!({"close": "clean", "exchange": gate});
+    let record = turn("q", &steps, closed).replace(
+        r#""request":"q""#,
+        r#""request":"q","exchange":{"opener":"gate","ordinal":5}"#,
+    );
+    let after = record.lines().count() as u64 + 1;
+    let refused = json!({"seam": "world", "case": "unreadable", "exchange": gate});
+    let ended = json!({"exchange": gate, "turn": "t-1", "end": "delivered", "report": gate});
+    let record =
+        record + &turnless(after, "refusal", refused) + &turnless(after + 1, "reply.ended", ended);
+    let out = chat(&["-"], &record);
+    let said = String::from_utf8(out.stderr.clone()).unwrap();
+    assert_eq!(said.matches("exchange").count(), 0, "{said}");
+    assert!(
+        !said.contains("reply.ended") && !said.contains("payload.case"),
+        "{said}"
+    );
+    let lines = lines(&out);
+    assert_eq!(exchanges(&lines)[0]["steps"].as_array().unwrap().len(), 2);
+    let between = lines.iter().find(|line| line["line"] == "between").unwrap();
+    assert_eq!(
+        between["step"],
+        json!({"kind": "refusal", "sequence": after.to_string(), "seam": "world",
+            "case": "unreadable"})
+    );
+    let page = page(&record);
+    assert!(
+        page.contains("A message was refused here (unreadable)."),
+        "{page}"
+    );
+    assert!(!page.contains("A step was refused"), "{page}");
+}
+
+/// **A mark's exchange is what its digest is of**, so it holds no end of the
+/// reply, which stands after the close.
+///
+/// Perturbation: leave the end on it and this fails.
+#[test]
+fn a_mark_s_exchange_holds_no_end_of_the_reply() {
+    let record = turn("q", &[], json!({"close": "clean"}));
+    let ended = json!({"exchange": {"opener": "gate", "ordinal": 5}, "turn": "t-1",
+        "end": "failed"});
+    let record =
+        record.clone() + &turnless(record.lines().count() as u64 + 1, "reply.ended", ended);
+    let dir = std::env::temp_dir().join(format!("weaver-reply-end-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let write = |name: &str, bytes: &[u8]| -> String {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let ask = |arguments: &[&str]| {
+        let mut verb = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"));
+        verb.args(arguments).output().unwrap()
+    };
+    let record = write("record", record.as_bytes());
+    let made = ask(&[
+        "mark", &record, "--run", "r", "--turn", "t-1", "--as", "correct", "--by", "Robin",
+    ]);
+    assert!(made.status.success(), "{made:?}");
+    let marks = write("marks", &made.stdout);
+    let judged = lines(&ask(&["marks", &marks, &record]));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(judged[0]["state"], "standing", "{}", judged[0]);
+    assert_eq!(judged[0]["exchange"]["turn"], "t-1", "{}", judged[0]);
+    assert!(judged[0]["exchange"].get("reply_end").is_none());
+}
+
+/// **An exchange says who sent the message**, as the record spelled it, and
+/// says nothing where the record names nobody.
+///
+/// Perturbation: leave it off, or out of what is known, and this fails.
+#[test]
+fn an_exchange_says_who_sent_the_message() {
+    let without = turn("q", &[], json!({"close": "clean"}));
+    let named = without.replace(
+        r#""request":"q""#,
+        r#""request":"q","person":"Robin \u0042.""#,
+    );
+    assert_ne!(named, without);
+    let out = chat(&["-"], &named);
+    assert!(String::from_utf8_lossy(&out.stdout).contains(r#""person":"Robin \u0042.""#));
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!said.contains("person"), "{said}");
+    assert_eq!(exchanges(&lines(&out))[0]["person"], "Robin B.");
+    let lines = read(&without);
+    assert!(exchanges(&lines)[0].get("person").is_none(), "{lines:?}");
+}

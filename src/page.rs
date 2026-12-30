@@ -595,6 +595,11 @@ impl Told {
                 page,
                 &format!("Something went wrong here{}.", aside(&step["case"])),
             ),
+            // Of a line that came in and opened no turn, so no step.
+            "refusal" if step["seam"] == "world" => say(
+                page,
+                &format!("A message was refused here{}.", aside(&step["case"])),
+            ),
             "refusal" => say(
                 page,
                 &format!(

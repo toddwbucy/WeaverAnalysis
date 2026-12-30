@@ -1420,7 +1420,7 @@ cut it carries one run and its prompt (section 15).
 
 **A `load` after a crash names the changes it landed over its save point, and the rebuild
 follows them**, as of 2026-12-29 (`weaver-state-Spec` section 3.1 of WeaverAgent, whose
-code for it is not merged). Such a `load` holds `changes`, an object of `run`, `count` and
+code for it is WeaverAgent #971). Such a `load` holds `changes`, an object of `run`, `count` and
 `sequence`: the run of the last change landed, how many landed of the whole file, and the
 number of the last. It stands beside the `lineage`, or alone where no save point stood.
 
@@ -1438,8 +1438,22 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   that does not name the kind. The rule that names it is the opener's, and a run whose own
   rule carried no close has none of its closes cross, since its state held none.
 - **A crashed run's file may lack its `end`** (section 5).
+- **A crashed run counts only as far as a later `load` names it.** Where none does, nothing
+  of it is applied: it finished no turn, or the crash lost them, which can happen to a turn
+  that ended within milliseconds of it. **Each such finished turn is said**, in the
+  report's `turns_lost`: `run`, `turn`, the `sequence` of its close and a `note`. A turn past
+  the last change that a later `load` names is said the same way. It is said of a run that
+  holds no `unload`, in a bare record as in a run's file, where the rebuild reaches past the
+  turn, and not of a cut before it.
+- **A turn is said to be lost only where a later `load` names its run**, in `lineage`, `changes`
+  or `reset`, which proves the run over. A run with neither an `unload` nor such a `load` may
+  still be written, and a bare record given out of its order looks the same as a crash. The
+  report then names the run in `runs_open`, with a `note`, and none of its turns in
+  `turns_lost`: where the rebuild leaves finished turns of it out, and where the rebuild ends
+  with the run's last event and its file holds no `end`.
 
-**No real record holds `changes` yet**: every test of it reads a made-up one.
+**A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
+the model. Every test of it reads a made-up one.
 
 ```graph
 node: analysis-rebuild-follows-the-lineage
@@ -3119,7 +3133,13 @@ run's name, since two inputs may carry runs of one name. A copy without its
 `end` may be a run still being written, and closed runs are what these verbs read. **An
 ordinary `preload` takes a file with no `end` where a later `load` in its inputs names the
 run**, as of 2026-12-29, by its `changes` or its `lineage`: the run is over then, and the
-machine that went down with it wrote no `end`. A break in it is refused as before. A replay
+machine that went down with it wrote no `end`. **It is over too where a later `load` says so
+in its `reset`**, whose `prior_run` names the run that ended with no clean unload
+(`weaver-trace-Spec` section 3), and section 4 says what then counts. Neither the order of
+the files nor their `started` is taken for proof, since a run still being written looks the
+same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
+keeps on its own drive, so no clock decides it. Where the next run's file is not among the
+inputs, the open file is refused. A break in it is refused as before. A replay
 asks for the `end` still. A
 bare record has no `end` line, so the missing-end refusal is the feed form's alone.
 `compare-runs` answers incomparable over the same. Each would otherwise be correct to a
@@ -6128,7 +6148,8 @@ it, and gives a turn as one line. A line's `line` says which it is:
 **An exchange carries** `run`, `turn`, `turn_kind` where it is not a loop's (section 5),
 the sequences of its `turn.started` and `turn.closed` as `started` and `closed`, their
 envelopes' `wall_ms` as `started_wall_ms` and `closed_wall_ms`, the start's `source`,
-`loop`, `conversation` and `request`, the close's `close` and `reason`, and `whole`,
+`loop`, `conversation`, `person` (as of 2026-12-29) and `request`, the close's `close` and
+`reason`, and `whole`,
 `turn_sha256`, `steps` and `answer`. `request` is what the person typed. What the record
 does not hold is absent, and a `null` is spliced as one.
 
@@ -6141,6 +6162,15 @@ changed row (section 8.9), and each `loop.ask` but a
 it brought are its `arguments` and `value`. A turn's path, its matches and what they
 saved are `transcript`'s. An event that names no turn while a turn is open is that
 turn's.
+
+**`reply_end` is what became of the turn's reply**, as of 2026-12-29 (`weaver-trace-Spec`
+section 3, `reply.ended`): the `sequence` of that event, its `end` and, where it has one, its
+`report`, each spliced. The event stands after the close and names the turn in its payload,
+so it is not in the turn's digest, and a mark's exchange (section 14) does not carry it. A
+reply has at most one, and the first is taken. One whose turn the record does not hold is
+passed over. **Absent, the record does not say**, and that is not that the reply failed: no
+agent wrote the event before 2026-12-29. **A `refusal` carries its `case`** too, which at the
+seam `world` says why a line that came in opened no turn.
 
 **What was added is told from what was typed by place.** On a `message.user` step of a
 turn that says its `request`, `around` lists the places in `content` of the blocks that
@@ -6306,6 +6336,17 @@ not asked, else `not_measured`. It is given for one turn, and not with `--text`.
   entropies as the record spelled them. Where the record does not hold one number for each
   token, that entry has neither of the last two, and the counts and the sentence leave it out
   and say that a part was not measured. A measurement after the turn's close is not read.
+- **`written` on an entry names the words**, as of 2026-12-29: the `emission` of its output in
+  the parts that its tokens wrote, by `output_token_bytes`, the length in bytes of each
+  token's text (`weaver-spu-Spec` section 6). A part has its `text`, its first `token`,
+  counted from 0 in `bits`, how many `tokens` it is of, and `unsure`, `true` where one of them
+  counts as unsure and absent otherwise. **The parts joined are the whole text.** A part is one
+  token's, but where a character is split across several: then they are one part, and no text
+  is cut inside a character. A token that wrote nothing has an empty `text`.
+- **No word is named by a guess.** Where `bits` stands and `written` cannot, `no_written` has a
+  `reason` and `words`: `no_lengths` where the record holds no such member, `no_text` where it
+  holds no output or no text for the measurement, and `not_fitting` where the lengths do not
+  read, are not one for each token, or do not add up to the text.
 - **The surprisal is not read here.** It says how unlikely the token drawn was, and stands only
   where a run elected it. `signals` gives both.
 - **It says nothing of right or wrong**, and `note` says that.

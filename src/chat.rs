@@ -62,7 +62,7 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("state.change", ROW),
     ("state.remove", ROW),
     ("fault", &["case"]),
-    ("refusal", &["seam", "asked", "refusal"]),
+    ("refusal", &["seam", "asked", "refusal", "case"]),
 ];
 
 /// The members of a changed or a removed row's record.
@@ -266,6 +266,16 @@ const NOT_MEASURED: Why = Why {
     words: "The record does not say how unsure the model was here.",
 };
 
+/// What became of a turn's reply, from the run's `reply.ended` that names the
+/// turn, each member as the record spelled it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReplyEnd {
+    pub sequence: String,
+    pub end: Box<RawValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<Box<RawValue>>,
+}
+
 /// One turn, read.
 #[derive(Debug, Clone, Serialize)]
 pub struct Exchange {
@@ -301,6 +311,9 @@ pub struct Exchange {
     pub loop_name: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<Box<RawValue>>,
+    /// Who sent it, by the name that the client's line gave.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person: Option<Box<RawValue>>,
     /// What the person typed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<Box<RawValue>>,
@@ -321,6 +334,9 @@ pub struct Exchange {
     pub model_asked: Option<bool>,
     /// Whether the agent's state lacked events of this record while the turn
     /// ran, per `lost.rs`. Absent where nothing says so.
+    /// Absent, the record does not say, which is not that it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_end: Option<ReplyEnd>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state_short: Option<Short>,
     /// How unsure the model was, or why nothing says so, on the one turn it
@@ -524,6 +540,7 @@ impl Run {
                         source: None,
                         loop_name: None,
                         conversation: None,
+                        person: None,
                         request: None,
                         steps: Steps::default(),
                         close: None,
@@ -531,6 +548,7 @@ impl Run {
                         capped: None,
                         answer: None,
                         model_asked: None,
+                        reply_end: None,
                         state_short: None,
                         unsure: None,
                         no_unsure: None,
@@ -568,6 +586,7 @@ impl Run {
                 held.source = spliced("source");
                 held.loop_name = spliced("loop");
                 held.conversation = spliced("conversation");
+                held.person = spliced("person");
                 held.request = spliced("request");
                 return;
             }
@@ -585,6 +604,21 @@ impl Run {
                 held.turn_sha256 = open
                     .filter(|open| open.at == at)
                     .map(|open| format!("{:x}", open.hash.finalize()));
+                return;
+            }
+            // It stands after the close and names its turn in its payload. A
+            // reply has at most one, so a second says nothing.
+            ("reply.ended", _) => {
+                let turn = spliced("turn");
+                let turn = turn.and_then(|turn| serde_json::from_str::<String>(turn.get()).ok());
+                let at = turn.and_then(|turn| self.at.get(&turn).copied());
+                if let Some((at, end)) = at.zip(spliced("end")) {
+                    self.exchange(at).reply_end.get_or_insert(ReplyEnd {
+                        sequence: line.sequence,
+                        end,
+                        report: spliced("report"),
+                    });
+                }
                 return;
             }
             ("recall", None) if self.seated.is_none() => {
@@ -687,10 +721,13 @@ impl Exchange {
         }
         let output = self.steps[self.measured..]
             .iter()
-            .rfind(|step| step.kind == "model.output")
-            .map(|step| step.sequence.clone());
+            .rfind(|step| step.kind == "model.output");
+        let text = output
+            .and_then(|step| step.member("emission"))
+            .and_then(|text| serde_json::from_str::<String>(text.get()).ok());
+        let output = output.map(|step| step.sequence.clone());
         self.measured = self.steps.len();
-        self.drawn.push(Drawn::of(payload, output));
+        self.drawn.push(Drawn::of(payload, output, text.as_deref()));
     }
 
     /// An ask says what came of a change of this turn.
@@ -722,6 +759,7 @@ impl Exchange {
     pub fn at_its_close(&self) -> Self {
         let mut held = self.clone();
         held.steps.retain(|step| !step.late);
+        held.reply_end = None;
         // What the record proves of a search is judged again on what is left,
         // since a request after the close may have shown its rows.
         held.judge();

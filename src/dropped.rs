@@ -157,18 +157,32 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     ("unload", &[]),
     (
         "turn.started",
-        &["request", "source", "loop", "conversation"],
+        &[
+            "request",
+            "source",
+            "loop",
+            "conversation",
+            "exchange",
+            "person",
+        ],
     ),
-    ("turn.closed", &["close", "reply", "reply_text", "reason"]),
+    // `exchange`, the crossing of the gate, is unread on each kind.
+    (
+        "turn.closed",
+        &["close", "reply", "reply_text", "reason", "exchange"],
+    ),
+    ("reply.ended", &["exchange", "turn", "end", "report"]),
     ("message.system", &["role", "content"]),
     ("message.user", &["role", "content"]),
     ("message.assistant", &["role", "content"]),
     ("message.tool_result", &["role", "content"]),
     ("message.restored", &["*"]),
-    ("tool.call.started", &["name", "arguments"]),
+    ("tool.call.started", &["name", "arguments", "exchange"]),
     (
         "tool.call.completed",
-        &["outcome", "content", "reason", "detail", "partial", "by"],
+        &[
+            "outcome", "content", "reason", "detail", "partial", "by", "exchange",
+        ],
     ),
     ("model.context", &["scale", "prefix"]),
     (
@@ -188,6 +202,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "entropies",
             "input_tokens",
             "model",
+            "output_token_bytes",
             "output_tokens",
             "perplexity",
             "surprisals",
@@ -203,7 +218,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
         &["from", "to", "resident_before", "resident_after", "scale"],
     ),
     ("recall", &["ask", "returned", "count", "seated"]),
-    ("refusal", &["seam", "asked", "refusal"]),
+    ("refusal", &["seam", "asked", "refusal", "case", "exchange"]),
     // `account.organ` is unread.
     (
         "fault",
