@@ -213,7 +213,11 @@ fn a_lineage_that_is_an_array_is_malformed() {
     assert_eq!(chain.len(), 3, "both runs, through the sequence named");
     let events = parse_record(&record(r#"["r-a",1]"#));
     let refusal = weaver_analysis::lineage::chain(&events).expect_err("an array names nothing");
-    assert!(refusal.contains("load.lineage is malformed"), "{refusal}");
+    assert!(
+        refusal.why.contains("load.lineage is malformed"),
+        "{}",
+        refusal.why
+    );
 }
 
 /// **A `load.tee` that is an array elects nothing, and so does one whose
@@ -263,10 +267,11 @@ fn a_member_that_is_no_object_refuses_in_the_words_it_had() {
     let events = parse_record(&line("r-b", 0, "load", r#"{"lineage":"x"}"#));
     let refusal = weaver_analysis::lineage::chain(&events).expect_err("a string names nothing");
     assert!(
-        refusal.ends_with(
+        refusal.why.ends_with(
             r#"load.lineage is malformed: invalid type: string "x", expected struct Named at line 1 column 3"#
         ),
-        "{refusal}"
+        "{}",
+        refusal.why
     );
 }
 
