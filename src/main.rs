@@ -100,6 +100,7 @@ fn main() -> std::process::ExitCode {
         Some(("acts", records)) if !records.is_empty() => run_acts(records),
         Some(("transcript", rest)) => run_transcript(rest),
         Some(("chat", rest)) => run_chat(rest),
+        Some(("branch", rest)) => run_branch(rest),
         Some(("mark-kinds", [])) => run_mark_kinds(),
         Some(("mark", rest)) => run_mark(rest),
         Some(("marks", rest)) => run_marks(rest),
@@ -123,6 +124,7 @@ fn main() -> std::process::ExitCode {
              | compare-runs <record> [<record>] [--runs <left>,<right>] \
              | runs <record>... | transcript <record>... [--run <run>] \
              | chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--unsure] \
+             | branch <record>... --run <run> [--brief] \
              | mark-kinds \
              | mark <record>... --run <run> --turn <turn> --as <mark> --by <name> \
              [--by-id <id>] [--note <text>] [--texts -] [--withdraw] \
@@ -2095,6 +2097,63 @@ impl Records {
             "preload": preload,
         }))
     }
+}
+
+const BRANCH: &str = "branch takes <record>... --run <run> [--brief]";
+
+/// **A run that plays on, beside the run it was cut from**, per
+/// `weaver-analysis-Spec` section 13: the `branch` line, then the lines that
+/// `chat` gives of the two.
+fn run_branch(rest: &[String]) -> std::process::ExitCode {
+    let mut paths: Vec<&str> = Vec::new();
+    let (mut run, mut brief) = (None, false);
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        match argument {
+            "--run" if run.is_none() => match arguments.next() {
+                Some(value) if !value.starts_with("--") => run = Some(value),
+                _ => return refuse(Refusal::ask(BRANCH)),
+            },
+            "--brief" if !brief => brief = true,
+            path if path == "-" || !path.starts_with("--") => paths.push(path),
+            _ => return refuse(Refusal::ask(BRANCH)),
+        }
+    }
+    let (Some(run), false) = (run, paths.is_empty()) else {
+        return refuse(Refusal::ask(BRANCH));
+    };
+    let mut gathered = weaver_analysis::branch::Gathered::default();
+    let chat = weaver_analysis::chat::Chat::default();
+    let read = weaver_analysis::input::open_all(&paths)
+        .map_err(Refusal::record)
+        .and_then(|open| conversation_of(&paths, open, "branch", chat, Some(&mut gathered)));
+    let read = match read {
+        Ok(read) => read,
+        Err(why) => return refuse(why),
+    };
+    let (branch, mut lines) = match weaver_analysis::branch::branch(read.lines, gathered, run) {
+        Ok(both) => both,
+        Err(why) => return refuse(why),
+    };
+    if brief {
+        lines
+            .iter_mut()
+            .for_each(weaver_analysis::chat::Line::brief);
+    }
+    let header = weaver_analysis::header::Header::new("branch")
+        .inputs(&read.inputs)
+        .runs(vec![branch.from.run.clone(), branch.run.clone()])
+        .facts(&read.facts);
+    let first = serde_json::to_string(&branch).expect("a line serializes");
+    outln!("{}", header.first(&first));
+    for line in &lines {
+        outln!(
+            "{}",
+            serde_json::to_string(line).expect("a line serializes")
+        );
+    }
+    say_held(&read.inputs, &read.inputs.dropped().names());
+    std::process::ExitCode::SUCCESS
 }
 
 const CHAT: &str = "chat takes <record>... [--run <run>] [--turn <turn>] [--brief] [--text] \

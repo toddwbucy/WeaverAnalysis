@@ -4406,6 +4406,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
+| `analysis-branch-calls-nothing-a-difference` | perturbation: `src/branch.rs`, `src/runs.rs`, `src/main.rs`, `tests/branch.rs` |
 | `analysis-a-play-on-lands-over-its-save-point` | perturbation: `src/over.rs`, `src/main.rs`, `tests/landed.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
 | `analysis-spec-15-records-are-read` | perturbation: `src/clear.rs`, `src/project.rs`, `src/transcript.rs`, `tests/driver.rs`, `tests/transcript.rs` |
@@ -6404,6 +6405,39 @@ out what a list does not show**, as of 2026-12-29: an exchange's `steps` and its
 `text`. Every input is read whole all the same, since a prompt's text may stand in another
 run, and what is given is as the whole reading gives it. A run or a turn that the records
 do not hold is refused.
+
+**`branch <record>... --run <run> [--brief]` gives a run that plays on beside the run it was
+cut from**, as of 2026-12-30, in `src/branch.rs`, for a page that draws the two in columns.
+Both runs stand among the inputs, in any order. The first line is the `branch` line, and
+after it stand the lines that `chat` gives of the two, the first run's before the second's.
+
+- **`from`** is the run's own `lineage.built_from`, and **`shared`** the first run's turns
+  up to the cut, which both stand on.
+- **`changed`** holds the two next lines, `first` and `second`, each a `turn` and its
+  `request`. A run with no such turn has no such member. `same` is by the two digests of the
+  run's `replay.changed`, or without them by the two lines as typed.
+- **Nothing after the changed line is called a difference**, and no turn past it is paired
+  with another: the two are two conversations.
+- **What makes the two unlike for another reason is said** in `unlike`: `weights`,
+  `sampling`, or `loop`, the composer's file and the loops laid beside it, each by its bytes.
+  Else a reader lays to the message what the weights did. `not_known` holds those of the
+  three that a run does not say enough of, and a run that has asked the model nothing yet
+  has said nothing of the first two.
+- **`fed`** is the run's `replay.fed` as recorded, `tools` in it. With the tools off the model
+  may answer otherwise, so a page has it to say.
+
+It does not say that the changed line did what follows: a model draws, and only the same line
+played again shows what chance does. No agent plays on yet, so the tests' records are made up.
+
+```graph
+node: analysis-branch-calls-nothing-a-difference
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-branch-calls-nothing-a-difference
+```
 
 **`--text` writes the page instead**, in `src/page.rs`: the typed line, what else the
 agent was shown apart from it, the searches and what each came back with, what the agent
