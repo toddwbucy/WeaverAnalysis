@@ -1821,6 +1821,12 @@ from: weaver-analysis
 to: analysis-control-gates-the-reading
 ```
 
+**The reading's rendered form is Weaver Web's, settled 2026-12-30.** This crate writes the
+reading as JSON lines and draws none of it. Section 4 of the charter, in the clause the
+operator approved that day, says that Weaver Web builds every page from what this crate
+emits and that this crate has no front end. So the form waits for no act here, the
+instrument suite's among them.
+
 **A capture's columns are paired by turn and by the measurement's own
 order.** A record holds several brackets and positions repeat across them,
 so a column is keyed by its turn beside its position, and a turn's
@@ -4542,11 +4548,6 @@ leaves it, and the section it belongs to says what was settled.
 - **The instrument suite**, per the charter's section 4: what this crate carries
   beyond the certification is named there as a sketch that does not exist in this
   tree, and nothing here is built against it.
-- **What the reading is, as an artifact, narrowed 2026-09-01.** Section 5
-  settles the reading's content - the layer trajectory, the control that
-  gates it, and the capture comparison - and leaves its rendered form to
-  the suite's act, that being a presentation question rather than the
-  gate's.
 - **The licence boundary** is the operator's, per the charter, and this document
   takes no position beyond noting that nothing here carries cut-and-recompute.
 
