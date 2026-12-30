@@ -119,8 +119,8 @@ page settles it where the silence is**, in its Parties clause, on the
 initiating side, which is where the corpus already puts this crate's other
 seam, per `weaver-agent-PRD` section 6 and `weaver-diagnostic-PRD` section 6.
 **What crosses is not argued in this charter**, the contract holding the shape
-and `weaver-analysis-Spec` section 5 representing it, and section 4 names the
-clause this charter owes.
+and `weaver-analysis-Spec` section 5 representing it, and section 4 says what it
+is for.
 
 ```graph
 edge: seam
@@ -462,13 +462,10 @@ the agent's boundary.
   that comparison belonging to the loop inside the run per section 3, and what
   this crate's Spec settles about it is only the order it consumes outcomes in,
   requiring a certified null pass before any reading downstream.
-- **What the emission to `weaver-web` is for is argued nowhere, and the clause
-  is owed here.** Section 1 carries the seam's record because this crate
-  initiates the seam, `weaver-analysis-web-contract` holds what crosses, and
-  `weaver-analysis-Spec` section 5 represents it under that section's summary
-  records, so a Spec and a contract stand over a charter that names the seam
-  and argues nothing about it. **Naming it is not settling it.** What this
-  crate sends a reader, and why sending it is this crate's job rather than a
-  second consumer's, is a phase one question, and the act of 2026-09-16 that
-  moved the record to the initiating side declined to answer it rather than
-  writing a charter clause to hold a block up.
+- **What the emission to `weaver-web` is for, answered 2026-12-30.** It gives a
+  person what this crate read from a finished record: what happened in a
+  conversation, and what a replay of it showed. Weaver Web reads it and builds
+  every page from it, and this crate has no front end. The emission never says
+  more than the record holds and never changes a record, and
+  `weaver-analysis-web-contract` is all that the two share, so either can be
+  replaced without the other.
