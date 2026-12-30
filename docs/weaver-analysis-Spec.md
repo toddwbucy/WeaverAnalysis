@@ -1516,7 +1516,18 @@ file from before it is asked for. `src/over.rs` holds it.
   is missing or ends too early. The agent would play on from less than its run held, and a
   different answer would be laid to the changed message.
 - **The report's `over`** names the save point: `save_point`, `run` and `sequence`, as the
-  `load` holds them. Its `mode` is `over_save_point`.
+  `load` holds them. Its `mode` is `over_save_point`. **Its `change`** names the turn after the
+  cut, `at`, and `from_sha256`, the digest of the source's own message there, `null` where the
+  source holds no later turn. No page has to hold that rule. A message that does not read
+  leaves the member out.
+- **The count of lines that landed may be lower than the count sent.** The stream holds also
+  what a table's schema refused in the run itself, and the agent passes over it uncounted. No
+  rule here holds the two equal.
+- **A run that plays on is not gone back into**, as of 2026-12-30, neither to replay it nor to
+  play on from it: its record lacks the turns it was fed. The word is `run_plays_on`. **One
+  check says it** (`src/lineage.rs`), for this stream, for a diagnostic preload with a cut or
+  without one, and for `replay-plan`, so that it opens in one place. `chat` says it beforehand
+  under `no_replay` (section 13).
 
 Read on 2026-12-30 on a real run that had been killed: through its last whole turn the
 stream held as many lines, and ended at the same sequence, as the next `load` says of the
@@ -2843,7 +2854,8 @@ picker. One JSON line per run, in the order each run first landed:
   spelled it and absent where the record lacks it or wrote `null`, and so its `changes`, as
   of 2026-12-29, which name the crashed run whose finished turns this one began with
   (section 4). `chat` gives them on its `run` line too, and there `built_from` beside them,
-  as of 2026-12-30, where the run plays on from a turn of another;
+  as of 2026-12-30, where the run plays on from a turn of another, and `save_point`, the
+  digest of the save point it opened on;
 - `loaded` and `unloaded`;
 - `whole`, and the run's `digest` when whole;
 - the count of distinct `turns`, and beside it `loop_turns`, `wind_down_turns` and
@@ -6431,7 +6443,8 @@ copy's last line is taken again before it is relied on.
 **An exchange says why it takes no mark, and where it shows by itself that it cannot be
 replayed**, as of 2026-12-29. `no_mark` stands exactly where `turn_sha256` does not, with
 the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
-`model_asked` is `false`, as `not_asked`. Each has the `words` for a person beside its
+`model_asked` is `false`, as `not_asked`, and, as of 2026-12-30, on every turn of a run that
+plays on from another, as `run_plays_on` (section 4). Each has the `words` for a person beside its
 reason. An absent `no_replay` is no promise: section 15 judges a replay.
 
 **`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves

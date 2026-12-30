@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::record::{Event, value_at};
+use crate::refusal::Refusal;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(remote = "Self")]
@@ -118,7 +119,7 @@ pub fn preflight<'a>(
     diagnostic: bool,
     destination: Option<&'a str>,
     cut: Option<(&str, Option<u64>)>,
-) -> Result<Prepared<'a>, String> {
+) -> Result<Prepared<'a>, Refusal> {
     // **A diagnostic cut is what a replay of that turn is fed**, per Spec
     // section 15: one run, and the prompt it opened under.
     let (events, replayed) = match cut {
@@ -127,7 +128,10 @@ pub fn preflight<'a>(
                 Some(turn) => crate::replay::fed(events, run, turn),
                 None => crate::replay::fed_whole(events, run),
             };
-            (events, Some(fed.map_err(|refused| refused.why)?))
+            (
+                events,
+                Some(fed.map_err(|refused| Refusal::of(refused.reason, refused.why))?),
+            )
         }
         Some((run, turn)) => {
             let prefix = match turn {
@@ -136,12 +140,21 @@ pub fn preflight<'a>(
             };
             (prefix.map_err(|why| why.to_string())?, None)
         }
-        None => (events, None),
+        None => {
+            // A diagnostic preload with no cut is fed every run it is given.
+            if let Some(run) = crate::lineage::played_on(events)
+                .first()
+                .filter(|_| diagnostic)
+            {
+                crate::lineage::not_played_on(events, run)?;
+            }
+            (events, None)
+        }
     };
     let selected = replayed.unwrap_or_else(|| events.iter().collect());
     let source = selected
         .first()
-        .ok_or("the record holds no event")?
+        .ok_or_else(|| "the record holds no event".to_owned())?
         .envelope
         .session
         .as_str();
@@ -150,14 +163,18 @@ pub fn preflight<'a>(
             .iter()
             .any(|event| event.envelope.session != source)
     {
-        return Err("the selected prefix must hold one nonempty source session".into());
+        return Err("the selected prefix must hold one nonempty source session"
+            .to_owned()
+            .into());
     }
     if destination == Some("") {
-        return Err("the destination must be nonempty".into());
+        return Err("the destination must be nonempty".to_owned().into());
     }
     if (diagnostic || cut.is_some()) && (destination.is_none() || destination == Some(source)) {
         return Err(
-            "diagnostic projection and a cut require --as distinct from the source session".into(),
+            "diagnostic projection and a cut require --as distinct from the source session"
+                .to_owned()
+                .into(),
         );
     }
     // **Ordinary mode rebuilds along the lineage**, per section 4 as of

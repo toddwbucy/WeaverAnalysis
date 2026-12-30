@@ -14,6 +14,7 @@
 
 use serde::Serialize;
 use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
 
 use crate::lineage::{Named, named};
 use crate::lost::Losses;
@@ -39,6 +40,37 @@ pub struct Under {
     pub sequence: u64,
 }
 
+/// The turn that a play-on puts another message in: the one after the cut, and
+/// the digest of the source's own message there, over its text's UTF-8 bytes.
+#[derive(Debug, Serialize)]
+pub struct Change {
+    pub at: u64,
+    /// `null` where the source holds no later turn, and absent where it holds
+    /// one whose message does not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_sha256: Option<Option<String>>,
+}
+
+pub fn change(events: &[Event], run: &str, through: u64) -> Change {
+    let at = through.saturating_add(1);
+    let key = format!("t-{at}");
+    let mut next = events
+        .iter()
+        .filter(|event| {
+            event.envelope.run == run && event.envelope.turn.as_deref() == Some(key.as_str())
+        })
+        .peekable();
+    let from_sha256 = if next.peek().is_none() {
+        Some(None)
+    } else {
+        next.find(|event| event.envelope.kind == "turn.started")
+            .and_then(|event| value_at(event.payload.as_deref()?, "request"))
+            .and_then(|text| serde_json::from_str::<String>(text.get()).ok())
+            .map(|text| Some(format!("{:x}", Sha256::digest(text.as_bytes()))))
+    };
+    Change { at, from_sha256 }
+}
+
 fn no_way(why: String) -> Refusal {
     Refusal::of(OTHER, why)
 }
@@ -48,6 +80,7 @@ pub fn over<'a>(
     run: &str,
     turn: u64,
 ) -> Result<(Prepared<'a>, Under), Refusal> {
+    crate::lineage::not_played_on(events, run)?;
     let prefix = cut_through(events, run, turn).map_err(|why| {
         let reason = match why {
             CutRefusal::RunNotHeld(_) => RUN_NOT_HELD,

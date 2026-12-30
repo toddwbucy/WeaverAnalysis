@@ -631,7 +631,7 @@ record are spliced as the record spelled them.
 
 - **`no_mark` and `no_replay` on an exchange, added 2026-12-29**, say why a turn takes no
   mark, and where the turn itself shows that it cannot be replayed. Each holds a `reason`
-  (`not_ended`, `not_whole` or, for a replay alone, `not_asked`) and the `words` for a
+  (`not_ended`, `not_whole` or, for a replay alone, `run_plays_on` or `not_asked`) and the `words` for a
   person. `no_mark` stands exactly where `turn_sha256` does not. Both absent, nothing on the
   turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
@@ -693,7 +693,21 @@ refused, with its lines written.
   goes with no `--as` and no `--diagnostic`. It needs the run's file, and after a crash those
   of the runs whose changes its `load` landed. The report's `over` names the save point:
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
-  `tables_carried`, `run_not_held`, `turn_not_held`, `not_ended`, `ask_not_known`, or `other`.
+  `tables_carried`, `run_plays_on`, `run_not_held`, `turn_not_held`, `not_ended`,
+  `ask_not_known`, or `other`.
+- **The same report's `change` names what a play-on changes, added 2026-12-30**: `at`, the
+  number of the turn after the cut, and `from_sha256`, the digest of the source's own message of
+  that turn, over its text's UTF-8 bytes. It is `null` where the source holds no later turn, and
+  absent where the message does not read. With `over`, `bytes` and `sha256` a sender has every
+  digest that the `go_on` of `weaver-admin-operator-contract` section 8.21.1 asks for.
+- **`preloaded` in that report is the count of lines sent, and fewer may land.** The agent passes
+  over a line that a table's schema refuses, and does not count it. So the `count` that the new
+  run's `load` gives under `changes` may be lower, and that is no fault. A page that shows both
+  says which is which.
+- **A run that plays on from another is not gone back into, as of 2026-12-30**: `preload` with
+  `--diagnostic` or with `--over-save-point` refuses it with the `reason` `run_plays_on`, as
+  `replay-plan` does (section 2.8). Its record holds only the turns after its cut. Its next
+  message is typed at the open gate. This may open later.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
   64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of
   its left record as numbers, about a third of the size of a capture's file, and refuses more
@@ -804,6 +818,7 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | --- | --- | --- |
 | `not_ended` | both | This turn has not ended. |
 | `not_whole` | both | Part of this turn is missing from the record. |
+| `run_plays_on` | `no_replay` | This conversation was cut from another, and it is not yet possible to go back in it. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
 **An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
@@ -913,6 +928,7 @@ below for a refused mark, and else it is one of these:
 | --- | --- | --- |
 | `prompt_run_not_held` | the run opened under a prompt that stands in a run which was not given: the page asks again with it | `runs_not_held` |
 | `prompt_not_known` | the record does not show which prompt the run opened under | |
+| `run_plays_on` | the run plays on from a turn of another, as in `no_replay`, added 2026-12-30: no further record mends it, and the run it was cut from can be replayed | |
 | `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
 | `context_not_known` | the record does not say what the model was shown after its context was emptied | |
 | `too_long` | a replay up to this turn is past the bound | `last_turn` |
@@ -1323,6 +1339,12 @@ cut the named run at that turn and played on from there**, so the run is no part
 agent's own line of runs, and a page must show it apart. **Such a run's `load` holds `changes`
 too, with no crash behind them**, so a page that finds `built_from` says nothing of a crash.
 Its absence means a run of the agent's own. No agent writes it yet.
+
+**So is `save_point` on the same line, as of 2026-12-30**: the digest of the save point that the
+run opened on, as its `load` spelled it. A play-on from the run needs that save point to be
+there still, so a page holds it against the `sha256` of the agent's save points before a person
+chooses the cut. Its absence means that the run opened on none, and then nothing can play on
+from it, or an emitter older than that date.
 
 **So are `reason` beside `analysis_refusal` and `runs_not_held` on `chat`'s `run` line, as of
 2026-12-30** (sections 2.8 and 2.5). `analysis_refusal` is the sentence that it was and stands

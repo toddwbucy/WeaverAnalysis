@@ -738,7 +738,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             cut.as_ref().map(|(run, turn)| (run.as_str(), *turn)),
         ) {
             Ok(plan) => (plan, None),
-            Err(why) => return refused(why),
+            Err(why) => return refuse(why),
         }
     };
     let projection = weaver_analysis::project::project_beside(
@@ -782,6 +782,10 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             });
             if let Some(under) = under {
                 report["over"] = serde_json::json!(under);
+                if let Some((run, turn)) = over_at {
+                    report["change"] =
+                        serde_json::json!(weaver_analysis::over::change(&events, run, turn));
+                }
             }
             let lost = lost_in(&events, &plan);
             if !lost.is_empty() {

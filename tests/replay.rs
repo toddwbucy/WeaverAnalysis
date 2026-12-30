@@ -1398,3 +1398,26 @@ fn a_plan_past_the_bound_names_the_last_turn_that_fits() {
     assert_eq!(lines[1]["state"], "ready", "{}", lines[1]);
     assert!(lines[1].get("last_turn").is_none());
 }
+
+/// **A plan refuses a run that plays on from another by its own word**, though
+/// everything else a replay asks for is there, and plans the run it was cut
+/// from beside it.
+///
+/// Perturbation: leave the check out and the plan calls it ready, of a stream
+/// that lacks the turns the run was fed, and this fails.
+#[test]
+fn a_plan_refuses_a_run_that_plays_on() {
+    let scratch = Scratch::new();
+    let said = chat();
+    let from = json!({"parent": "s", "run": "elsewhere", "through": 4});
+    let mut cut = said.clone();
+    cut[0].2["lineage"] = json!({"built_from": from});
+    for (said, reason) in [(&said, Value::Null), (&cut, json!("run_plays_on"))] {
+        let record = scratch.write("record", &format!("{}{}", seeding(), lines(CHAT, said)));
+        let made = scratch.write("marks", &marks(&[&record], &[("t-2", "replay", "Robin")]));
+        let (lines, _) = plan(&made, &[&record]);
+        let state = if reason.is_null() { "ready" } else { "refused" };
+        assert_eq!(lines[0]["state"], state, "{}", lines[0]);
+        assert_eq!(lines[0]["reason"], reason, "{}", lines[0]);
+    }
+}
