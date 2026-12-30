@@ -767,7 +767,13 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
         since,
         ..Told::default()
     };
-    let asks = |step: &Value| step["kind"] == "model.output" || step["kind"] == "model.request";
+    // A line past the close is none of the turn's asks.
+    let number = |value: &Value| value.as_str()?.parse::<u64>().ok();
+    let closed = number(&line["closed"]);
+    let late = |step: &Value| closed.is_some_and(|at| number(&step["sequence"]) > Some(at));
+    let asks = |step: &Value| {
+        (step["kind"] == "model.output" || step["kind"] == "model.request") && !late(step)
+    };
     let last = steps.iter().rposition(asks);
     // An ask that failed leaves no request, so only a turn that shows no
     // failure proves that there was none (`chat.rs`, on `model_asked`).

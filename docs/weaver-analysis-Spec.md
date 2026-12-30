@@ -1544,9 +1544,9 @@ file from before it is asked for, but in the one case below. `src/over.rs` holds
   rule here holds the two equal.
 - **A run that plays on is not gone back into**, as of 2026-12-30, neither to replay it nor to
   play on from it: its record lacks the turns it was fed. The word is `run_plays_on`. **One
-  check says it** (`src/lineage.rs`), for this stream, for a diagnostic preload with a cut or
-  without one, and for `replay-plan`, so that it opens in one place. `chat` says it beforehand
-  under `no_replay` (section 13).
+  check says it** (`src/lineage.rs`), for this stream and each run on its way back, for a
+  diagnostic preload with a cut or without one, and for `replay-plan`, so that it opens in one
+  place. `chat` says it beforehand under `no_replay` (section 13).
 
 Read on 2026-12-30 on a real run that had been killed: through its last whole turn the
 stream held as many lines, and ended at the same sequence, as the next `load` says of the
@@ -2050,7 +2050,8 @@ retained nor ranked, and where neither answers it is absent rather than invented
 absent too where the measurement did not draw as many tokens as fields stand before it**, as of
 2026-12-30, or a `load` stands between: the fields are then not all its own. A generation's
 fields land before its `model.request`, so no request parts them. In every real
-generation read for this rule the two numbers are equal. One
+generation read for this rule the two numbers are equal. **Each run's fields are counted apart**,
+since the lines of two may stand among each other. One
 line answers per run holding the position, each naming its run, because turn keys
 repeat across the runs of a serving record, and `--run` narrows the read to one run
 and ends it when that run has answered. **It gates on no certified close**, unlike the
@@ -6497,7 +6498,8 @@ after it stand the lines that `chat` gives of the two, the first run's before th
 - **What makes the two unlike for another reason is said** in `unlike`: `weights`,
   `sampling`, or `loop`, the composer's file and the loops laid beside it, each by its bytes.
   Else a reader lays to the message what the weights did. `not_known` holds those of the
-  three that a run does not say enough of, and a run that has asked the model nothing yet
+  three that a run does not say enough of, as a loop's file with no sum of its bytes, and a run
+  that has asked the model nothing yet
   has said nothing of the first two. **It holds all three where a `load` of either run stands
   after another or after a generation**, since what the run ran on is then of two.
 - **`fed`** is the run's `replay.fed` as recorded, `tools` in it. With the tools off the model
@@ -6521,7 +6523,8 @@ agent was shown apart from it, the searches and what each came back with, what t
 wrote and which of it was the answer, the time in UTC and how the turn ended, in plain
 words. It says nothing the lines do not say, and leaves off no text the agent was shown
 in a message. **A message lands before the model is asked, so the page says "shown" only
-where the turn asked the model something after it**, and "written for the agent"
+where the turn asked the model something after it and before its close**, and
+"written for the agent"
 elsewhere. It says that a tool did not run where it was refused, and that what became of
 it is not known where the gate died with it. An output that its limit of length cut off,
 or a stop, is told so. A row of a change that the record does not hold is told as not

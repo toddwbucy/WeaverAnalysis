@@ -929,40 +929,43 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
     // **Neither record is held whole, and of the two captures the left's
     // columns alone**: each of the right's is judged as it lands. The header's
     // facts run over the left and then the right.
-    use weaver_analysis::capture::{Capture, Gathering};
+    use weaver_analysis::capture::Gathering;
     use weaver_analysis::refusal::Refusal;
     let mut facts = weaver_analysis::header::Facts::default();
     let mut inputs = weaver_analysis::input::Inputs::default();
-    let mut gather = |path, source, mut gathering: Gathering| -> Result<Capture, Refusal> {
+    fn refuse(refusal: Refusal) -> std::process::ExitCode {
+        let said = serde_json::json!({
+            "analysis_refusal": refusal.why, "reason": refusal.reason,
+        });
+        eprintln!("{said}");
+        std::process::ExitCode::FAILURE
+    }
+    let mut gather = |path, source, gathering: &mut Gathering<'_>| {
         let mut both = weaver_analysis::header::Both {
             facts: &mut facts,
-            reader: &mut gathering,
+            reader: &mut *gathering,
         };
         let drained = drain_input(path, source, &mut both);
         let one = drained.map_err(|why| gathering.past().unwrap_or(Refusal::record(why)))?;
         inputs.entries.extend(one.entries);
         inputs.records.extend(one.records);
-        Ok(gathering.capture())
+        Ok(())
     };
-    let gathered = weaver_analysis::input::open_all(&[left, right])
-        .map_err(Refusal::record)
-        .and_then(|sources| {
-            let mut sources = sources.into_iter();
-            let mut next = || sources.next().expect("a source for each path");
-            let a = gather(left, next(), Gathering::within(COLUMNS_BOUND))?;
-            let b = gather(right, next(), Gathering::beside(&a))?;
-            Ok((a, b))
-        });
-    let (left, right) = match gathered {
-        Ok(pair) => pair,
-        Err(refusal) => {
-            let said = serde_json::json!({
-                "analysis_refusal": refusal.why, "reason": refusal.reason,
-            });
-            eprintln!("{said}");
-            return std::process::ExitCode::FAILURE;
-        }
+    let mut sources = match weaver_analysis::input::open_all(&[left, right]) {
+        Ok(sources) => sources.into_iter(),
+        Err(why) => return refuse(Refusal::record(why)),
     };
+    let mut next = || sources.next().expect("a source for each path");
+    let mut held = Gathering::within(COLUMNS_BOUND);
+    if let Err(refusal) = gather(left, next(), &mut held) {
+        return refuse(refusal);
+    }
+    let left = held.capture();
+    let mut beside = Gathering::beside(&left);
+    if let Err(refusal) = gather(right, next(), &mut beside) {
+        return refuse(refusal);
+    }
+    let right = beside.capture();
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
     if let Some(why) = inputs.refusal("compare", true) {

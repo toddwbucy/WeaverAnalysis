@@ -884,6 +884,46 @@ fn a_save_point_named_on_the_way_must_be_reached() {
     assert_eq!(without(saved("y", 1)), Err("run_not_held".to_owned()));
 }
 
+/// **No run on the way may be one that plays on**, nor one behind the save
+/// point that the way is looked for in.
+///
+/// Perturbation: check the run asked for alone, or leave out either of the
+/// other two, and this fails.
+#[test]
+fn a_play_on_goes_back_over_no_run_that_plays_on() {
+    let every = every_kind();
+    let cut = |mut lineage: Value| {
+        lineage["built_from"] = json!({"parent": "s", "run": "z", "through": 1});
+        lineage
+    };
+    let of = |run: &str, named: Value, count| load(run, &every, &named) + &turns(run, count);
+    let c = |lineage| json!({"lineage": lineage, "changes": changes("b", 3, 3)});
+    for (b, said) in [
+        (
+            saved("a", 3),
+            Ok([through("b", 3), through("c", 3)].concat()),
+        ),
+        (cut(saved("a", 3)), Err("run_plays_on".to_owned())),
+    ] {
+        let record = of("b", json!({"lineage": b}), 1) + &of("c", c(saved("a", 3)), 1);
+        assert_eq!(over(&record, "c:1"), said);
+    }
+    let y = of("y", json!({}), 1);
+    for (z, held) in [(saved("y", 3), true), (cut(saved("y", 3)), false)] {
+        let behind =
+            of("z", json!({"lineage": z}), 1) + &of("a", json!({"lineage": saved("z", 3)}), 1);
+        // The crashed run landed changes over a save point of the oldest.
+        let b = json!({"lineage": saved("y", 3), "changes": changes("a", 3, 3)});
+        let c = json!({"lineage": saved("a", 2), "changes": changes("b", 3, 3)});
+        let record = y.clone() + &behind + &of("b", b, 1) + &of("c", c, 1);
+        let said = over(&record, "c:1");
+        match held {
+            true => assert!(said.is_ok(), "{said:?}"),
+            false => assert_eq!(said, Err("run_plays_on".to_owned())),
+        }
+    }
+}
+
 /// **A stream that would come out short is refused by a word**, and so is one
 /// that a page asks for wrongly.
 ///

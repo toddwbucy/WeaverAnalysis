@@ -18,7 +18,7 @@ use crate::capture::same_laid;
 use crate::chat::{Exchange, Line};
 use crate::record::{Event, value_at};
 use crate::refusal::{OTHER, Refusal};
-use crate::runs::{Collector, Generation, Held, declared, same_loop, weights_of};
+use crate::runs::{Collector, Generation, Held, Unmatched, declared, same_loop, weights_of};
 use crate::stream::{Reader, Step};
 use crate::turns::TurnKind;
 
@@ -270,5 +270,10 @@ fn loops(one: &Held, other: &Held) -> Option<bool> {
     if laid.is_empty() != others.is_empty() {
         return None;
     }
-    Some(same_loop(one, other).is_ok() && same_laid(laid, others, "run").is_ok())
+    let composed = match same_loop(one, other) {
+        Ok(()) => true,
+        Err(Unmatched::Differ(_)) => false,
+        Err(Unmatched::NotNamed(_)) => return None,
+    };
+    Some(composed && same_laid(laid, others, "run").is_ok())
 }

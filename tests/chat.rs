@@ -2448,8 +2448,9 @@ fn the_columns_the_harness_fills_stand_last() {
 /// **A message is told as shown only where the model was asked after it**, and
 /// a copy that lacks a line of the turn does not say that it was not.
 ///
-/// Perturbation: call every message shown, or say that nothing was asked in a
-/// turn with a line lost, a fault or a stop, and this fails.
+/// Perturbation: call every message shown, count an ask past the turn's close, or
+/// say that nothing was asked in a turn with a line lost, a fault or a stop, and
+/// this fails.
 #[test]
 fn a_message_no_ask_follows_is_not_told_as_shown() {
     let said = |text: &str| ("message.user", message("user", &[text]));
@@ -2477,6 +2478,14 @@ fn a_message_no_ask_follows_is_not_told_as_shown() {
     assert!(!holed.contains("The model was not asked."), "{holed}");
     let none = page_of(&turn("typed", &[said("early")], close.clone()));
     assert!(none.contains("The model was not asked."), "{none}");
+    // An ask past the close is none of the turn's.
+    let short = turn("typed", &[said("early")], close.clone());
+    let past = json!({"session": "s", "run": "r", "turn": "t-1",
+        "sequence": short.lines().count().to_string(), "kind": "model.request",
+        "payload": {"rendered": "x"}});
+    let past = page_of(&format!("{short}{past}\n"));
+    let early = late.replace("| late", "| early");
+    assert!(past.contains(&early), "{past}");
     // An ask that failed leaves no line of its own, so nothing is denied here.
     let fault = ("fault", json!({"case": "organ"}));
     let stopped = json!({"close": "stopped", "reason": "directive"});

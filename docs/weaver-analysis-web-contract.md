@@ -717,7 +717,8 @@ refused, with its lines written.
 - **A run that plays on from another is not gone back into, as of 2026-12-30**: `preload` with
   `--diagnostic` or with `--over-save-point` refuses it with the `reason` `run_plays_on`, as
   `replay-plan` does (section 2.8). Its record holds only the turns after its cut. Its next
-  message is typed at the open gate. This may open later.
+  message is typed at the open gate. `--over-save-point` gives the same word for a run that went
+  on from one after a crash. This may open later.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
   64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of
   its left record as numbers, about a third of the size of a capture's file, and refuses more

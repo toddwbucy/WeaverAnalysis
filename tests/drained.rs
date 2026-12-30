@@ -298,7 +298,8 @@ fn a_comparison_holds_one_capture_and_no_more_than_its_bound() {
 /// record holds its columns.
 ///
 /// Perturbation: answer with the first that landed, pass over a position that
-/// one side lacks, or drop the check of widths, and this fails.
+/// one side lacks, drop the check of widths, or take the judgments whatever
+/// the left is, and this fails.
 #[test]
 fn a_column_judged_as_it_lands_says_what_two_held_captures_do() {
     let _alone = ALONE.lock().unwrap();
@@ -313,10 +314,10 @@ fn a_column_judged_as_it_lands_says_what_two_held_captures_do() {
         let payload = format!("{{\"output_tokens\":{drawn:?}}}");
         text + &line(columns.len() + 1, "model.measurement", &payload)
     };
-    let gathered = |text: &str, mut gathering: Gathering| -> Capture {
+    fn gathered<'a>(text: &str, mut gathering: Gathering<'a>) -> Capture<'a> {
         grown_over(text, &mut gathering);
         gathering.capture()
-    };
+    }
     let (a, b) = ("[[1.0,2.0],[3.0,4.0]]", "[[5.0,6.0],[7.0,8.0]]");
     let left = gathered(&record(&[(3, a), (4, b)]), Gathering::default());
     let said = |columns: &[(u64, &str)]| {
@@ -331,6 +332,12 @@ fn a_column_judged_as_it_lands_says_what_two_held_captures_do() {
         values: 8,
     };
     assert_eq!(said(&[(3, a), (4, b)]), whole);
+    // Judged against one capture, it says nothing of another.
+    let right = gathered(&record(&[(3, a), (4, b)]), Gathering::beside(&left));
+    let mut other = left.clone_shallow();
+    other.columns.values_mut().next().unwrap()[0][0] = 9.0;
+    let against = compare(&other, &right);
+    assert!(matches!(against, Comparison::Incomparable { detail } if detail.contains("another")));
     assert_eq!(said(&[(4, b), (3, a)]), whole);
     let first = said(&[(4, a), (3, b)]);
     assert!(

@@ -162,6 +162,45 @@ fn a_measurement_of_other_fields_names_no_token() {
     assert_eq!(answers[0].drawn, Some(8000));
 }
 
+/// **The lines of two runs may stand among each other**, and neither takes the
+/// other's token or loses its own for it.
+///
+/// Perturbation: keep one count for all runs, or hold one match alone, and this
+/// fails.
+#[test]
+fn two_runs_among_each_other_each_keep_their_token() {
+    let field = |run: &str, at: u64, rank: u32| {
+        format!(
+            r#"{{"session":"s","run":"{run}","turn":"t-1","sequence":"{at}","kind":"model.field","payload":{{"position":{at},"ranked":[],"realized":{rank}}}}}"#
+        )
+    };
+    let measured = |run: &str, tokens: &str| {
+        format!(
+            r#"{{"session":"s","run":"{run}","turn":"t-1","sequence":"9","kind":"model.measurement","payload":{{"output_tokens":{tokens}}}}}"#
+        )
+    };
+    let text = [
+        field("a", 1, 3),
+        field("b", 1, 3),
+        field("a", 2, 3),
+        field("b", 2, 3),
+        field("b", 3, 3),
+        measured("b", "[21,22,23]"),
+        measured("a", "[11,12]"),
+    ]
+    .join("\n")
+        + "\n";
+    let drawn = |run| {
+        let (answers, _, _, _) = read(&text, "t-1:2", run);
+        let drawn = answers.iter().map(|a| (a.run.clone(), a.drawn));
+        drawn.collect::<Vec<_>>()
+    };
+    let own = |run: &str, token| (run.to_owned(), Some(token));
+    assert_eq!(drawn(Some("a")), [own("a", 12)]);
+    assert_eq!(drawn(Some("b")), [own("b", 22)]);
+    assert_eq!(drawn(None), [own("b", 22), own("a", 12)]);
+}
+
 /// **A draw past the reported depth takes its token from the measurement**,
 /// at this field's ordinal within its generation: the fields pair with the
 /// drawn tokens one for one in landing order, the stop token being neither

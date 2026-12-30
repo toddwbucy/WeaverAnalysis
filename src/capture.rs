@@ -867,11 +867,12 @@ impl Provenance {
 /// says about the loop and the member, absent where the record predates
 /// the `load` event naming them.
 #[derive(Debug, Default)]
-pub struct Capture {
+pub struct Capture<'a> {
     pub columns: BTreeMap<Key, Vec<Vec<f32>>>,
     /// What each column came to against another capture's, in place of
     /// `columns`, where it was gathered beside one ([`Gathering::beside`]).
-    judged: Option<BTreeMap<Key, Judged>>,
+    /// **It holds that one too**, so nothing changes it meanwhile.
+    judged: Option<(&'a Capture<'a>, BTreeMap<Key, Judged>)>,
     pub drawn: BTreeMap<Key, u32>,
     /// How many tokens its measurements that read drew, with a column or
     /// without: none where no measurement reads.
@@ -891,11 +892,11 @@ pub struct Capture {
     pub laid: Laid,
 }
 
-impl Capture {
+impl<'a> Capture<'a> {
     /// A copy for a caller that needs to alter one value and compare, the
     /// tests' own use: the columns are the bulk and this clones them, so
     /// it is named for what it costs rather than derived silently.
-    pub fn clone_shallow(&self) -> Capture {
+    pub fn clone_shallow(&self) -> Capture<'a> {
         Capture {
             columns: self.columns.clone(),
             judged: self.judged.clone(),
@@ -914,7 +915,7 @@ impl Capture {
     /// positions gathered for that turn, the output order being the draws'
     /// own order - the same pairing the field's realized rank encodes. A
     /// column that pairs with no drawn token is held and not read.
-    pub fn of(events: &[Event]) -> Capture {
+    pub fn of(events: &[Event]) -> Capture<'a> {
         let mut gathering = Gathering::default();
         for event in events {
             crate::stream::Reader::event(&mut gathering, event);
@@ -937,13 +938,10 @@ impl Capture {
 /// columns and never the record's text.
 #[derive(Default)]
 pub struct Gathering<'a> {
-    capture: Capture,
+    capture: Capture<'a>,
     /// The bytes of the columns held, and the most that may be.
     held: usize,
     most: Option<usize>,
-    /// The capture each column is judged against as it lands, and then
-    /// dropped.
-    beside: Option<&'a Capture>,
     /// The positions gathered for each turn and not yet paired.
     pending: BTreeMap<Option<String>, Vec<u64>>,
 }
@@ -959,10 +957,9 @@ impl<'a> Gathering<'a> {
 
     /// One that holds no column, for the right side of a comparison with
     /// `left`: of two captures one alone has to be held.
-    pub fn beside(left: &'a Capture) -> Self {
+    pub fn beside(left: &'a Capture<'a>) -> Self {
         let mut gathering = Self::default();
-        gathering.capture.judged = Some(BTreeMap::new());
-        gathering.beside = Some(left);
+        gathering.capture.judged = Some((left, BTreeMap::new()));
         gathering
     }
 
@@ -976,7 +973,7 @@ impl<'a> Gathering<'a> {
     }
 
     /// What the events handed on came to.
-    pub fn capture(self) -> Capture {
+    pub fn capture(self) -> Capture<'a> {
         self.capture
     }
 }
@@ -1037,7 +1034,7 @@ impl crate::stream::Reader for Gathering<'_> {
                 };
                 let key = (turn.clone(), position);
                 self.pending.entry(turn).or_default().push(position);
-                if let (Some(left), Some(judged)) = (self.beside, &mut self.capture.judged) {
+                if let Some((left, judged)) = &mut self.capture.judged {
                     let one = judge(&key, left.columns.get(&key), &values);
                     judged.insert(key, one);
                     return Step::Continue;
@@ -1332,7 +1329,12 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
         return Comparison::Incomparable { detail };
     }
     let judged = match &right.judged {
-        Some(judged) => judged,
+        Some((of, judged)) if std::ptr::eq(*of, left) => judged,
+        Some(_) => {
+            return Comparison::Incomparable {
+                detail: "the right record was judged against another than the left".to_string(),
+            };
+        }
         None => &right
             .columns
             .iter()
