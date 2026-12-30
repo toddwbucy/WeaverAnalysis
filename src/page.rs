@@ -659,6 +659,11 @@ impl Told {
                     Some("killed") if step["by"] == "fault" => {
                         "What became of the tool is not known (killed, fault)".to_owned()
                     }
+                    // The program may have gone on after a child of it was
+                    // killed, so it is not told as one that did not finish.
+                    Some("killed") if step["by"] == "memory" => {
+                        "The tool was stopped, or a part of it (killed, memory)".to_owned()
+                    }
                     Some(other) => {
                         let by = step["by"].as_str();
                         let by = by.map_or(String::new(), |by| format!(", {by}"));
