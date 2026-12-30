@@ -1140,6 +1140,54 @@ control characters and marks that turn a text's direction harmless, which the li
 the record holds them. It starts the program by a fixed path with a list of arguments and
 through no shell. A `ready` plan's `derive` and `preload` are such lists too.
 
+### 2.9 A game of a benchmark, from its messages
+
+Added 2026-12-30. **`herobench <record>... --run <run>` gives one game of HeroBench as the agent
+was told it**, one JSON line for each thing in the record's order, and data alone. It is an ask
+as in section 2.8, with that section's bounds, failures and `reason` words, and one word more:
+**`no_game`**, no message of the run is one that this program can read. For a run that plays on
+from a turn of another, the other run's record is given too. Without it the ask is refused by
+`run_not_held`, and by `run_plays_on` where the other plays on from a third.
+
+Each line has `line`, `run`, and `turn` as `chat` spells it, absent on what landed in no turn.
+
+| `line` | What it holds |
+| --- | --- |
+| `game` | the first line, and again where a message tells of another task: `form`, `goal`, `places`, `recipes`, `gathered`, `bought`, `items`, `monsters` |
+| `state` | one message of the game: `last`, `at`, `health`, `bag`, `seen`, `answered`, `waits`, `beside`, and `worn`, `empty`, `attack`, `bonus`, `resist`, `levels` where the message tells of them |
+| `flush` | the agent's context was emptied here |
+| `other` | a turn whose message is none of the game's, or whose words the record does not hold. No text is given |
+| `end` | the closing message: `reached`, whether the task is done, and `last` |
+| `break` | the copy lost lines here, as `chat` says it in `break` |
+
+- **A name with a number is a pair**, `["copper_ore", 3]`, in `bag`, `needs`, `effects`,
+  `levels` and the four of a fight. `worn` holds `[slot, item]`, and `empty` the free slots.
+  What was 0 is left out by the message, so an empty list says that each is 0.
+- **`goal`** is `{"do": "craft", "what": ...}` or `fight` in its place. A place is
+  `[x, y, what]`. `what` is a code of the game, `<skill> workshop` or `Grand Exchange`.
+- **`seen` holds `[x, y, what, how]`**, the tiles that this message told of and no answered
+  turn before it: `how` is `named` by the task or `stood` on, and `what` is `null` where the
+  message says that nothing is there. **A tile counts from a line whose `answered` is true**,
+  and a page draws none as seen from another. `answered` is absent where the record does not
+  say. **A tile in no `seen` was not told**, unless a `break` stands before.
+- **`last.what`** is `new`, `taken`, `refused`, `lost_fight` or `nothing_done`. The three in
+  the middle have the `action`. On `refused`, `why` is the game's own words. On
+  `nothing_done` it is one of `no_action`, `no_action_after_the_word`, `more_than_one_action`
+  with their number in `actions`, `too_many_at_once`, `cut_off`, `stopped` and `no_reply`.
+  **It is the last action that the game knows of, and may be told twice**: after a message
+  that was lost, and at the end of a game that the agent said was done. A page counts no
+  actions by it.
+- **`waits` is true on the newest `state`** where the reply is there and no message says yet
+  what came of it, and is absent everywhere else.
+- **`beside`** holds the lines that a person put into the message a run was played on with,
+  absent where there are none. **A page shows them as that person's words and not as the
+  game's.**
+
+**What a page asks of others.** That the driver wrote the messages, Weaver Web knows by their
+sender, since a person can type the same words. The map is the page's own file, named by the
+build of the game: where a told tile differs from it, it is another map, and the page draws
+the told tiles alone. The agent's own words of a turn are `chat`'s.
+
 ## 3. What the emitter owes
 
 **The series is addressed by the ordinal and the store by the position, and

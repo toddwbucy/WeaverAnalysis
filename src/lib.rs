@@ -56,6 +56,7 @@ pub mod failures;
 pub mod feed;
 pub mod field;
 pub mod header;
+pub mod herobench;
 pub mod input;
 pub mod inventory;
 pub mod lens;
