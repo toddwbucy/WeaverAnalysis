@@ -427,6 +427,43 @@ fn an_answer_that_was_not_thinned_says_nothing_of_it() {
     }
 }
 
+/// **A call and its end give the record's own `exchange`**, thinned or not. A
+/// call that was never sent has none, and a result names no call.
+///
+/// Perturbation: take `exchange` from either of the two kinds in `SHOWN` and
+/// this fails.
+#[test]
+fn a_call_and_its_end_name_one_exchange() {
+    let id = json!({"opener": "harness", "ordinal": 5});
+    let sent = |step: Step| -> Step {
+        let (kind, mut payload) = step;
+        payload["exchange"] = id.clone();
+        (kind, payload)
+    };
+    let refused = json!({"outcome": "refused", "reason": "no such tool"});
+    let record = turn(&[
+        request(),
+        sent(bash("ls")),
+        sent(done("a")),
+        result("a"),
+        request(),
+        bash("ls -l"),
+        ("tool.call.completed", refused),
+        result("no such tool"),
+    ]);
+    for more in [&[][..], &["--tool", "bash"]] {
+        let lines = lines(more, &record);
+        let steps = exchange(&lines)["steps"].as_array().expect("steps");
+        let named: Vec<_> = steps
+            .iter()
+            .filter(|step| step["kind"] != "model.request")
+            .map(|step| step.get("exchange"))
+            .collect();
+        let want = [Some(&id), Some(&id), None, None, None, None];
+        assert_eq!(named, want, "{more:?}");
+    }
+}
+
 /// **The options stand together only as the usage says**, and each refusal
 /// is of the usage.
 ///

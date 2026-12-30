@@ -5,8 +5,9 @@
 //! with that tool beside what it did it to. **The program knows nothing of
 //! what a tool does**: the name and the beginning are the asker's.
 //!
-//! **No call has an id**, so a call and its result are matched by order, and
-//! only within a batch: the steps of a turn from one `model.request` to the
+//! **A `message.tool_result` names no call**, though a call that was sent and
+//! its end name one `exchange`. So a call and its result are matched by order,
+//! and only within a batch: the steps of a turn from one `model.request` to the
 //! next. **Where order cannot tell, more is kept and nothing is guessed.**
 
 use std::collections::BTreeSet;

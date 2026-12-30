@@ -6466,7 +6466,10 @@ board. The program knows no game: where a move is a shell command the asker name
 how the command begins, and a tool of its own needs its name alone. A call matches where its
 `name` is the tool's and, with `--begins`, an argument begins with the text: a member that is
 a string of the object that `arguments` holds, as a string or as itself, or the whole string
-where it holds no object. **No call has an id, so it is matched with its result by order**
+where it holds no object. **The two steps `tool.call.started` and `tool.call.completed` give the
+record's own `exchange`**, the ID of the one execution that both tell of, unique in its run: on
+every answer of `chat`, and absent on a call that was never sent and in a record from before
+the member. **A `message.tool_result` names no call, so a call is matched with its result by order**
 within a batch, the steps from one `model.request` to the next. Of a matching call stand its
 `tool.call.started`, the `tool.call.completed` before the next call, its
 `message.tool_result`, and the nearest `message.assistant` before it in its batch, or where

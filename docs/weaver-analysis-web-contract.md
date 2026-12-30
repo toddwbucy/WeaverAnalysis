@@ -750,9 +750,14 @@ match and what stands of one as `weaver-analysis-Spec` section 13 says. Each `ex
 has `left_out`, the number of steps dropped from `steps`, and each `run` line has `left_out`
 as `{"turns": n, "between": n}`, the turns and the `between` lines dropped of what would have
 been answered. All are there when 0, and absent without `--tool`. A `score` and a `break`
-stand. The record holds no id for a call, so a call and its result are matched by order, and
+stand. A `message.tool_result` names no call, so a call and its result are matched by order, and
 where that cannot be told more results stand than calls. `answer.output` and `ran_on` may name a
 sequence whose step is left out. No match is an answer and not a refusal.
+
+**A call that was sent has an ID**, given since 2026-12-30 with `--tool` or without: `exchange` on
+the steps `tool.call.started` and `tool.call.completed`, as the record spells it,
+`{"opener":"harness","ordinal":5}`. Both steps of one call hold the same, and no other call of the
+run does. It is absent on a call that was never sent, and in a record from before the member.
 
 **`branch` gives two runs of which the second plays on from a turn of the first**, added
 2026-12-30. The first line's `line` is `branch`, and `chat`'s lines of the two follow, the first
