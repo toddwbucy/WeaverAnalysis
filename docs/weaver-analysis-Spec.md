@@ -7017,7 +7017,9 @@ stands in a file of its own and nothing else reads it. `weaver-analysis-web-cont
   each line names its run. A run cut from one that plays on itself is refused, as in section 4.
 - **What a person put into the changed message stands apart**, in `beside`, also where it has
   the words of a fact. The message is held against the one that stood there, line by line, and
-  one that changes a line of the state is `other`, since the driver plays on with no such.
+  one that changes a line of the state is `other`, since the driver plays on with no such. So
+  is a closing message in the place of a state, which ends no game. A line of the fixed block
+  that stands there a second time is a person's too.
 
 **What it cannot say.** Not that the driver wrote a message, since a person can type the same
 words: Weaver Web knows the sender. Not which build of the game it was. Not that a tile was

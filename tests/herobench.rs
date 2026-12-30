@@ -400,7 +400,9 @@ fn a_message_is_read_whole_or_not() {
 /// has the words of a fact.
 ///
 /// Perturbation: read the first run past its cut, take the changed message by
-/// its forms alone, or count the old example as added, and this fails.
+/// its forms alone, count the old example as added, pass over a second copy of
+/// a line on how to reply, or let a closing message in the place of a state end
+/// the game, and this fails.
 #[test]
 fn a_game_that_was_played_on_is_read_from_both() {
     let one = Made::new("one")
@@ -435,6 +437,25 @@ fn a_game_that_was_played_on_is_read_from_both() {
     assert_eq!(places, wanted);
     assert_eq!(read[3]["beside"], json!(["Think first.", lie]));
     assert_eq!(read[3]["at"], json!([1, -1]));
+
+    // One that nobody changed has nothing beside it. A line on how to reply that
+    // is there twice is a person's once, and stands where they put it.
+    let same = ask("on-same", &[&one, &on(&text)], "two").unwrap();
+    assert!(same[3].get("beside").is_none());
+    let (craft, helmet) = ("craft CODE N", "Action: unequip helmet");
+    let twice = on(&format!("{craft}\nThink first.\n{text}\n{helmet}"));
+    let read = ask("on-twice", &[&one, &twice], "two").unwrap();
+    assert_eq!(read[3]["beside"], json!([craft, "Think first.", helmet]));
+
+    // A closing message in the place of a state is a person's, and the game goes
+    // on. In the place of a closing message it is read as one.
+    let ended = on(&said("reached"));
+    let read = ask("on-ended", &[&one, &ended], "two").unwrap();
+    assert_eq!(names(&read), ["game", "state", "state", "other", "state"]);
+    let closed = Made::after("two", "one", 3).says("not reached");
+    let read = ask("on-closed", &[&one, &closed], "two").unwrap();
+    let wanted = ["game", "state", "state", "flush", "state", "end"];
+    assert_eq!(names(&read), wanted);
 
     // One that changes a fact is none of the game's, and spoils nothing.
     let bent = on(&text.replace("Health 120", "Health 500"));

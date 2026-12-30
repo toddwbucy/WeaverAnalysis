@@ -578,16 +578,24 @@ fn message(text: &str) -> Option<Message> {
 fn beside(read: Message, old: &str, new: &str) -> Option<(Message, Vec<String>)> {
     let mut facts = told(old)?.into_iter().peekable();
     // The lines after the facts, the example's two among them.
-    let how: Vec<&str> = old.split('\n').skip(facts.len()).collect();
-    let mut added = Vec::new();
-    for line in new.split('\n') {
-        if facts.next_if_eq(&line).is_none() && !how.contains(&line) {
-            added.push(line.to_owned());
+    let mut how: Vec<&str> = old.split('\n').skip(facts.len()).collect();
+    let mut added: Vec<&str> = new.split('\n').collect();
+    added.retain(|line| facts.next_if_eq(line).is_none());
+    // **Each of them is taken once**, so one that a person wrote a second time
+    // is theirs. From the end, since the block stands there.
+    added.reverse();
+    added.retain(|line| match how.iter().rposition(|held| held == line) {
+        Some(at) => {
+            how.remove(at);
+            false
         }
-    }
+        None => true,
+    });
+    added.reverse();
     let stands = HOW
         .iter()
         .all(|line| new.split('\n').any(|held| held == *line));
+    let added = added.into_iter().map(str::to_owned).collect();
     (facts.next().is_none() && stands).then_some((read, added))
 }
 
@@ -702,10 +710,15 @@ impl Game {
         let Some(text) = text else {
             return self.lines.push(Line::Other { at });
         };
-        if let Some((last, reached)) = closing(&text) {
+        let old = old.and_then(|old| Some((message(old)?, old)));
+        // A closing message in the place of a state has none of its facts, so
+        // it is a person's and ends no game.
+        if old.is_none()
+            && let Some((last, reached)) = closing(&text)
+        {
             return self.lines.push(Line::End { at, reached, last });
         }
-        let read = match old.and_then(|old| Some((message(old)?, old))) {
+        let read = match old {
             Some((read, old)) => beside(read, old, &text),
             None => message(&text).map(|read| (read, Vec::new())),
         };
