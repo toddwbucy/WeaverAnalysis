@@ -1973,8 +1973,12 @@ a path or from standard input.
 
 **`read`, `compare` and `derive` drain too, as of 2026-12-30.** `read` keeps the record's brackets and
 one entry of facts for each run, so a capture of any size is gated. `compare` keeps the
-columns of both sides as numbers and none of their text, so what bounds it is the size of
-the columns. **`derive` keeps of each run its first event and the first to hold each value
+columns of its left record as numbers and none of their text, and judges each of the right's
+as it lands, so of two captures it holds one. **It holds at most 2,147,483,648 bytes of
+them**, and refuses more as `record_past_bound` where the bound is passed and not at the
+record's end. The bound is of the columns and not of the file, since a record of any size
+without them costs next to nothing. The largest real capture met, of 3.6 GB, holds about half
+of it. **`derive` keeps of each run its first event and the first to hold each value
 that the declaration reads**, and the events of the turn a cut names, since no other can
 change its answer. Until that date all three held their inputs whole, and `read` died for want of memory
 on a real capture of 2.5 GB. **An input that does not read, or is not UTF-8, is named** in the

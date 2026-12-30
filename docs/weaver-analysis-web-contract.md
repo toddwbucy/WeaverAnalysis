@@ -695,11 +695,13 @@ refused, with its lines written.
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
   `tables_carried`, `run_not_held`, `turn_not_held`, `not_ended`, `ask_not_known`, or `other`.
 - **What a large record costs in memory**, measured 2026-12-30. `derive` and `read` stay under
-  64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of both
-  sides as numbers. **`preload` holds its record**, at about two and a half times its size, and
-  refuses more than 268,435,456 bytes of it, all its inputs together, before a file of them is
-  read: the refusal has the `reason` `record_past_bound`. An input of it that does not open
-  or read has `record_not_read`. No other verb refuses a record for its size.
+  64 MiB at any size met, the largest a capture of 2.5 GB. `compare` holds the columns of
+  its left record as numbers, about a third of the size of a capture's file, and refuses more
+  than 2,147,483,648 bytes of them. **`preload` holds its record**, at about two and a half
+  times its size, and refuses more than 268,435,456 bytes of it, all its inputs together,
+  before a file of them is read. Both refusals have the `reason` `record_past_bound`. An input
+  of either that does not open or read has `record_not_read`. No other verb refuses a record
+  for its size.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
   one replay of a `--turn` has the `--as` session as its own.
