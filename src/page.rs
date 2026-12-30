@@ -709,10 +709,19 @@ impl Told {
                 &format!("Something went wrong here{}.", aside(&step["case"])),
             ),
             // Of a line that came in and opened no turn, so no step.
-            "refusal" if step["seam"] == "world" => say(
-                page,
-                &format!("A message was refused here{}.", aside(&step["case"])),
-            ),
+            // **A report of a reply is no message**, and past the record's
+            // bound nothing says which of the two a line was.
+            "refusal" if step["seam"] == "world" => {
+                let what = match step["case"].as_str() {
+                    Some("report_other_run" | "report_unknown") => "A report of a reply",
+                    Some("more") => "More than the record keeps",
+                    _ => "A message",
+                };
+                say(
+                    page,
+                    &format!("{what} was refused here{}.", aside(&step["case"])),
+                );
+            }
             "refusal" => say(
                 page,
                 &format!(
