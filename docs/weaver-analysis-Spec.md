@@ -2935,6 +2935,13 @@ A start or a close that names no turn opens no bracket and ends the reach of the
 that stood: which turn it marks is not said, and the turn it ended keeps no close of its
 own.
 
+**A turn that names the request it was opened by is a loop's**, as of 2026-12-30:
+`exchange` on its `turn.started` or its `turn.closed`, the crossing of the gate that the
+request came by (`weaver-trace-Spec` section 3). The harness writes it on neither line of
+the wind-down, which nobody asked for. So one line of the two settles a turn that never
+closed or lacks a line. **Its absence proves nothing**, since a record from before
+2026-12-29 names it on no turn, and such a turn is judged by the rule above.
+
 **What the record does not settle is counted under its own name and never guessed.** The
 last turn is `unsettled` where nothing in it says it is a loop's and the rule above does
 not hold:
@@ -2946,7 +2953,7 @@ not hold:
   may be a record from before that kind.
 
 An earlier turn with the wind-down's shape is `unsettled` too, since no harness writes
-one. Section 7 says what WeaverAgent would write to settle the first two.
+one. Section 7 says what would settle the rest of the first two.
 
 **Whether the copy holds a turn whole is given to a reader that asks it**, as
 `Turns::whole`, as of 2026-12-24: the turn's `turn.started` is the first line that
@@ -4504,12 +4511,10 @@ leaves it, and the section it belongs to says what was settled.
   A line of the scoring side's that says it would settle it.
 - **A turn that says it is the unload's, opened 2026-12-24.** Section 5 tells the
   wind-down by what its turn does not hold, so a last turn that never closed, or one with
-  a line missing, is `unsettled`. `weaver-trace-Spec` section 3 already says
-  `turn.started` carries `source` and `loop`, absent on Loop 0's own turn, and the harness
-  writes neither on any turn as read at WeaverAgent `daa11927`. Writing them on every
-  loop's turn would let its presence settle a turn from its first line; a mark on the
-  wind-down's own `turn.started` would settle both ways, an absence included. That is
-  WeaverAgent's to write.
+  a line missing, is `unsettled` where it names no `exchange`. **A person's turn names one
+  since 2026-12-29**, which settles it from either end. The wind-down's own still cannot be
+  told from a person's turn on an older record. A mark on its `turn.started` would settle
+  that, and is WeaverAgent's to write.
 - **The cells of the docs lookup experiment, opened 2026-12-24** (section 11). Which
   cells it has, and which pairs are planned, is the operator's ruling, asked that day.
   `compare-cells` fixes no name, so the ruling changes no code.

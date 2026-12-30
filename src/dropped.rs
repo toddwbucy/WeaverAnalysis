@@ -166,7 +166,8 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "person",
         ],
     ),
-    // `exchange`, the crossing of the gate, is unread on each kind.
+    // `exchange`, the crossing of the gate, tells whose turn it is on a start
+    // and a close (`turns.rs`), and is unread on the other kinds.
     (
         "turn.closed",
         &["close", "reply", "reply_text", "reason", "exchange"],
