@@ -778,7 +778,7 @@ pub fn read_all_uncounted(paths: &[&str], bound: u64) -> Result<Vec<Whole>, Refu
         left = left
             .checked_sub(bytes.len() as u64)
             .ok_or_else(|| past(paths, "more", bound))?;
-        wholes.push(unwrapped(path, bytes, false).map_err(Refusal::record)?);
+        wholes.push(unwrap_uncounted(path, bytes).map_err(Refusal::record)?);
     }
     Ok(wholes)
 }
@@ -815,18 +815,10 @@ pub fn bytes_of(path: &str, mut source: Box<dyn BufRead>) -> Result<Vec<u8>, Str
     Ok(bytes)
 }
 
-/// [`unwrap`] with no line counted, as [`read_all_uncounted`] reads.
-pub fn unwrap_uncounted(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
-    unwrapped(path, bytes, false)
-}
-
 /// One input's bytes unwrapped by form: a bare record's text as it stands,
-/// a run's file's `event` bodies, each with its newline.
-pub fn unwrap(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
-    unwrapped(path, bytes, true)
-}
-
-fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String> {
+/// a run's file's `event` bodies, each with its newline. No line is counted, as
+/// [`read_all_uncounted`] reads.
+pub fn unwrap_uncounted(path: &str, bytes: Vec<u8>) -> Result<Whole, String> {
     let form = feed::form_of(&bytes).ok_or_else(|| {
         format!(
             "the input {} holds no line of either form, a feed line or a record's event",
@@ -849,15 +841,9 @@ fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String>
             if let Some(position) = feed_line_in(&bytes) {
                 return Err(bare_holds_feed_line(path, position));
             }
-            let text = text_of(bytes, &mut entry.passed).ok_or_else(|| {
+            text_of(bytes, &mut entry.passed).ok_or_else(|| {
                 format!("the input {} does not read: it is not UTF-8", shown(path))
-            })?;
-            if counted {
-                for line in text.lines() {
-                    entry.dropped.line(line);
-                }
-            }
-            text
+            })?
         }
         Form::Feed => {
             let (events, report) = feed::read_placed(&bytes).map_err(|refusal| {
@@ -870,9 +856,6 @@ fn unwrapped(path: &str, bytes: Vec<u8>, counted: bool) -> Result<Whole, String>
                     && !entry.runs.contains(&run)
                 {
                     entry.runs.push(run);
-                }
-                if counted {
-                    entry.dropped.line(body);
                 }
                 text.push_str(body);
                 text.push('\n');

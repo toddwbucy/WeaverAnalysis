@@ -4,7 +4,12 @@
 
 use std::process::Command;
 
-use weaver_analysis::{Address, Answer, Drained, FieldReader, drain};
+use weaver_analysis::{Address, Answer, Drained, FieldReader};
+
+/// `record` drained through `reader` as a verb drains an input.
+fn drain(record: impl std::io::BufRead, reader: &mut dyn weaver_analysis::Reader) -> Drained {
+    weaver_analysis::input::drain_opened(&["record"], vec![Box::new(record)], reader).0
+}
 
 /// A serving record of two runs. The first run holds two turns: `t-1`
 /// draws two tokens at positions 10 and 11, and `t-2` draws three at 30,

@@ -598,20 +598,6 @@ impl Unembedding {
     }
 }
 
-/// The digest a manifest names, recomputed against bytes in hand. Lowercase
-/// hex, which is the only spelling a manifest may carry, per Spec section
-/// 3.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 /// The RMS norm's epsilon, parsed and judged. **A value that parses is not
 /// yet a value that norms**: zero or negative puts a non-positive quantity
 /// under the reciprocal square root, and either infinity or a NaN carries

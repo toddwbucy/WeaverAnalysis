@@ -2057,8 +2057,8 @@ fn signed_zeros_differ_and_equal_nans_do_not() {
     let a = named(CERTIFIED);
     let key = a.columns.keys().next().cloned().expect("a column");
 
-    let mut positive = a.clone_shallow();
-    let mut negative = a.clone_shallow();
+    let mut positive = named(CERTIFIED);
+    let mut negative = named(CERTIFIED);
     positive.columns.get_mut(&key).unwrap()[0][0] = 0.0_f32;
     negative.columns.get_mut(&key).unwrap()[0][0] = -0.0_f32;
     assert!(
@@ -2066,8 +2066,8 @@ fn signed_zeros_differ_and_equal_nans_do_not() {
         "a signed zero is a difference in the bytes"
     );
 
-    let mut left = a.clone_shallow();
-    let mut right = a.clone_shallow();
+    let mut left = named(CERTIFIED);
+    let mut right = named(CERTIFIED);
     let nan = f32::from_bits(0x7fc0_0001);
     left.columns.get_mut(&key).unwrap()[0][0] = nan;
     right.columns.get_mut(&key).unwrap()[0][0] = nan;
@@ -2085,8 +2085,8 @@ fn columns_pair_by_turn() {
     let turns: std::collections::BTreeSet<_> =
         capture.columns.keys().map(|(t, _)| t.clone()).collect();
     assert!(turns.len() > 1, "the fixture spans turns");
-    for key in capture.paired() {
-        assert!(capture.drawn.contains_key(&key), "every read column drew");
+    for key in capture.columns.keys() {
+        assert!(capture.drawn.contains_key(key), "every column drew");
     }
     let doubled = format!("{CERTIFIED}{CERTIFIED}");
     let twice = Capture::of(&parse_record(&doubled));
@@ -2526,14 +2526,22 @@ fn the_epsilon_must_be_finite_and_positive() {
 /// wrong identity check cannot pass silently.
 #[test]
 fn the_digest_is_the_standard() {
-    assert_eq!(
-        weaver_analysis::sha256_hex(b"abc"),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
-    assert_eq!(
-        weaver_analysis::sha256_hex(b""),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
+    let scratch = Scratch::new("digest");
+    let path = scratch.0.join("file");
+    for (bytes, digest) in [
+        (
+            &b"abc"[..],
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ),
+        (
+            b"",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+    ] {
+        std::fs::write(&path, bytes).expect("a file written");
+        let read = weaver_analysis::sha256_hex_of_file(&path).expect("the file reads");
+        assert_eq!(read, digest);
+    }
 }
 
 /// **The head across the cores is the head on one core, to the bit**, per

@@ -91,11 +91,6 @@ pub fn exact(lost: u64, gained: u64) -> Exact {
     Exact { p, log10_p }
 }
 
-/// The p alone.
-pub fn mcnemar(lost: u64, gained: u64) -> f64 {
-    exact(lost, gained).p
-}
-
 /// The manifest the scoring step writes. Paths that are not absolute stand
 /// beside the manifest.
 #[derive(Deserialize)]

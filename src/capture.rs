@@ -914,27 +914,6 @@ enum Close {
 }
 
 impl<'a> Capture<'a> {
-    /// A copy for a caller that needs to alter one value and compare, the
-    /// tests' own use: the columns are the bulk and this clones them, so
-    /// it is named for what it costs rather than derived silently.
-    pub fn clone_shallow(&self) -> Capture<'a> {
-        Capture {
-            columns: self.columns.clone(),
-            judged: self.judged.clone(),
-            drawn: self.drawn.clone(),
-            tokens: self.tokens,
-            uneven: self.uneven.clone(),
-            not_read: self.not_read.clone(),
-            provenance: self.provenance.clone(),
-            state_member: self.state_member,
-            laid: self.laid.clone(),
-            loaded: self.loaded,
-            run: self.run.clone(),
-            mixed: self.mixed.clone(),
-            replays: self.replays.clone(),
-        }
-    }
-
     /// Why nothing is compared of this capture, whatever its columns hold, as
     /// the close of the refusal that names its side: **a column that took
     /// another's place, or a replay that did not close certified**, per
@@ -975,16 +954,6 @@ impl<'a> Capture<'a> {
             crate::stream::Reader::event(&mut gathering, event);
         }
         gathering.capture()
-    }
-
-    /// The positions holding both a column and the token it drew, in
-    /// order: what a reading reads.
-    pub fn paired(&self) -> Vec<Key> {
-        self.columns
-            .keys()
-            .filter(|key| self.drawn.contains_key(*key))
-            .cloned()
-            .collect()
     }
 }
 
@@ -1641,12 +1610,6 @@ impl<'a> Streaming<'a> {
             run: None,
         }
     }
-
-    /// Whether the record's bracket closed certified, which is the only
-    /// outcome a reading may be produced over.
-    pub fn certified(&self) -> bool {
-        self.outcome.as_deref() == Some("certified")
-    }
 }
 
 impl crate::stream::Reader for Streaming<'_> {
@@ -2186,8 +2149,7 @@ mod tests {
     /// Perturbations: do not read the member in `Capture::of` and the first
     /// holds none; read it from a `load` that says neither and the second
     /// holds the later one's; pass over a `load` that says one of the two
-    /// and the last pair keep the first one's composer; leave it out of
-    /// `clone_shallow` and the copy holds none.
+    /// and the last pair keep the first one's composer.
     #[test]
     fn a_capture_holds_the_loops_its_load_laid() {
         let loops = format!(r#"[{{"name":"default","sha256":"{LAID_SUM}"}}]"#);
@@ -2199,7 +2161,6 @@ mod tests {
         let held = Capture::of(&parse_record(&line(r#""composer":{"binary":"worker"},"#)));
         assert_eq!(held.laid, laid(&loops));
         assert_ne!(held.laid, Laid::default());
-        assert_eq!(held.clone_shallow().laid, held.laid);
         let first = line(r#""composer":{"binary":"worker"},"#);
         let after = |payload: &str| {
             let later = format!(

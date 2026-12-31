@@ -334,7 +334,7 @@ fn a_column_judged_as_it_lands_says_what_two_held_captures_do() {
     assert_eq!(said(&[(3, a), (4, b)]), whole);
     // Judged against one capture, it says nothing of another.
     let right = gathered(&record(&[(3, a), (4, b)]), Gathering::beside(&left));
-    let mut other = left.clone_shallow();
+    let mut other = gathered(&record(&[(3, a), (4, b)]), Gathering::default());
     other.columns.values_mut().next().unwrap()[0][0] = 9.0;
     let against = compare(&other, &right);
     assert!(matches!(against, Comparison::Incomparable { detail } if detail.contains("another")));

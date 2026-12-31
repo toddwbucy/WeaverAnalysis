@@ -95,8 +95,8 @@ fn calls(scratch: &Scratch) -> Vec<Vec<String>> {
         ),
         ("model.norm.weight", vec![2], vec![1.0, 1.0]),
     ]);
-    let digest = weaver_analysis::sha256_hex(&model);
     let weights = scratch.file("model.safetensors", model);
+    let digest = weaver_analysis::sha256_hex_of_file(weights.as_ref()).unwrap();
     let lens = scratch.file(
         "jacobian_lens_m-bf16.safetensors",
         tensors(&[("0", vec![2, 2], vec![1.0, 0.0, 0.0, 1.0])]),
