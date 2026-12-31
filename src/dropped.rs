@@ -134,6 +134,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
     (
         "load",
         &[
+            "beside",
             "changes",
             "composer.binary",
             "composer.file",
@@ -290,6 +291,8 @@ pub const KNOWN: &[(&str, &[&str])] = &[
             "run", "through", "turns", "tokens", "sha256", "outcome", "tools",
         ],
     ),
+    ("fork.opened", &["run", "source"]),
+    ("fork.closed", &["run", "outcome", "lost"]),
     (
         "replay.changed",
         &["at", "what", "from_sha256", "to_sha256"],
