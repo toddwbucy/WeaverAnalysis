@@ -13,10 +13,11 @@
 //! construct one from - and the preload's sender takes distillates and
 //! never events:
 //!
-//! ```compile_fail
+//! ```compile_fail,E0308
 //! // The sender takes the projection's own type, never a raw event.
 //! let event = weaver_analysis::Event::parse("{}").unwrap();
-//! let mut sender = weaver_analysis::preload::open(Vec::new(), "s-1").unwrap();
+//! let rule = weaver_analysis::selection::Election::diagnostic();
+//! let mut sender = weaver_analysis::preload::open_with(Vec::new(), "s-1", &rule).unwrap();
 //! sender.send(&event);
 //! ```
 //!
@@ -32,11 +33,12 @@
 //! structure each rests on is its own module's, the seal consuming the
 //! sender being `preload.rs`'s.
 //!
-//! ```compile_fail
+//! ```compile_fail,E0382
 //! // One preload per standing: the seal consumes the sender.
-//! let mut sender = weaver_analysis::preload::open(Vec::new(), "s-1").unwrap();
+//! let rule = weaver_analysis::selection::Election::diagnostic();
+//! let mut sender = weaver_analysis::preload::open_with(Vec::new(), "s-1", &rule).unwrap();
 //! sender.seal().unwrap();
-//! sender.send(&weaver_analysis::project::project(&[])[0]);
+//! sender.send(todo!());
 //! ```
 
 pub mod acts;
@@ -89,14 +91,12 @@ pub use declare::{AnalystInputs, DeriveRefusal, derive};
 pub use field::{Address, Answer, FieldReader};
 pub use lens::{
     Lens, LensRefusal, Manifest, Unembedding, WeightsDigest, manifest_path_for, read_manifest,
-    rms_epsilon, sha256_hex, sha256_hex_of_file, shards_for, verify_weights,
+    rms_epsilon, sha256_hex_of_file, shards_for, verify_weights,
 };
-pub use project::{
-    CutRefusal, Distillate, ELECTION, cut_run, cut_through, project, project_as, render_opener,
-};
-pub use reading::{Bracket, Gated, Outcome, RecordKind, brackets, gate, record_kind};
+pub use project::{CutRefusal, Distillate, ELECTION, cut_run, cut_through};
+pub use reading::{Bracket, Gated, Outcome};
 pub use record::{Envelope, Event, parse_record, value_at};
 pub use runs::{Divergence, RunComparison, compare_runs};
 pub use signals::{Point, Series, Signals};
-pub use stream::{Drained, Reader, Step, drain};
+pub use stream::{Drained, Reader, Step};
 pub use turns::TurnKind;

@@ -200,13 +200,8 @@ pub fn cut_run<'a>(events: &'a [Event], run: &str) -> Result<&'a [Event], CutRef
     Ok(&events[..=last])
 }
 
-/// The opener's frame: the election whole, with the session it declares
-/// being the replayed session's own name, per the contract's section 2.
-pub fn render_opener(session: &str) -> String {
-    render_opener_for(session, &Election::diagnostic())
-}
-
-/// Render the rule actually used by the projection.
+/// The opener's frame: the election the projection used, whole, with the session
+/// it declares being the replayed session's own name, per the contract's section 2.
 pub fn render_opener_for(session: &str, election: &Election) -> String {
     let mut frame = serde_json::json!({"session": session, "election": election}).to_string();
     frame.push('\n');
@@ -251,37 +246,6 @@ pub enum Carried {
     Paths(Vec<String>),
 }
 
-/// The projection: every elected event of the record, in the record's
-/// landing order, each distilled to its envelope and its elected pairs. No
-/// sort and no grouping happens here - the loop's pairing runs in landing
-/// order, so a stream that reordered would pair a request with another
-/// generation's measurement.
-pub fn project(events: &[Event]) -> Vec<Distillate> {
-    project_as(events, None)
-}
-
-/// The projection landed under another session name, per Spec section 4:
-/// every distillate's session member rewritten as it crosses and the run
-/// and sequence as recorded, which is what a branch needs because the
-/// member bounds every answer to the session its opener declared. `None`
-/// keeps the record's own name.
-pub fn project_as(events: &[Event], session: Option<&str>) -> Vec<Distillate> {
-    project_with(events, session, &Election::diagnostic(), Mode::Diagnostic)
-}
-
-/// Both modes use this selector. Unknown elected material remains raw.
-pub fn project_with<'a>(
-    events: impl IntoIterator<Item = &'a Event>,
-    session: Option<&str>,
-    election: &Election,
-    mode: Mode,
-) -> Vec<Distillate> {
-    events
-        .into_iter()
-        .filter_map(|event| distill(event, session, election, mode))
-        .collect()
-}
-
 /// A preload's stream, and beside it what each event of the record carried
 /// into it.
 #[derive(Debug, Clone, Default)]
@@ -302,10 +266,14 @@ impl Projection {
 }
 
 /// **A preload's stream beside what each event of the record carried into
-/// it**: [`project_with`] over `planned`, the events the preflight selected,
-/// with each distillate placed at its event among `events`, the record
-/// whole. An event the plan left out did not cross: one after a cut, and one
-/// off the rebuild's chain.
+/// it**: each elected event of `planned`, the events the preflight selected, in
+/// landing order, distilled to its envelope and its elected pairs, and placed at
+/// its event among `events`, the record whole. No sort and no grouping happens
+/// here: the loop's pairing runs in landing order, so a stream that reordered
+/// would pair a request with another generation's measurement. Under `session`
+/// each distillate's session member is rewritten as it crosses, per Spec section
+/// 4, and `None` keeps the record's own name. An event the plan left out did not
+/// cross: one after a cut, and one off the rebuild's chain.
 ///
 /// **An event is found by where it stands and not by what it says**, since
 /// two events of a record may say the same. `planned` borrows from `events`
@@ -568,6 +536,20 @@ fn spelled(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The distillates of a record that crosses whole under the diagnostic
+    /// election, by the road `preload` takes.
+    fn projected(record: &str, session: Option<&str>) -> Vec<Distillate> {
+        let events = parse_record(record);
+        project_beside(
+            &events,
+            &events,
+            session,
+            &Election::diagnostic(),
+            Mode::Diagnostic,
+        )
+        .distillates
+    }
     use crate::record::parse_record;
 
     fn record() -> String {
@@ -592,7 +574,7 @@ mod tests {
     /// names the four message kinds and not this one, which is what makes the
     /// rule and not an entry the instrument here.
     ///
-    /// Perturbation: drop `message.restored` from `project_with`'s whole-line
+    /// Perturbation: drop `message.restored` from `distill`'s whole-line
     /// rule and the frame crosses with no pairs.
     #[test]
     fn a_restored_message_crosses_a_preload_whole() {
@@ -601,12 +583,7 @@ mod tests {
             r#""payload":{"role":"user","content":[{"type":"text","text":"inherited"}]}}"#,
             "\n",
         );
-        let frames = project_with(
-            &parse_record(record),
-            None,
-            &crate::selection::Election::diagnostic(),
-            Mode::Diagnostic,
-        );
+        let frames = projected(record, None);
         assert_eq!(frames.len(), 1, "the restored row crosses");
         assert!(
             frames[0].frame.contains(
@@ -618,8 +595,8 @@ mod tests {
     }
 
     /// **The stream beside its account is the projection's own stream, and
-    /// each event keeps its own account**: the distillates are those of
-    /// [`project_with`], an event the plan left out carried nothing though
+    /// each event keeps its own account**: the distillates are those of a record
+    /// that holds the plan alone, an event the plan left out carried nothing though
     /// its twin, saying the same, crossed, and an event that crossed whole
     /// says so. A plan handed out of landing order still places each.
     ///
@@ -649,11 +626,12 @@ mod tests {
         let paths = |paths: &[&str]| Carried::Paths(paths.iter().map(|p| p.to_string()).collect());
 
         // The plan leaves out the first of the two flushes.
+        let planned_text = text.replacen(&format!("{flush}\n"), "", 1);
         let planned = vec![&events[0], &events[1], &events[3], &events[4]];
-        let projection = beside(planned.clone());
+        let projection = beside(planned);
         assert_eq!(
             frames(&projection.distillates),
-            frames(&project_with(planned, None, &election, Mode::Diagnostic)),
+            frames(&projected(&planned_text, None)),
         );
         assert_eq!(projection.carried(0), Some(&paths(&["tee"])));
         assert_eq!(projection.carried(1), Some(&Carried::Whole));
@@ -739,14 +717,13 @@ mod tests {
     /// section 4: every distillate carries the new name with its run and
     /// sequence as recorded, and no name is given, the record's stands.
     ///
-    /// Perturbation: drop the rewrite in `project_as` and the first
+    /// Perturbation: drop the rewrite in `distill` and the first
     /// assertion fails, a distillate keeping the record's name under an
     /// opener that declared another. Watched under exactly that change.
     #[test]
     fn the_rename_rewrites_the_session_and_nothing_else() {
         let text = record();
-        let events = parse_record(&text);
-        let renamed = project_as(&events, Some("s-2"));
+        let renamed = projected(&text, Some("s-2"));
         assert!(!renamed.is_empty());
         for distillate in &renamed {
             assert!(
@@ -763,7 +740,7 @@ mod tests {
             renamed[0].frame.contains("\"run\":\"r-a\""),
             "the run is as recorded"
         );
-        let kept = project(&events);
+        let kept = projected(&text, None);
         assert!(
             kept[0].frame.contains("\"session\":\"s-1\""),
             "no name given, the record's stands"
@@ -780,8 +757,7 @@ mod tests {
     #[test]
     fn the_election_carries_the_conversation_for_the_open() {
         let text = record();
-        let events = parse_record(&text);
-        let out = project(&events);
+        let out = projected(&text, None);
         let user = out
             .iter()
             .find(|d| d.frame.contains("\"kind\":\"message.user\""))

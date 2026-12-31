@@ -17,12 +17,21 @@
 //! cell-q8 serving trace the null replay of 2026-08-31 certified against,
 //! carried verbatim.
 
-use weaver_analysis::{AnalystInputs, DeriveRefusal, parse_record, project, render_opener};
+use weaver_analysis::project::{Distillate, project_beside, render_opener_for};
+use weaver_analysis::selection::{Election, Mode};
+use weaver_analysis::{AnalystInputs, DeriveRefusal, Event, parse_record};
 
 const SOURCE: &str = include_str!("fixtures/serving-source.ndjson");
 
 /// A derived declaration read back as the TOML value it is, so an assertion
 /// reads a member's value rather than one spelling of it.
+/// The distillates of a record that crosses whole under the diagnostic election,
+/// by the road `preload` takes.
+fn project(events: &[Event]) -> Vec<Distillate> {
+    let rule = Election::diagnostic();
+    project_beside(events, events, None, &rule, Mode::Diagnostic).distillates
+}
+
 fn declared(text: &str) -> toml::Table {
     text.parse().expect("the derived declaration is TOML")
 }
@@ -191,7 +200,8 @@ fn a_mixed_record_refuses_on_the_envelope() {
 /// Watched under exactly that change.
 #[test]
 fn no_kind_crosses_past_the_election() {
-    let opener: serde_json::Value = serde_json::from_str(&render_opener("s-karl-1")).unwrap();
+    let opener: serde_json::Value =
+        serde_json::from_str(&render_opener_for("s-karl-1", &Election::diagnostic())).unwrap();
     let elected: Vec<&str> = opener["election"]["keys"]
         .as_array()
         .unwrap()
@@ -334,7 +344,9 @@ fn the_seal_is_an_empty_object_on_its_own_line() {
     let events = parse_record(SOURCE);
     let mut wire: Vec<u8> = Vec::new();
     {
-        let mut sender = weaver_analysis::preload::open(&mut wire, "s-karl-1").unwrap();
+        let mut sender =
+            weaver_analysis::preload::open_with(&mut wire, "s-karl-1", &Election::diagnostic())
+                .unwrap();
         for distillate in &project(&events) {
             sender.send(distillate).unwrap();
         }

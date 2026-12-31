@@ -199,7 +199,7 @@ impl Reader for Facts {
         };
         // **The first close that states a recognized outcome is the run's
         // bracket**, and a later close neither replaces nor clears it: the rule
-        // `brackets` fills a reading by. `signals` and `lens` stop at the run's
+        // the gate fills a reading by. `signals` and `lens` stop at the run's
         // first close and refuse any but `certified`, so where they write a
         // header the two agree.
         if kind == "replay.closed" && self.seen[at].bracket.is_none() {

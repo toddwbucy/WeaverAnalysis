@@ -9,7 +9,7 @@
 use std::process::{Command, Output};
 
 use weaver_analysis::signals::{Ratio, Verdict};
-use weaver_analysis::{Address, Answer, Drained, FieldReader, drain, parse_record};
+use weaver_analysis::{Address, Answer, Drained, FieldReader, parse_record};
 
 struct Scratch(std::path::PathBuf);
 impl Scratch {
@@ -32,6 +32,11 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// `record` drained through `reader` as a verb drains an input.
+fn drain(record: impl std::io::BufRead, reader: &mut dyn weaver_analysis::Reader) -> Drained {
+    weaver_analysis::input::drain_opened(&["record"], vec![Box::new(record)], reader).0
 }
 
 fn verb(arguments: &[&str]) -> Output {

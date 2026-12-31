@@ -750,7 +750,7 @@ fn a_task_id_that_is_no_string_refuses() {
 /// of two. Each fails here. Watched under each.
 #[test]
 fn the_exact_mcnemar_p_is_the_table_s() {
-    use weaver_analysis::bar::mcnemar;
+    let mcnemar = |lost, gained| weaver_analysis::bar::exact(lost, gained).p;
     assert_eq!(mcnemar(0, 0), 1.0);
     assert_eq!(mcnemar(5, 5), 1.0);
     for (lost, gained, table) in [(1, 9, 0.021484375), (0, 5, 0.0625), (0, 6, 0.03125)] {

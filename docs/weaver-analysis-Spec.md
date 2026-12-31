@@ -3442,7 +3442,7 @@ order, or per run drained where it names none, each carrying `run`, `opening` an
 - `bracket` is the `outcome.kind` the run's first `replay.closed` stating a recognized
   one carried, `certified`, `diverged` or `abandoned`, and is absent where no drained
   close for the run stated one. A later close neither replaces nor clears it. That is
-  the rule `brackets` fills a reading by, and `signals` and `lens` stop at the run's
+  the rule the gate fills a reading by, and `signals` and `lens` stop at the run's
   first close and refuse any but `certified`, so where a header is written the fact
   and the reading name one close. A `replay.opened` run with no `bracket` either never
   closed or closed stating no recognized outcome, and reads as not certified either way.

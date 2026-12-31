@@ -361,7 +361,7 @@ fn each_run_carries_the_records_own_facts() {
         );
     }
     // A close stating an outcome no reading recognizes is passed over, as
-    // `brackets` passes over it, and the later certified close is the bracket.
+    // the gate passes over it, and the later certified close is the bracket.
     let close_line = CERTIFIED
         .lines()
         .find(|l| l.contains(r#""kind":"replay.closed""#))
