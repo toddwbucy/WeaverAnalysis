@@ -4645,6 +4645,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
 | `analysis-a-game-is-read-from-its-messages` | perturbation: `src/herobench.rs`, `src/main.rs`, `tests/herobench.rs` |
+| `analysis-the-forms-of-a-fact-stand-in-one-table` | perturbation: `docs/weaver-analysis-Spec.md`, `src/herobench.rs` |
 | `analysis-one-turn-says-how-unsure` | perturbation: `src/unsure.rs`, `src/chat.rs`, `src/main.rs`, `tests/unsure.rs` |
 | `analysis-an-output-names-what-it-ran-on` | perturbation: `src/ran.rs`, `src/chat.rs`, `src/page.rs`, `tests/ran.rs` |
 | `analysis-a-refused-ask-says-its-word` | perturbation: `src/refusal.rs`, `src/main.rs`, `src/marks.rs`, `src/chat.rs`, `tests/a_page.rs` |
@@ -7194,6 +7195,63 @@ stands in a file of its own and nothing else reads it. `weaver-analysis-web-cont
   is a closing message in the place of a state, which ends no game. A line of the fixed block
   that stands there a second time is a person's too.
 
+**Each form of a fact line stands in this table**, as of 2026-12-31, and the lines before the
+block on how to reply have these forms and no other. The rows stand in the order of a message.
+The driver writes them (`facts()` and `last_line()` of its `play.py`), this verb reads them, and
+the driver's check of a changed message can refuse by them an added line that has the words of a
+fact. **A test holds the verb to the table and the table to the driver's own messages**: it reads
+the two tables here, so a form is changed in both or the test fails.
+
+| Line | Form | How often | Read as |
+| --- | --- | --- | --- |
+| last action | `A new game. Nothing is done yet.` | once | `last` |
+| last action | `You did: ACTION. It worked.` | once | `last` |
+| last action | `You did: ACTION. The game refused it: WORDS` | once | `last` |
+| last action | `You did: ACTION. You lost the fight and stand at the start again.` | once | `last` |
+| last action | `Your last reply held no action after the word Action:, so nothing was done.` | once | `last` |
+| last action | `Your last reply held the word Action: with no action after it on its line, so nothing was done.` | once | `last` |
+| last action | `Your last reply held N actions, so nothing was done.` | once | `last` |
+| last action | `You asked for more than N at once, so nothing was done.` | once | `last` |
+| last action | `Your last reply was cut off, so nothing was done.` | once | `last` |
+| last action | `Your last turn ended without its reply, so nothing was done.` | once | `last` |
+| last action | `You gave no reply, so nothing was done.` | once | `last` |
+| where it stands | `You are at N,N. TILE. Health N. You hold: BAG.` | once | `at`, `seen`, `health`, `bag` |
+| what it wears | `You wear: WORN.` | at most once | `worn`, `empty` |
+| what it wears | `You wear: WORN. Empty: SLOTS.` | at most once | `worn`, `empty` |
+| how it fights | `You attack with NUMBERS. Your damage bonus in percent: NUMBERS. You resist in percent: NUMBERS.` | at most once | `attack`, `bonus`, `resist` |
+| the task | `Your task: craft 1 CODE.` | once | `goal` |
+| the task | `Your task: win a fight against 1 CODE.` | once | `goal` |
+| a monster | `CODE: health N, attacks with NUMBERS, resists in percent NUMBERS. If you win, it gives GIVES.` | any number | `monsters` |
+| a recipe | `1 CODE needs NEEDS, made at the CODE workshop, level N.` | any number, mixed | `recipes` |
+| what is gathered | `CODE is gathered, CODE level N.` | any number, mixed | `gathered` |
+| what is bought | `CODE is bought at the Grand Exchange.` | any number, mixed | `bought` |
+| what is worn or used | `CODE is a CODE from level N on, with COUNTS.` | any number, mixed | `items` |
+| the levels | `Your levels: COUNTS.` | at most once | `levels` |
+| the places | `Places: PLACES.` | once | `places`, `seen` |
+
+The four that are `mixed` stand in one place, in any order among themselves. A word in capitals is
+a piece that changes. Four of them are simple. `CODE` is a name of the game: a small letter, and
+then small letters, digits and `_`. `N` is a whole number, with a `-` before it where it is
+below 0. `ACTION` begins with one of the words `move`, `gather`, `craft`, `buy`, `equip`,
+`unequip` and `fight`, and ends at the first stop that has a space behind it. `WORDS` is all to
+the end of the line, in the game's own words. The others are made of these:
+
+| Piece | One of | Two of them | Or alone |
+| --- | --- | --- | --- |
+| `TILE` | `Nothing is on this tile`, `On this tile: CODE`, `On this tile: the CODE workshop`, `On this tile: the Grand Exchange` | | |
+| `BAG` | `CODE N` | `CODE N, CODE N` | `nothing` |
+| `WORN` | `CODE CODE` | `CODE CODE, CODE CODE` | `nothing` |
+| `SLOTS` | `CODE` | `CODE, CODE` | |
+| `NUMBERS` | `CODE N` | `CODE N, CODE N` | `none` |
+| `COUNTS` | `CODE N` | `CODE N, CODE N` | |
+| `GIVES` | `1 CODE` | `1 CODE, 1 CODE` | `nothing` |
+| `NEEDS` | `N CODE` | `N CODE and N CODE` | |
+| `PLACES` | `CODE at N,N`, `CODE workshop at N,N`, `Grand Exchange at N,N` | `CODE at N,N. CODE at N,N` | |
+
+Where two of a piece are shown, any number of them may follow each other so. The closing message
+is a line of the last action with ` The task is done.` or ` The task is not done.` behind it, and
+then ` The game is over, and no action is needed.`
+
 **What it cannot say.** Not that the driver wrote a message, since a person can type the same
 words: Weaver Web knows the sender. Not which build of the game it was. Not that a tile was
 never told where the copy lost lines, so it writes each `break` in its place. Not what an
@@ -7210,4 +7268,14 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-a-game-is-read-from-its-messages
+```
+
+```graph
+node: analysis-the-forms-of-a-fact-stand-in-one-table
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-the-forms-of-a-fact-stand-in-one-table
 ```
