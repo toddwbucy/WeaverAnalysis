@@ -63,7 +63,7 @@ its rules are a closed table (`weaver-analysis-Spec` section 10).
 planning seat's request of that date. `compare-cells` reads two or more scoring files
 and writes each task's verdict in each cell, the exact paired test for a pair of cells,
 and each cell's pass rate with its interval. It reads no trace and judges nothing: no
-bar is approved for it, and the cells are the operator's to rule
+bar is approved for it, and the caller names the cells and the pairs
 (`weaver-analysis-Spec` section 11).
 
 **It also reads a conversation for a person, as of 2026-12-28.** `chat` gives it
