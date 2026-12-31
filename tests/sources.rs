@@ -238,3 +238,167 @@ fn the_sources_are_one_or_two() {
     let said = compare([&capture, &capture], &[&source, &source, &source]);
     refused(&said, "ask_not_known", "--source");
 }
+
+/// `capture`, which says itself what loaded it, as a run of `run`.
+fn loaded(run: &str) -> Vec<Value> {
+    let mut lines = capture();
+    let mut load = lines[0].clone();
+    load["kind"] = "load".into();
+    load["payload"] = json!({"composer": {"binary": "one"}, "state_member": false});
+    lines.insert(0, load);
+    for line in &mut lines {
+        line["run"] = run.into();
+    }
+    numbered(&mut lines);
+    lines
+}
+
+/// Why `compare` gave no verdict.
+fn incomparable(said: &Value) -> &str {
+    let why = said["incomparable"].as_str();
+    why.unwrap_or_else(|| panic!("a verdict was given: {said}"))
+}
+
+/// **No verdict over a replay that did not close certified**, on either side,
+/// tied to its source or loaded by its own word. The refusal names the capture
+/// and what its bracket says.
+///
+/// Perturbations: ask the left alone, or the right; take a bracket that did
+/// not close, one that closed diverged, one whose outcome does not read or one
+/// that never opened for a certified one. Each fails here.
+#[test]
+fn a_replay_that_did_not_close_certified_gives_no_verdict() {
+    let source = source();
+    let close = |lines: &mut Vec<Value>, outcome: Value| {
+        find(lines, "replay.closed")["payload"] = outcome;
+    };
+    for (whole, sources) in [(capture(), vec![&source[..]]), (loaded("r"), vec![])] {
+        let certified = compare([&whole, &whole], &sources);
+        assert_eq!(certified["verdict"], "identical", "{certified}");
+        let ended = |kind: &str| {
+            let mut lines = whole.clone();
+            close(&mut lines, json!({"outcome": {"kind": kind}}));
+            lines
+        };
+        let without = |kind: &str| {
+            let mut lines = whole.clone();
+            lines.retain(|line| line["kind"] != kind);
+            lines
+        };
+        let mut unread = whole.clone();
+        close(&mut unread, json!({"outcome": 7}));
+        let mut twice = without("replay.closed");
+        let mut again = whole[whole.len() - 1].clone();
+        again["payload"] = json!({"outcome": {"kind": "certified"}});
+        let mut opened = again.clone();
+        opened["kind"] = "replay.opened".into();
+        opened["payload"] = json!({"reader_elected": true});
+        twice.extend([opened.clone(), again]);
+        let mut reopened = whole.clone();
+        reopened.push(opened);
+        let mut cases = vec![
+            (ended("abandoned"), "closed abandoned"),
+            (ended("diverged"), "closed diverged"),
+            (ended("new"), "closed \"new\""),
+            (unread, "closed and states no outcome"),
+            (without("replay.closed"), "did not close"),
+        ];
+        if sources.is_empty() {
+            // Neither shows whose it is, so with a source it is not tied.
+            cases.push((without("replay.opened"), "holds no opening"));
+            cases.push((twice, "did not close"));
+            cases.push((reopened, "did not close"));
+        }
+        for (other, says) in cases {
+            for (pair, side) in [([&other, &whole], "left"), ([&whole, &other], "right")] {
+                let said = compare(pair.map(Vec::as_slice), &sources);
+                // An outcome that this program does not know ties no capture to
+                // its source, which is asked first.
+                if !sources.is_empty()
+                    && ["closed \"new\"", "closed and states"]
+                        .iter()
+                        .any(|of| says.starts_with(of))
+                {
+                    refused(&said, "source_differs", &format!("the {side} capture"));
+                    continue;
+                }
+                let why = incomparable(&said);
+                let holds = format!("the {side} capture's replay {says}");
+                assert!(why.contains(&holds), "{why}");
+            }
+        }
+    }
+}
+
+/// **The close asked is the one of the replay that the columns are of**, as
+/// `lens` asks it: another run's replay beside it, which holds no column, may
+/// have come to nothing.
+///
+/// Perturbation: ask each replay of the record, and this fails.
+#[test]
+fn the_close_asked_is_the_columns_own() {
+    let one = loaded("r");
+    let mut beside = loaded("other");
+    beside.retain(|line| line["kind"] == "replay.opened");
+    beside.extend(one.iter().cloned());
+    let said = compare([&beside, &one], &[]);
+    assert_eq!(said["verdict"], "identical", "{said}");
+}
+
+/// **A capture is of one run.** Its columns are kept by their turn and
+/// position, so a second run's took the place of the first's, and two files
+/// whose first runs differed were called identical.
+///
+/// Perturbations: ask the left alone, or the right; ask only runs that name a
+/// `load`. Each fails here.
+#[test]
+fn a_capture_of_two_runs_gives_no_verdict() {
+    let one = loaded("first");
+    let two = [one.clone(), loaded("second")].concat();
+    let mut other = two.clone();
+    find(&mut other, "residual.column")["payload"]["values"] = json!([[0.75, 0]]);
+    let mut bare = two.clone();
+    let mut seen = 0;
+    bare.retain(|line| {
+        seen += usize::from(line["kind"] == "load");
+        line["kind"] != "load" || seen == 1
+    });
+    for (pair, side) in [
+        ([&two, &other], "left"),
+        ([&two, &two], "left"),
+        ([&one, &other], "right"),
+        ([&one, &bare], "right"),
+        ([&other, &one], "left"),
+    ] {
+        let said = compare(pair.map(Vec::as_slice), &[]);
+        let why = incomparable(&said);
+        let holds = format!("the {side} capture holds the columns of run \"first\" and of run");
+        assert!(why.contains(&holds), "{why}");
+    }
+}
+
+/// **A position that landed twice gives no verdict**, in one run too: the later
+/// column stood in the place of the earlier, whatever that one held.
+///
+/// Perturbations: ask the left alone, or the right. Each fails here.
+#[test]
+fn a_position_that_landed_twice_gives_no_verdict() {
+    let one = loaded("r");
+    let turn: Vec<Value> = one
+        .iter()
+        .filter(|line| line["turn"] == "t-1")
+        .filter(|line| line["kind"] == "residual.column" || line["kind"] == "model.measurement")
+        .cloned()
+        .collect();
+    let mut twice = one.clone();
+    let end = twice.len() - 1;
+    twice.splice(end..end, turn);
+    numbered(&mut twice);
+    find(&mut twice, "residual.column")["payload"]["values"] = json!([[0.75, 0]]);
+    for (pair, side) in [([&twice, &one], "left"), ([&one, &twice], "right")] {
+        let said = compare(pair.map(Vec::as_slice), &[]);
+        let why = incomparable(&said);
+        let holds = format!("the {side} capture holds two columns at position 0 in turn t-1");
+        assert!(why.contains(&holds), "{why}");
+    }
+}
