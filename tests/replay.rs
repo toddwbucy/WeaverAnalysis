@@ -411,8 +411,12 @@ fn a_flush_owes_no_recall_once_the_state_was_lost() {
 /// flush in the turn before it still owes its recall. One in the silent turn
 /// itself owes none.
 ///
-/// Perturbation: read the last turn that asked for the one that met the loss,
-/// and this fails.
+/// **A preload made with no plan names the silent turn too**, by its close and
+/// nothing of its payload: the replay takes the last turn named before the
+/// fault for the one that met the loss.
+///
+/// Perturbation: read the last turn that asked for the one that met the loss, or
+/// drop `turn.closed` from the election, and this fails.
 #[test]
 fn a_silent_turn_that_met_the_loss_excuses_no_earlier_flush() {
     let scratch = Scratch::new();
@@ -439,6 +443,26 @@ fn a_silent_turn_that_met_the_loss_excuses_no_earlier_flush() {
             refuses,
             "{line}"
         );
+
+        let whole = ["preload", &record, "-", "--diagnostic", "--as", "again"];
+        let sent = verb(&whole);
+        assert!(sent.status.success(), "{sent:?}");
+        let stream = String::from_utf8(sent.stdout).unwrap();
+        let frames: Vec<Value> = stream
+            .lines()
+            .map(|frame| serde_json::from_str(frame).unwrap())
+            .collect();
+        let fault = frames
+            .iter()
+            .position(|frame| frame["pairs"]["case"] == "state_lost")
+            .unwrap();
+        let named = frames[..fault]
+            .iter()
+            .rfind(|frame| frame["envelope"]["turn"].is_string())
+            .unwrap();
+        assert_eq!(named["envelope"]["turn"], "t-2", "{stream}");
+        assert_eq!(named["envelope"]["kind"], "turn.closed", "{stream}");
+        assert_eq!(named["pairs"], json!({}), "{stream}");
         assert_eq!(line["state"] == "ready", !refuses, "{line}");
     }
 }

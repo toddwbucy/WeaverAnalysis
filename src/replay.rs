@@ -383,9 +383,8 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, Refused> {
             // **A state that was lost answers no recall**, so a flush owes none
             // in the turn the fault follows, nor after it. One in an earlier
             // turn still does, where the turn that met the loss asked nothing
-            // too. **The whole record says which turn that was**: what
-            // crosses to the replay may hold no line of a turn that asked
-            // nothing.
+            // too. The replay reads which turn that was off the `turn.closed`
+            // that crosses for each.
             "fault" if is_loss(kind, event.payload.as_deref()) => {
                 state_lost = true;
                 flushed = None;

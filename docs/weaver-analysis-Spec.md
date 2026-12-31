@@ -1146,7 +1146,14 @@ answer does not cross, since the recorded tokens do. **`model.measurement` is el
 `engine.backend`, `engine.build.ggml_version` and `engine.build.ggml_commit` too, and
 `loop.ask` with its `ask`**, as of the same day: the replay is held to the engine that drew
 the tokens, and a loop that cleared the context and asked for no recall owes none. A record
-that names no engine projects as it did.
+that names no engine projects as it did. **`turn.closed` is elected with no
+path**, as of 2026-12-31 on this repository's issue #79, so its envelope crosses and nothing
+of its payload. The walk excuses a flush in the turn that a `state_lost` fault follows. The
+fault names no turn, and that turn may have asked the model nothing. Without its close nothing
+of it might cross, and the walk would take an earlier turn for it and excuse a flush that owes
+its recall. The fault stands after the close of the turn that met the loss
+(`weaver-coordinator-Spec` section 4). **So the stream names each closed turn**, one that asked
+the model nothing too, and a count of the turns it names is not the count of those it feeds.
 
 **This document is authoritative for the election's content**, per G5, and
 `diagnostic-replay-loop` section 2's step 2 sketches it for a reader walking the
