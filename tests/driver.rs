@@ -2606,3 +2606,124 @@ fn the_measured_turn_records_preload_as_measured() {
         );
     }
 }
+
+/// `derive` over `record`, which it finds at `at`, with `more` after its own
+/// arguments: whether it derived, and what it said on standard error.
+fn derive_at(at: &std::path::Path, more: &[&str]) -> (bool, String) {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("derive")
+        .arg(at)
+        .args(["--as", "s", "--devices", "0"])
+        .args(more)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    (out.status.success(), String::from_utf8(out.stderr).unwrap())
+}
+
+/// **`derive` does not write its declaration over the record it read**, named
+/// by its path, by another path to it, by a hard link or by a symbolic one.
+///
+/// Perturbations: compare the paths as given alone, or leave out the device and
+/// the inode, and this fails.
+#[test]
+fn derive_does_not_write_over_its_record() {
+    let door = Door::new();
+    let record = door.dir.join("record");
+    std::fs::write(&record, SOURCE).unwrap();
+    let (hard, soft) = (door.dir.join("hard"), door.dir.join("soft"));
+    std::fs::hard_link(&record, &hard).unwrap();
+    std::os::unix::fs::symlink(&record, &soft).unwrap();
+    for out in [&record, &door.dir.join("./record"), &hard, &soft] {
+        let (well, said) = derive_at(&record, &["--out", out.to_str().unwrap()]);
+        assert!(!well, "{out:?} was written over");
+        assert!(said.contains("is the record that derive reads"), "{said}");
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), SOURCE);
+    }
+
+    // The record on standard input is a file too, where the shell names one.
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .args(["derive", "-", "--as", "s", "--devices", "0", "--out"])
+        .arg(&record)
+        .stdin(std::fs::File::open(&record).unwrap())
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "standard input was written over");
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), SOURCE);
+
+    // Another file, there already or not, is written.
+    let other = door.dir.join("declared");
+    for _ in 0..2 {
+        let (well, said) = derive_at(&record, &["--out", other.to_str().unwrap()]);
+        assert!(well, "{said}");
+        declared(&std::fs::read_to_string(&other).unwrap());
+    }
+}
+
+/// **`preload --as` takes no option for the session's name**, as `derive` takes
+/// none: the option after it was the name, and was not obeyed.
+///
+/// Perturbation: take any word for the name, and this fails.
+#[test]
+fn an_option_is_no_session_name() {
+    let door = Door::new();
+    for args in [&["--as", "--diagnostic"][..], &["--as", "--through", "r:1"]] {
+        let out = door.invoke(SOURCE, args);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{args:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        let said: serde_json::Value = serde_json::from_str(said.trim()).unwrap();
+        assert_eq!(said["reason"], "ask_not_known", "{said}");
+        assert_eq!(said["analysis_refusal"], "--as takes <session>", "{said}");
+    }
+}
+
+/// **A run that plays on is not declared for a replay**, by the word and the
+/// check of `preload --diagnostic`, whole or cut. One whose `load` names no
+/// other run is declared as before.
+///
+/// Perturbations: leave the check out, ask it only of a cut, ask it only of a
+/// whole run, drain the record without what the `load` says of it, or take a
+/// `null` for a run. Each fails here.
+#[test]
+fn a_run_that_plays_on_is_not_declared() {
+    let events: Vec<serde_json::Value> = SOURCE
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let run = events[0]["run"].as_str().unwrap().to_owned();
+    let text = |events: &[serde_json::Value]| -> String {
+        events.iter().map(|event| format!("{event}\n")).collect()
+    };
+    let turn = events
+        .iter()
+        .filter(|event| event["kind"] == "turn.closed")
+        .find_map(|event| event["turn"].as_str()?.strip_prefix("t-"))
+        .expect("a turn that closed");
+    let through = format!("{run}:{turn}");
+    let from = serde_json::json!({"run": "before", "through": 1});
+    let mut on = events.clone();
+    on[0]["payload"]["lineage"] = serde_json::json!({"built_from": from});
+    let mut null = events.clone();
+    null[0]["payload"]["lineage"] = serde_json::json!({"built_from": null});
+    let door = Door::new();
+    let at = door.dir.join("record");
+    let cuts = [vec![], vec!["--run", &run], vec!["--through", &through]];
+    for (record, reason, asks) in [
+        (&events, None, &cuts[..]),
+        (&null, None, &cuts[..]),
+        (&on, Some("run_plays_on"), &cuts[..]),
+    ] {
+        std::fs::write(&at, text(record)).unwrap();
+        for more in asks {
+            let (well, said) = derive_at(&at, more);
+            let Some(reason) = reason else {
+                assert!(well, "{more:?}: {said}");
+                continue;
+            };
+            assert!(!well, "{more:?} was declared");
+            let said: serde_json::Value =
+                serde_json::from_str(said.lines().next().unwrap()).unwrap();
+            assert_eq!(said["reason"], reason, "{more:?}: {said}");
+        }
+    }
+}

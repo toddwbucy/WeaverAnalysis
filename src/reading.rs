@@ -49,7 +49,9 @@ fn opened_by(first: &Event) -> RecordKind {
 #[derive(Debug, Clone)]
 pub struct Bracket {
     pub run: String,
-    pub reader_elected: bool,
+    /// `None` where the opening does not say it as a boolean, which is no null
+    /// pass.
+    pub reader_elected: Option<bool>,
     pub outcome: Option<Outcome>,
 }
 
@@ -96,7 +98,7 @@ impl Reader for Gate {
                     .payload
                     .as_deref()
                     .and_then(|p| value_at(p, "reader_elected"))
-                    .is_some_and(|v| v.get() == "true");
+                    .and_then(|v| serde_json::from_str(v.get()).ok());
                 self.brackets.push(Bracket {
                     run: event.envelope.run.clone(),
                     reader_elected,
@@ -176,9 +178,9 @@ impl Gate {
             };
         }
         let passes = self.brackets;
-        let null_certified = passes
-            .iter()
-            .any(|b| !b.reader_elected && matches!(b.outcome, Some(Outcome::Certified)));
+        let null_certified = passes.iter().any(|b| {
+            b.reader_elected == Some(false) && matches!(b.outcome, Some(Outcome::Certified))
+        });
         if !null_certified {
             return Gated::Nothing {
                 why: "no certified null pass stands in the record".to_string(),

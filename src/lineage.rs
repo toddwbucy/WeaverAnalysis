@@ -108,9 +108,15 @@ pub const RUN_PLAYS_ON: &str = "run_plays_on";
 /// Every ask that goes back stands on this one check, **and so on a run that
 /// may play on and does not say so** ([`does_not_say`]), as of 2026-12-31.
 pub fn can_go_back(events: &[Event], run: &str) -> Result<(), Refusal> {
-    let load = |event: &&Event| event.envelope.run == run && plays_on(event);
-    if !events.iter().any(|event| load(&event)) {
-        return does_not_say(events, |on| on == run);
+    is_the_agents_own(events, run)?;
+    does_not_say(events, |on| on == run)
+}
+
+/// The half of [`can_go_back`] that a run's own `load` answers, and what
+/// `derive` asks, as of 2026-12-31: a run that says it plays on from another.
+pub fn is_the_agents_own(events: &[Event], run: &str) -> Result<(), Refusal> {
+    if !played_on(events).contains(&run) {
+        return Ok(());
     }
     Err(Refusal::of(
         RUN_PLAYS_ON,

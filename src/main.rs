@@ -144,6 +144,25 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// Whether a verb that writes `out` would write over `input`: by path, by the
+/// path resolved, and by the file itself, since a hard link to an input has a
+/// path of its own and the input's device and inode. The crate is built for
+/// Unix only (`is_fifo` below reads `FileTypeExt` with no fallback), so the
+/// third check has no other branch.
+fn same_file(input: &std::path::Path, out: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let resolved = |path: &std::path::Path| std::fs::canonicalize(path).ok();
+    let file = |path: &std::path::Path| {
+        std::fs::metadata(path)
+            .ok()
+            .map(|meta| (meta.dev(), meta.ino()))
+    };
+    let (written, same) = (resolved(out), file(out));
+    input == out
+        || (written.is_some() && resolved(input) == written)
+        || (same.is_some() && file(input) == same)
+}
+
 /// **The bar judge**, per `weaver-analysis-Spec` section 9: the judgement's
 /// text to the standard output and its JSON to the path `--json` names.
 /// The status is 0 where the bar holds, 1 where it fails and 2 where the
@@ -167,25 +186,7 @@ fn run_bar(rest: &[String]) -> std::process::ExitCode {
             Ok(inputs) => inputs,
             Err(why) => return refused(&why),
         };
-        // By path, by the path resolved, and by the file itself: a hard link
-        // to an input has a path of its own and the input's device and inode.
-        // The crate is built for Unix only (`is_fifo` below reads
-        // `FileTypeExt` with no fallback), so the third check has no other
-        // branch.
-        use std::os::unix::fs::MetadataExt;
-        let resolved = |path: &std::path::Path| std::fs::canonicalize(path).ok();
-        let file = |path: &std::path::Path| {
-            std::fs::metadata(path)
-                .ok()
-                .map(|meta| (meta.dev(), meta.ino()))
-        };
-        let written = resolved(out);
-        let same = file(out);
-        if inputs.iter().any(|input| {
-            input == out
-                || (written.is_some() && resolved(input) == written)
-                || (same.is_some() && file(input) == same)
-        }) {
+        if inputs.iter().any(|input| same_file(input, out)) {
             return refused(&format!(
                 "--json {} names a file the manifest reads",
                 out.display()
@@ -495,6 +496,17 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         );
         return std::process::ExitCode::FAILURE;
     };
+    // **The declaration is not written over the record**, as of 2026-12-31, as
+    // `bar` writes over none of its inputs. A shell may hand a file on as
+    // standard input, and that is the record too.
+    let read = if trace == "-" { "/dev/stdin" } else { &trace };
+    if let Some(path) = &out
+        && same_file(read.as_ref(), path.as_ref())
+    {
+        return refused(format!(
+            "--out {path} is the record that derive reads, and it is not written over"
+        ));
+    }
     // **The record is drained and not held**: what is kept decides the cut and
     // the declaration as the whole of it would.
     let turn = cut
@@ -513,6 +525,20 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         return refused(why);
     }
     let mut events = gathered.events;
+    // **A run that plays on from another is not declared for a replay**, as of
+    // 2026-12-31, by the check and the word of `preload --diagnostic`, which
+    // refuses to feed it. With no cut it is asked of the one run: a record of
+    // several refuses below, by what they do not share.
+    let asked = match &cut {
+        Some((run, _)) => Some(run.clone()),
+        None => events.first().map(|first| first.envelope.run.clone()),
+    };
+    let alone = |run: &String| events.iter().all(|event| event.envelope.run == *run);
+    if let Some(run) = asked.filter(|run| cut.is_some() || alone(run))
+        && let Err(why) = weaver_analysis::lineage::is_the_agents_own(&events, &run)
+    {
+        return refuse(why);
+    }
     // **A cut declares one run, whole or as it stood at a turn**, per
     // `weaver-analysis-Spec` section 3 as of 2026-12-30, so a setting changed
     // after it does not refuse the derivation, nor another run beside it.
@@ -617,7 +643,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             },
             "--through" | "--run" => return usage(ONE_CUT.to_string()),
             "--as" if as_session.is_none() => {
-                let Some(name) = it.next() else {
+                let Some(name) = it.next().filter(|name| !name.starts_with("--")) else {
                     return usage("--as takes <session>".to_string());
                 };
                 as_session = Some(name.clone());
