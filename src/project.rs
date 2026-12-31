@@ -1,4 +1,5 @@
 //! conforms: analysis-reconstruction-follows-recorded-election
+//! conforms: analysis-the-rules-members-cross
 //! conforms: analysis-election-declares-what-follows
 //! conforms: analysis-projection-splices-verbatim
 //! conforms: analysis-sequence-order-preserved
@@ -245,7 +246,8 @@ pub enum Carried {
     Whole,
     /// The values at these key paths, each with all beneath it, and nothing
     /// else of the payload. They are the pairs' own keys: an elected path the
-    /// payload holds, and a keyed `turn.started`'s members.
+    /// payload holds, a keyed `turn.started`'s members, and what the
+    /// operator's rules read of the line and its size let through.
     Paths(Vec<String>),
 }
 
@@ -365,6 +367,13 @@ pub fn distill(
     }
     let mut selected = std::collections::BTreeMap::new();
     let mut whole = false;
+    // **A line of a carried kind crosses under every election**, since an
+    // operator's rule runs on each line of its kind (`weaver-trace-Spec`
+    // section 11), as of 2026-12-31.
+    let read_by_rules = election.carried_of(&event.envelope.kind);
+    // **A `turn.path` and a `match` cross as their envelopes only**, a path
+    // that a rule names among them (below).
+    let envelope_only = matches!(event.envelope.kind.as_str(), "turn.path" | "match");
     // The tee's whole-distill rule, mirrored for a preload: the seated
     // identity and a branch's restored conversation cross whole under
     // every election, per `weaver-trace-Spec` section 11 (#697). **So does
@@ -423,7 +432,7 @@ pub fn distill(
                     .iter()
                     .any(|member| value_at(p, member).is_some())
             });
-        if !election.all_kinds && entry.is_none() && !keyed {
+        if !election.all_kinds && entry.is_none() && !keyed && read_by_rules.is_none() {
             return None;
         }
         if keyed && let Some(payload) = &event.payload {
@@ -440,7 +449,6 @@ pub fn distill(
         // member of their payloads, paths named for the kind included. A
         // `held` record carries the person's English, and state takes the
         // world's text only through an action's save or append.
-        let envelope_only = matches!(event.envelope.kind.as_str(), "turn.path" | "match");
         if let (Some(entry), Some(payload), false) = (entry, &event.payload, envelope_only) {
             for path in &entry.paths {
                 if let Some(value) = value_at(payload, path) {
@@ -463,16 +471,98 @@ pub fn distill(
         serde_json::json!(event.envelope.kind),
         serde_json::json!(event.envelope.sequence),
     ));
-    let frame = format!("{{\"envelope\":{envelope}}},\"pairs\":{pairs}}}\n");
+    let mut frame = format!("{{\"envelope\":{envelope}}},\"pairs\":{pairs}}}\n");
+    let mut by_rules = Vec::new();
+    if let (Some(paths), Some(payload), false) = (read_by_rules, &event.payload, envelope_only) {
+        // **The frame is measured under the record's own session**, as the
+        // tee measured it: a rebuild under another name leaves out the same.
+        let recorded = &event.envelope.session;
+        let own = frame.len() + spelled(recorded) - spelled(session.unwrap_or(recorded));
+        by_rules = carry(&mut frame, own, paths, payload, &selected);
+    }
     // **What crossed is read off the pairs just rendered**: a payload taken
     // whole above, else the keys `selected` holds, which are the paths whose
     // values were spliced. Nothing here consults the election again.
     let carried = if whole {
         Carried::Whole
     } else {
-        Carried::Paths(selected.into_keys().collect())
+        Carried::Paths(selected.into_keys().chain(by_rules).collect())
     };
     Some(Distillate { frame, carried })
+}
+
+/// The bounds on what the operator's rules add to a frame, each the number of
+/// `weaver-trace-Spec` section 11, in bytes: one value as the record spells
+/// it, the carried pairs together, the whole frame with its newline and the
+/// names of all it may leave out, and the frame past which nothing is added.
+const PAIR_BOUND: usize = 61_440;
+const PAIRS_BOUND: usize = 131_072;
+const FRAME_BOUND: usize = 204_800;
+const ELECTED_BOUND: usize = 196_608;
+/// What `,"carried":{}` and `,"elided":[]` take beside their entries.
+const MEMBERS: usize = 13 + 12;
+
+/// **What the operator's rules read of a line, beside its pairs**, as the tee
+/// adds it, per `weaver-analysis-Spec` section 3 as of 2026-12-31: each path
+/// that the payload holds and the pairs do not, in the rule's order, in
+/// `carried`, or by its name in `elided` where its size or the room of the
+/// frame leaves it out. `own` is the frame's length as the record's agent had
+/// it. The paths that crossed are given back.
+fn carry(
+    frame: &mut String,
+    own: usize,
+    paths: &[String],
+    payload: &serde_json::value::RawValue,
+    pairs: &std::collections::BTreeMap<String, &serde_json::value::RawValue>,
+) -> Vec<String> {
+    if own > ELECTED_BOUND {
+        return Vec::new();
+    }
+    let mut read: Vec<(&str, &str)> = Vec::new();
+    for path in paths {
+        if pairs.contains_key(path) || read.iter().any(|(held, _)| held == path) {
+            continue;
+        }
+        if let Some(value) = value_at(payload, path) {
+            read.push((path, value.get()));
+        }
+    }
+    // The names are paid for first, so naming one never passes the bound.
+    let names: usize = read.iter().map(|(path, _)| spelled(path) + 1).sum();
+    let mut room = FRAME_BOUND
+        .saturating_sub(own + MEMBERS + names)
+        .min(PAIRS_BOUND);
+    let mut carried = std::collections::BTreeMap::new();
+    let mut elided = Vec::new();
+    for (path, value) in read {
+        // Its key, the colon, the value and one comma.
+        let size = spelled(path) + 1 + value.len() + 1;
+        if value.len() > PAIR_BOUND || size > room {
+            elided.push(path);
+            continue;
+        }
+        room -= size;
+        carried.insert(path, value);
+    }
+
+    frame.truncate(frame.len() - "}\n".len());
+    if !carried.is_empty() {
+        let pairs: Vec<String> = carried
+            .iter()
+            .map(|(path, value)| format!("{}:{value}", serde_json::json!(path)))
+            .collect();
+        frame.push_str(&format!(",\"carried\":{{{}}}", pairs.join(",")));
+    }
+    if !elided.is_empty() {
+        frame.push_str(&format!(",\"elided\":{}", serde_json::json!(elided)));
+    }
+    frame.push_str("}\n");
+    carried.into_keys().map(str::to_owned).collect()
+}
+
+/// How many bytes a text takes as a JSON string, its quotes included.
+fn spelled(text: &str) -> usize {
+    serde_json::json!(text).to_string().len()
 }
 
 #[cfg(test)]

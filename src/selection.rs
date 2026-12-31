@@ -1,4 +1,5 @@
 //! conforms: analysis-reconstruction-follows-recorded-election
+//! conforms: analysis-the-rules-members-cross
 //! conforms: analysis-preload-validates-before-opener
 //! conforms: analysis-diagnostic-requires-distinct-destination
 //!
@@ -22,13 +23,28 @@ pub struct ElectedKind {
 crate::record::object_only!(ElectedKind, serialize);
 
 /// No deserialization defaults: absence is missing evidence, not an election.
+/// **`carried` alone may be absent**, in a record from before the operator's
+/// rules, and it is then the same as empty: no rule reads a line.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(remote = "Self")]
 pub struct Election {
     pub all_kinds: bool,
     pub keys: Vec<ElectedKind>,
+    /// What the operator's rules read, each kind with its paths in the order
+    /// that a frame's room is spent in. The opener names it where it holds
+    /// something.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carried: Vec<ElectedKind>,
 }
 crate::record::object_only!(Election, serialize);
+
+/// A rule as it selects: `all_kinds`, each elected kind's paths in any order,
+/// and each carried kind's in the recorded one.
+type Effective<'a> = (
+    bool,
+    BTreeMap<&'a str, BTreeSet<&'a str>>,
+    BTreeMap<&'a str, Vec<&'a str>>,
+);
 
 impl Election {
     pub fn diagnostic() -> Self {
@@ -41,23 +57,46 @@ impl Election {
                     paths: entry.paths.iter().map(|path| (*path).to_string()).collect(),
                 })
                 .collect(),
+            carried: Vec::new(),
         }
+    }
+
+    /// What the operator's rules read of a kind, or `None` where none does.
+    pub fn carried_of(&self, kind: &str) -> Option<&[String]> {
+        let entry = self.carried.iter().find(|entry| entry.kind == kind)?;
+        Some(&entry.paths)
     }
 
     /// Resolve first-match precedence BEFORE disregarding order and repeated
     /// paths. Sorting or merging duplicate kinds changes the recorded rule.
-    fn effective(&self) -> (bool, BTreeMap<&str, BTreeSet<&str>>) {
+    /// **The order of a carried kind's paths is kept**: the room of a frame is
+    /// spent in it, so another order may leave out another path.
+    fn effective(&self) -> Effective<'_> {
         let mut keys = BTreeMap::new();
         for entry in &self.keys {
             keys.entry(entry.kind.as_str())
                 .or_insert_with(|| entry.paths.iter().map(String::as_str).collect());
         }
-        (self.all_kinds, keys)
+        let mut carried = BTreeMap::new();
+        for entry in &self.carried {
+            carried.entry(entry.kind.as_str()).or_insert_with(|| {
+                let mut paths: Vec<&str> = Vec::new();
+                for path in &entry.paths {
+                    if !paths.contains(&path.as_str()) {
+                        paths.push(path);
+                    }
+                }
+                paths
+            });
+        }
+        (self.all_kinds, keys, carried)
     }
 
     /// Whether the rule carries a turn's close.
     fn closes(&self) -> bool {
-        self.all_kinds || self.keys.iter().any(|entry| entry.kind == CLOSED)
+        self.all_kinds
+            || self.keys.iter().any(|entry| entry.kind == CLOSED)
+            || self.carried_of(CLOSED).is_some()
     }
 
     /// Whether two runs of one chain were kept under one rule. **One
@@ -70,13 +109,21 @@ impl Election {
             entry.is_none_or(|entry| entry.paths.is_empty())
         };
         let but_closed = |rule: &Self| {
-            let (all, keys) = rule.effective();
+            let (all, keys, carried) = rule.effective();
+            let carried = carried.into_iter().map(|(kind, paths)| {
+                let paths: Vec<String> = paths.into_iter().map(str::to_owned).collect();
+                (kind.to_owned(), paths)
+            });
             let owned = |(kind, paths): (&str, BTreeSet<&str>)| {
                 let paths: BTreeSet<String> = paths.into_iter().map(str::to_owned).collect();
                 (kind.to_owned(), paths)
             };
             let keys = keys.into_iter().filter(|(kind, _)| *kind != CLOSED);
-            (all, keys.map(owned).collect::<BTreeMap<_, _>>())
+            (
+                all,
+                keys.map(owned).collect::<BTreeMap<_, _>>(),
+                carried.collect::<BTreeMap<_, _>>(),
+            )
         };
         self.effective() == other.effective()
             || (!self.all_kinds

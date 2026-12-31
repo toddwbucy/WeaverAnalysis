@@ -1099,7 +1099,7 @@ sent both its `save_point` events. Section 8 adds the rules for the four kinds o
 `state.append` cross whole as a `state.write` does, and a `turn.path` and a `match`
 cross by the election as envelopes only. A `state.change` and a `state.remove` cross
 whole too, as of 2026-12-29 (section 8.9). The diagnostic election keeps its own ceiling
-and carries no `state.write`. No new writer dependency is introduced. Recorded-rule
+and carries no `state.write`, and nothing that a rule of the operator's reads. No new writer dependency is introduced. Recorded-rule
 selection, including the effective rule comparison of section 4, is watched by
 `tests/driver.rs`, separately from the fixed-election instrument below.
 
@@ -1111,6 +1111,38 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-reconstruction-follows-recorded-election
+```
+
+**What the operator's rules read crosses too, as of 2026-12-31** (#81), in an ordinary
+preload and in one over a save point, as the tee sends it (`weaver-trace-Spec` section 11).
+The recorded rule names it as `carried`, a list of kinds with their paths, which the agent
+makes from the `[[rule]]` sections of its laid schema. Until that date an ordinary preload
+left it out and said nothing, and one over a save point refused.
+
+- **A line of a carried kind crosses whatever `all_kinds` and `keys` say.** What section 3
+  holds back stays back: a `save_point` and an `admin.act` never cross, and a `turn.path` and
+  a `match` cross as envelopes only.
+- **`carried` stands after `pairs`**, with each path that the payload holds and `pairs` does
+  not, as the record spells the value and in the byte order of the paths. A path that the
+  payload lacks is in no member. A member that would be empty is absent.
+- **`elided` names, in the rule's order, each path that was left out for its size**: a value
+  past 61,440 bytes, one that would take the carried pairs past 131,072, or one that would
+  take the whole line past 204,800 with its newline and the names of all that it may leave
+  out. One left out stops none after it. A line whose envelope and pairs alone pass 196,608
+  gains neither member.
+- **The line is measured under the session that the record names.** A rebuild under another
+  name leaves out what the tee left out, and no more.
+- **The opener names `carried` where it holds something**, so the stream of an agent with no
+  rule is to the byte what it was. Absent and empty are one rule.
+
+```graph
+node: analysis-the-rules-members-cross
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-the-rules-members-cross
 ```
 
 **Diagnostic preload explicitly selects this crate's election.** Its election is
@@ -1426,6 +1458,8 @@ first-matching-kind semantics: for repeated
 Later entries are shadowed, never merged into a union. Resolve that precedence
 before comparing effective rules. Afterward, order of distinct kinds and order
 or repetition of paths within the effective entry do not change selection.
+**In `carried` the order of an entry's paths does**, since the room of a line is spent in
+it, so two runs whose rules differ in that alone refuse too.
 `all_kinds` remains a distinct fact, never inferred from the events observed in
 the selected prefix. Reversing conflicting duplicate-kind entries can therefore
 change the rule and make an ordinary multi-run preload refuse. A rule change after the
@@ -1604,8 +1638,7 @@ file from before it is asked for, but in the one case below. `src/over.rs` holds
   run on the way had taken the save point itself, only its lines past it land.
 - **The rule is the recorded one**, read as an ordinary rebuild reads it.
 - **What would come out short is refused**, each by a word: `no_save_point`; `state_lost`,
-  where a run on the way had lost events by then; `tables_carried`, where a rule names
-  tables in `carried`, which this program does not read; and `run_not_held`, where an input
+  where a run on the way had lost events by then; and `run_not_held`, where an input
   is missing or ends too early. The agent would play on from less than its run held, and a
   different answer would be laid to the changed message.
 - **The report's `over`** names the save point: `save_point`, `run` and `sequence`, as the
@@ -4167,6 +4200,15 @@ trace dependency, rather than through a new link from this crate.
   and when an `on_full` that does not parse leaves the setting known. A `skip` leaves
   the setting and the window out of the copy, watched to fail when the skip keeps
   either, and an `on_full` in the copy after the hole names the setting again.
+- What the operator's rules read crosses as the tee sends it (`tests/carried.rs`), as of
+  2026-12-31, over WeaverAgent's two made-up files of one run of Chat, its trace and what
+  its tee wrote of it, copied byte for byte and held by their sha256. A rebuild's lines are
+  the tee's, the session's name apart, and those of a play-on up to each turn are the tee's
+  up to that turn's close. Each of the four bounds is held by a line at its number and one a
+  byte past it, two of them under a longer name of the session too. The rule's own part is
+  held as well: its kind crosses under every election, what is held back stays back, the
+  order of its paths tells two rules apart, and a replay is fed none of it. Each watched to
+  fail when its part is taken out.
 - The runner crosses under its member's name from a `load` that calls it `shell_con`, as of
   2026-12-30 (`tests/runner.rs`), watched to fail when one of the two names alone is read,
   when a `null` is taken for a value, and when the earlier name is taken first.
@@ -4612,6 +4654,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-dropped-members-are-named` | perturbation: `src/dropped.rs`, `src/project.rs`, `src/input.rs`, `src/stream.rs`, `src/main.rs`, `tests/dropped.rs`, `tests/store.rs`, `tests/recordings.rs` |
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
+| `analysis-the-rules-members-cross` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/carried.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
 | `analysis-a-side-run-ends-no-run` | perturbation: `src/lineage.rs`, `tests/two_open.rs` |
 | `analysis-a-run-that-does-not-say-is-refused` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/over.rs`, `src/replay.rs`, `src/chat.rs`, `tests/two_open.rs` |
