@@ -4326,6 +4326,10 @@ trace dependency, rather than through a new link from this crate.
   - a task twice in a file, and a `--json` naming an input by its path or by a hard
     link, refuse with status 2, and the input is not written over, watched to fail when
     the file's device and inode are not compared;
+  - a scored file with no line refuses, each of the three by itself and all together, and
+    so does a `task_id` that is no string, in a reply and in a scored line, as of
+    2026-12-31, watched to fail when one of the three is not asked, when a blank line
+    counts as one, and when a value is read by its spelling;
   - the exact p matches the table values 0.021484375, 0.0625 and 0.03125, and the tail
     computed exactly in integers to n = 120 within 1e-12, and stays finite at 1,116
     pairs, watched to fail when the tail is taken at the larger count and when the
@@ -5499,6 +5503,13 @@ two of one name, or a member it does not know. It refuses a file it cannot read,
 that is no JSON object or names no `task_id`, a scored line with no `status`, and a task
 standing twice in one file.
 Each refusal names the file and the line.
+
+**Two more refuse as of 2026-12-31**, both as `compare-cells` refuses them (section 11):
+- **a scored file with no line**, ours or `s121`'s, which is what a scoring step that did
+  not run leaves. Until that date three such files made every task an excluded one, and
+  the bar held over nothing;
+- **a `task_id` that is no string.** Until that date it was read by its spelling, so a
+  `null` was paired with a task named `"null"`.
 
 **A reply** is one JSON line per task per pass, as the bare baseline's driver writes it
 (WeaverAgent `tools/bare-baseline/drive.py` at `daa11927`): `answer`, `budget`, `card`,
