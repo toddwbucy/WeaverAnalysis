@@ -9,23 +9,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 agent's boundary. It reads serving runs and drives diagnostic mode. It is ruled to run
 as its own program on the Weaver Web host, started by Weaver Web, records in and
 readings out, reaching the agent only through Weaver Web over admin-con. Its diagnostic
-half derives and preloads a replay through the state member's second door and reads the
-diagnostic-trace that comes back; both halves write their readings toward WeaverWeb.
-The binary's usage line names the verbs (`README.md` is empty until release, on the
-operator's ruling of 2026-11-27); `docs/weaver-analysis-PRD.md` is the charter and
-`docs/weaver-analysis-Spec.md` the Spec, and section 6 of the Spec is the table of what
-is enforced and by which instrument.
+half derives a replay, writes its preload, and reads the diagnostic-trace that comes
+back; both halves write their readings toward WeaverWeb. The binary's usage line names
+the verbs (`README.md` is empty until release, on the operator's ruling of 2026-11-27);
+`docs/weaver-analysis-PRD.md` is the charter and `docs/weaver-analysis-Spec.md` the
+Spec, and section 6 of the Spec is the table of what is enforced and by which
+instrument.
 
 **The diagnostic half drives a diagnostic load.** The replay is what a diagnostic
 binding runs: it re-executes a finished record by the record and needs no loop file, so
 a Python-loop serving run's trace can be replayed (`derive`, `preload --diagnostic`,
-then `read`, `compare` on its captures). It drives the replay only, for now. By the
-ruling, the `lens` reading runs on the appliance, so model weights never come to the
-Weaver Web host; `lens.rs` stays as built, and where its reading runs is open (Spec
-section 7). **The crate dials nothing**: `preload <trace> -` writes its stream to
-standard output for Weaver Web to carry, its report goes to standard error, and
-`tests/manifest.rs` refuses any socket type named in `src/`. The admin crossing that
-would carry a preload on to the door is missing and WeaverAgent's (Spec section 4).
+then `read`, `compare` on its captures). It also cuts a run for playing on
+(`preload --over-save-point`) and reads the result (`branch`). By the ruling, the
+`lens` reading runs on the appliance, so model weights never come to the Weaver Web
+host; `lens.rs` stays as built, and where its reading runs is open (Spec section 7).
+**The crate dials nothing**: `preload <trace> -` writes its stream to standard output
+for Weaver Web to carry, its report goes to standard error, and `tests/manifest.rs`
+refuses any socket type named in `src/`. The road that carries it on to the agent is
+WeaverAgent's (Spec section 4).
 
 The tree was `crates/weaver-analysis` in the WeaverTools monorepo (now
 `toddwbucy/WeaverTools-old2`) until 2026-09-30, when the suite split into
@@ -57,7 +58,7 @@ that resolves; `fmt` takes no flag.
 ```sh
 cargo build --locked
 cargo test --locked                       # every test
-cargo test --locked --test manifest       # the three leaf pins
+cargo test --locked --test manifest       # the four leaf pins
 cargo test --locked <name_fragment>       # one test by substring
 cargo clippy --all-targets --locked -- -D warnings
 cargo fmt --check
@@ -102,19 +103,20 @@ emits no `test result` line at all. Check the exit status where the answer matte
 
 ## How we work
 
-Two Claude Code sessions and the operator (Todd) closes every loop. The **thinkpad**
-seat plans, reviews drafts and handles the third-party review; the **olympus** seat or
-an executor session writes code on a branch from `main` and opens a **draft** pull
-request. The executor never undrafts or merges; the planner undrafts when the draft
-passes, which fires Codex's review; only the operator merges. Nobody pushes to `main`
-after the root commit. Every pull request body carries `Implements: <Spec> <sections>`,
-and each named section gets one verdict: conforms, drifted, better way, or Spec gap.
-Where code and the Spec disagree, the same act changes whichever is wrong.
+The Planner, one Executor for each repository and the operator (Todd) close every loop.
+The Planner plans and reviews. The Executor writes each act as a small **draft**
+against the base branch of a stack, and one draft carries the stack to `main`. The
+Executor never undrafts or merges. The Planner merges a child into its base, and
+undrafts the stack when it passes, which starts the outside review. Only the operator
+merges to `main`. Nobody pushes to `main` after the root commit. Every pull request
+body carries `Implements: <Spec> <sections>`, and each named section gets one verdict:
+conforms, drifted, better way, or Spec gap. Where code and the Spec disagree, the same
+act changes whichever is wrong.
 
 Issue and pull request numbers in inherited code and documents (`#628`, `#545`, ...)
 are `toddwbucy/WeaverTools-old2` numbers. Open issues were transferred to
-`toddwbucy/WeaverAgent` on 2026-09-30; #515, which straddles the harness and this
-crate, is there too.
+`toddwbucy/WeaverAgent` on 2026-09-30; the old #515, which straddles the harness and
+this crate, is WeaverAgent #13.
 
 ## Inherited documents, and what is unsettled
 
