@@ -583,6 +583,10 @@ record are spliced as the record spelled them.
   gives the order. **Absent, the record holds no time for that step**, or the emitter is older
   than the member, and never that it took none. A `between` line has its `wall_ms` beside its
   `step` and not in it.
+- **Look a recalled line up by `returned` of the `recall`, never by the `loop.ask`**, added
+  2026-12-31. `returned` names the run that wrote each line and its `sequence` there. The `value` of
+  the `loop.ask` holds what the loop was given, and in a run that plays on it has the new run's
+  name beside the source's `sequence`, so that pair names no line, or another one.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
