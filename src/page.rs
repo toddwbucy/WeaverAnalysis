@@ -643,9 +643,19 @@ impl Told {
                 );
             }
             "fork.closed" => {
-                let ended = match step["outcome"]["kind"].as_str() {
-                    Some("context_kept") => "The side talk could not be opened.",
-                    _ => "The side talk ended here.",
+                let ended = match &step["outcome"]["kind"] {
+                    Value::String(kind) if kind == "context_kept" => {
+                        "The side talk could not be opened.".to_owned()
+                    }
+                    Value::String(kind) if ["certified", "stopped"].contains(&kind.as_str()) => {
+                        "The side talk ended here.".to_owned()
+                    }
+                    Value::Null => "The side talk ended here.".to_owned(),
+                    // A word with no sentence here is shown as it stands.
+                    kind => format!(
+                        "The side talk ended here. The record says of its end: {}.",
+                        words(kind)
+                    ),
                 };
                 let lost = match step["lost"].as_u64() {
                     Some(0) | None => String::new(),

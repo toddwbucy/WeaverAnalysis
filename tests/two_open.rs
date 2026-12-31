@@ -835,7 +835,8 @@ fn a_side_run_with_no_unload_is_read_as_far_as_it_goes() {
 /// taken, what it is named and what was lost of its record, and on the side
 /// talk's own heading that another waited for it.
 ///
-/// Perturbation: say of a kept context that the talk ended, or leave out the
+/// Perturbation: say of a kept context that the talk ended, drop an outcome's
+/// word that has no sentence of its own, or leave out the
 /// lines that were lost or the run that waited, and this fails.
 #[test]
 fn the_text_page_tells_of_a_fork() {
@@ -845,8 +846,26 @@ fn the_text_page_tells_of_a_fork() {
     let mut load: Value = serde_json::from_str(&side[0]).unwrap();
     load["payload"]["beside"] = json!(OWN);
     let side = scratch.write("side", &[&[format!("{load}\n")], &side[1..]].concat());
-    for emptied in [true, false] {
-        let own = scratch.write("own", &forked(&own, emptied));
+    for (word, ended) in [
+        ("certified", "The side talk ended here."),
+        ("stopped", "The side talk ended here."),
+        ("context_kept", "The side talk could not be opened."),
+        (
+            "some_new_word",
+            "The side talk ended here. The record says of its end: some_new_word.",
+        ),
+    ] {
+        let emptied = word != "context_kept";
+        let own: Vec<String> = forked(&own, emptied)
+            .iter()
+            .map(|line| {
+                line.replace(
+                    r#"{"kind":"certified"}"#,
+                    &format!(r#"{{"kind":"{word}"}}"#),
+                )
+            })
+            .collect();
+        let own = scratch.write("own", &own);
         let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
             .args(["chat", &seed, &own, &side, "--text"])
             .stdin(Stdio::null())
@@ -854,10 +873,6 @@ fn the_text_page_tells_of_a_fork() {
             .unwrap();
         let page = String::from_utf8(out.stdout).unwrap();
         let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
-        let ended = match emptied {
-            true => "The side talk ended here.",
-            false => "The side talk could not be opened.",
-        };
         for said in [
             &format!("A side talk was opened here, from turn t-1. Its name in the record: {SIDE}."),
             &format!("{ended} Lines of its record that were lost: 2."),

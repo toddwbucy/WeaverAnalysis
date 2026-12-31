@@ -6,7 +6,7 @@
 //! No writer type is linked here: the record's snake_case representation is
 //! trace Spec section 3's, while the selection semantics are section 11's.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -153,15 +153,16 @@ pub fn preflight<'a>(
                 }
                 crate::lineage::does_not_say(events, |_| true)?;
                 // Each run by itself, since each had a context of its own.
-                let mut runs: Vec<(&str, Vec<&Event>)> = Vec::new();
+                let mut runs: Vec<Vec<&Event>> = Vec::new();
+                let mut place: HashMap<&str, usize> = HashMap::new();
                 for event in events {
-                    let run = event.envelope.run.as_str();
-                    match runs.iter_mut().find(|(held, _)| *held == run) {
-                        Some((_, own)) => own.push(event),
-                        None => runs.push((run, vec![event])),
+                    let at = *place.entry(&event.envelope.run).or_insert(runs.len());
+                    if at == runs.len() {
+                        runs.push(Vec::new());
                     }
+                    runs[at].push(event);
                 }
-                for (_, own) in &runs {
+                for own in &runs {
                     crate::replay::context_known(own)
                         .map_err(|refused| Refusal::of(refused.reason, refused.why))?;
                 }

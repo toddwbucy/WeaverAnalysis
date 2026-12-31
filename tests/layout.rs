@@ -23,7 +23,7 @@ fn sources(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
 /// **The listing and the tree are the same files.**
 ///
 /// Perturbation: take a row out, write one twice, name a file that is not
-/// there, or add a file to `src/` or a folder in it with no row, and this fails
+/// there, take `build.rs` away and leave its row, or add a file to `src/` or a folder in it with no row, and this fails
 /// by the file's name.
 #[test]
 fn the_layout_names_each_source_file_once() {
@@ -39,7 +39,10 @@ fn the_layout_names_each_source_file_once() {
         let file = row.split_whitespace().next().expect("a row names a file");
         assert!(named.insert(file.to_owned()), "{file} has two rows");
     }
-    let mut held = BTreeSet::from(["build.rs".to_owned()]);
+    let mut held = BTreeSet::new();
+    if root.join("build.rs").is_file() {
+        held.insert("build.rs".to_owned());
+    }
     sources(root, &root.join("src"), &mut held);
     let no_row: Vec<_> = held.difference(&named).collect();
     let no_file: Vec<_> = named.difference(&held).collect();
