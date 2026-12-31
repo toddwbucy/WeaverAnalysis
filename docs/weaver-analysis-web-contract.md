@@ -255,7 +255,9 @@ entries holds across a `gap` as it stands. A generation whose `model.measurement
 `gap` took has no entry, and its line no `generation`, as for any measurement that never
 landed. One whose `model.request` a `gap` took keeps its entry, with the request's
 members absent. So `generation` still joins the two readings. Its absence means a copy
-with no break, a bare record, or an emitter older than 2026-12-21.
+with no break, a bare record, or an emitter older than 2026-12-21. **After one, a held
+turn's `released` or `refused` line may stand with no `held` line before it, or a `held` with
+no end**, as of 2026-12-31: that line was lost. Until that date the run was refused.
 
 ### 2.2 The summary
 

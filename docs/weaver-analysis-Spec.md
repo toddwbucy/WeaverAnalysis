@@ -3487,7 +3487,7 @@ So no break a reading drained is left unsaid.
   - The join made by place is not made across it: an output before a break is closed
     by no measurement after it, which stands as a measurement with no output before
     it. A join the record names, a match's `causal_parent`, stands, and the hold's
-    table reads on.
+    table reads on, where the break took an event of the run (section 8.1).
   - A break in another run's file is not this run's, and a break in a file whose
     events named no run stands in no transcript: the header's `feeds` says it.
 - **`signals` and `runs`:** the run is not whole, so its digest is absent (above).
@@ -4276,6 +4276,13 @@ trace dependency, rather than through a new link from this crate.
   watched to fail when the gap takes an index. No resident count crosses a break: a gap
   between two turns leaves the second turn's generation with no `resident_before`,
   watched to fail when the chain is kept across the break.
+- The transcript reads on past a hold that lost a line, and refuses where nothing was lost
+  there (`tests/breaks.rs`, section 8.1), as of 2026-12-31: the `held` lost, its end, or
+  both, over one turn or two, watched to fail when the open hold or the ended ones stand on;
+  and a break with no hole in the numbers, a hole with no break, a turn begun after the
+  loss, a second end, and a bare record, watched to fail when either sign alone is enough,
+  when a break counts for a hole further on, when no turn is told to have begun since, and
+  when an end after the loss is not kept.
 - A bare record held whole is held once (`tests/held_once.rs`, which counts the
   allocator's bytes): unwrapping 8 MiB grows the heap by less than a quarter of it,
   watched to fail when the bytes are copied into the text.
@@ -4904,6 +4911,23 @@ the record cannot hold it:
   `refused` that names `stop` is its record, and admin's `admin.act` for it comes at the
   next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
+
+**Where the file shows that a line of the run was lost, the table reads on**, as of
+2026-12-31. Until that date a hold whose `held` or whose end was lost refused the whole run,
+against section 5, by which the hold's table reads on past a break. A loss is shown by two
+signs together:
+- **a break stands there** (section 5), whatever its kind; and
+- **the events' `sequence` has a hole there.** The agent numbers a run's events from 0 with no
+  hole (`weaver-trace-Spec` section 5).
+
+After such a place no hold is open, and one end with no `held` before it is taken for each
+turn that had begun by then. The `break` line stands in the place, and every other line as the
+record spelled it. **Everywhere else the record itself is at fault, and it is refused as
+above:**
+- a break with no hole beside it took no event of the run;
+- a hole with no break is the record's own;
+- a turn that began after the loss has its whole hold in the file;
+- a bare record has no line for a break, so it is refused over a hole too.
 
 **The `state` is read as the string it holds, as of 2026-12-24** (this repository's
 issue #54). The hold's rule decodes a `turn.path`'s `state` as a JSON string before it
