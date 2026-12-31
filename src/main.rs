@@ -7,11 +7,11 @@
 //! conforms: analysis-dropped-members-are-named
 //!
 //! The invocation's composition root, and nothing else, per
-//! `weaver-analysis-Spec` section 1: the loop's three acts and the four
-//! readings beside them, each a subcommand, each taking a byte stream from
-//! its invocation and writing to standard output. It dials nothing: the
-//! preload's stream goes to standard output for Weaver Web to carry, and no
-//! identity is minted, per Spec section 4.
+//! `weaver-analysis-Spec` section 1: the verbs, each a subcommand that
+//! the usage line names, each reading what its invocation names or gives on
+//! standard input, and answering on standard output but where it is told a file
+//! to write. It dials nothing: the preload's stream goes to standard output for
+//! Weaver Web to carry, and no identity is minted, per Spec section 4.
 //!
 //! The signals summary carries recorded run conditions and an explicitly
 //! named deposit, with absent members omitted and raw values spliced.

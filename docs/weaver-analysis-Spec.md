@@ -1930,8 +1930,8 @@ thousand rows against one normalized residual, and each row's sum runs in
 one thread in index order, so the logits are the single-thread reading's
 to the bit and the exactness section 6's compare rests on is untouched by
 the parallelism. The threads are the standard library's, scoped, because
-section 2's dependency set is four crates and speed is not a reason to
-make it five.
+section 1's dependency set is five crates and speed is not a reason to
+make it six.
 
 ```graph
 node: analysis-threaded-head-is-bit-identical
@@ -2467,7 +2467,7 @@ already has this crate read the device model from a deposit to bound a licence.
   by the record and needs no loop (section 1).
 - **Before this act** every reader passed the member over, since none reads a member it
   does not name (section 2).
-- **Its later name is `shell_con`**, as of 2026-12-30: WeaverAgent #1044, not yet merged,
+- **Its later name is `shell_con`**, as of 2026-12-30: WeaverAgent #1044, merged that day,
   renames the program and writes the same two facts under that name. Old records keep
   `runner`. Either is read, `shell_con` where both stand, and a `null` as none. It crosses
   as `runner` under both names, so no reader of the summary has two members to look for.
@@ -6422,7 +6422,7 @@ decides.
 - **The outcome `result` alone is no success.** It says the program ran to its own end,
   and a program that failed did.
 - **`killed` by `memory` is a failure whose end is not told**, as of 2026-12-30. WeaverAgent
-  #1052, not yet merged, writes the word where a process of the program was killed for
+  #1052, merged that day, writes the word where a process of the program was killed for
   passing the limit on its memory, or for the machine's own shortage. **The program itself
   may have gone on after a child of it was killed**, and may have exited 0. The answer gives
   no exit, so the count cannot tell the two apart. It is `failed` because a process of the
@@ -7428,8 +7428,8 @@ stands in a file of its own and nothing else reads it. `weaver-analysis-web-cont
 **Each form of a fact line stands in this table**, as of 2026-12-31, and the lines before the
 block on how to reply have these forms and no other. The rows stand in the order of a message.
 The driver writes them (`facts()` and `last_line()` of its `play.py`), this verb reads them, and
-the driver's check of a changed message refuses an added line that has the form of any, in its next
-version (#137). **A test holds the verb to the table and the table to the driver's own messages**: it reads
+the driver's check of a changed message refuses an added line that has the form of any, as of
+2026-12-31 (#137). **A test holds the verb to the table and the table to the driver's own messages**: it reads
 the two tables here, so a form is changed in both or the test fails.
 
 | Line | Form | How often | Read as |
