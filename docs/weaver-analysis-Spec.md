@@ -4836,7 +4836,9 @@ authors one turnless `state.clear`, whose payload is `tables`, the tables of
 WeaverAgent #814. That is one of two forms: the nine, `vocabulary`, `gate_input`,
 `state_output`, `model_output`, `supervisory`, `risky_words`, `tools`, `settings` and
 `routes`, or `routes` alone where the schema declares none of the eight vocabulary
-tables. No third form stands: a laid schema declares all eight vocabulary tables or
+tables. **Either is followed by `queries` where the schema declares that table**, as
+WeaverAgent writes it since 2026-12-28 and this crate reads it since 2026-12-31. Until then a
+rebuild and a play-on through such an install were refused. No other form stands: a laid schema declares all eight vocabulary tables or
 none, and always `routes`, and `lay-schema` and the member at open refuse any other
 (`state-management-spec-15` VB-TABLES). Then it authors one turnless `state.write` per table
 entry, in the entries' order, and it opens no turn. Only a tables-form `Seeding` run
@@ -4895,7 +4897,7 @@ and 5):
   8.18 there, step 4);
 - a `state.clear` in a run that opens a turn;
 - a `state.clear` whose `tables` is neither the nine above in that order nor `routes`
-  alone, or whose payload is not an object holding `tables` as a list of strings. The
+  alone, each with `queries` last or not at all, or whose payload is not an object holding `tables` as a list of strings. The
   eight of WeaverAgent #810's text are refused, as the recorder refuses them, and no
   harness wrote them.
 

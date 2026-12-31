@@ -2167,8 +2167,8 @@ fn a_chain_through_a_tables_form_run_lands_its_restored_holdings() {
 /// and since #814 the eight refuse and the nine and `routes` alone stand.
 ///
 /// Perturbation: remove each check from `clear::check` and its case is carried
-/// rather than refused; accept the eight again, or refuse `routes` alone, and
-/// that case fails. Watched under each.
+/// rather than refused; accept the eight again, refuse `routes` alone or a last
+/// `queries`, or take `queries` in another place, and that case fails. Watched under each.
 #[test]
 fn a_state_clear_out_of_place_refuses() {
     let good = tables_record(EVERY_KIND);
@@ -2276,6 +2276,23 @@ fn a_state_clear_out_of_place_refuses() {
     let clears = frames_of(&wire, "state.clear");
     assert_eq!(clears.len(), 1);
     assert_eq!(clears[0]["pairs"], serde_json::json!({"tables":["routes"]}));
+    // **Either form may name `queries` after its own tables**, where the schema
+    // declares it, and it crosses as recorded. Nowhere else, and not twice.
+    for form in [&good, &routes_alone] {
+        let with = |tail: &str| form.replace(r#""routes"]"#, &format!(r#""routes",{tail}]"#));
+        let (wire, _) = Door::loaded(&with(r#""queries""#), &[]);
+        let clears = frames_of(&wire, "state.clear");
+        let tables = clears[0]["pairs"]["tables"].as_array().unwrap();
+        assert_eq!(tables[tables.len() - 2..], ["routes", "queries"]);
+        for wrong in [
+            with(r#""queries","queries""#),
+            with(r#""others""#),
+            form.replace(r#""routes"]"#, r#""queries","routes"]"#),
+            form.replace(r#""routes"]"#, r#""queries"]"#),
+        ] {
+            Door::refuses(&wrong, &[], "with queries last or not at all");
+        }
+    }
 }
 
 /// **A `state.write`'s `origin` and `derived_from` cross as the record spells
