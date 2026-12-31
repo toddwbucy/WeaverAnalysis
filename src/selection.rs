@@ -147,11 +147,11 @@ pub fn preflight<'a>(
         }
         None => {
             // A diagnostic preload with no cut is fed every run it is given.
-            if let Some(run) = crate::lineage::played_on(events)
-                .first()
-                .filter(|_| diagnostic)
-            {
-                crate::lineage::not_played_on(events, run)?;
+            if diagnostic {
+                if let Some(run) = crate::lineage::played_on(events).first() {
+                    crate::lineage::can_go_back(events, run)?;
+                }
+                crate::lineage::does_not_say(events, |_| true)?;
             }
             (events, None)
         }

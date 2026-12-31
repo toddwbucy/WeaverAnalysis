@@ -66,7 +66,8 @@ fn turn<'a>(name: &'a str, asks: &str) -> Vec<(&'a str, Option<&'a str>, Value)>
         ("message.user", message("user", asks)),
         (
             "model.request",
-            json!({"rendered": asks, "template": "chatml", "sampling": {"temperature": 0.7,
+            json!({"rendered": asks, "template": "chatml",
+                "stop": {"max_tokens": 512}, "sampling": {"temperature": 0.7,
                 "top_k": 40, "top_p": 0.9, "repetition_penalty": 1.0, "repetition_window": 64,
                 "seed": 7, "generation_seed": 11}}),
         ),
@@ -475,4 +476,75 @@ fn a_side_run_that_says_what_it_is_passes() {
     let beside = scratch.write("beside", &mixed(&side, &next, &[(4, 3)]));
     let (stream, _) = ask("preload", &[&seed, &alone, &beside], &["-"]);
     assert_eq!(stream, wanted);
+}
+
+/// **A replay of a run that does not say what it is is refused too**, and the
+/// three that speak of a replay say so by one word: `chat` in `no_replay`,
+/// `replay-plan`, and `preload --diagnostic`, with a cut and without. The other
+/// run is replayed as if it stood alone, and so are two runs of two sessions.
+///
+/// Perturbation: leave the check out of any of the three, hold it against the
+/// other run as well, or hold runs of two sessions against each other, and this
+/// fails.
+#[test]
+fn a_run_that_does_not_say_what_it_is_is_not_replayed() {
+    let [seed, own, side] = made();
+    let scratch = Scratch::new("replay");
+    let seed = scratch.write("seed", &seed);
+    let within = place(&own, "model.request", "t-4");
+    let marks = |both: &str| {
+        let mark = |run: &str| {
+            let more = ["--run", run, "--turn", "t-3", "--as", "replay", "--by", "x"];
+            let (line, _) = ask("mark", &[&seed, both], &more);
+            format!("{}\n", line[0])
+        };
+        scratch.write("marks", &[mark(OWN), mark(SIDE)])
+    };
+    // What each of the three says of the third turn of the two runs.
+    let said = |both: &str| -> [[Value; 2]; 3] {
+        let (_, chat, _) = answer("chat", &[&seed, both], &["--brief"]);
+        let marks = marks(both);
+        let plan = ["--as", "again", "--devices", "0"];
+        let (_, plan, _) = answer("replay-plan", &[&marks, &seed, both], &plan);
+        let of = |lines: &[Value], run: &str| {
+            let is = |line: &&Value| line["run"] == run && line["turn"] == "t-3";
+            lines.iter().find(is).unwrap().clone()
+        };
+        [
+            [OWN, SIDE].map(|run| of(&chat, run)["no_replay"]["reason"].clone()),
+            [OWN, SIDE].map(|run| of(&plan, run)["reason"].clone()),
+            [OWN, SIDE].map(|run| {
+                let through = format!("{run}:3");
+                let more = ["-", "--through", &through, "--as", "again", "--diagnostic"];
+                let (success, _, said) = answer("preload", &[&seed, both], &more);
+                assert_eq!(success, said[0]["reason"].is_null(), "{said:?}");
+                said[0]["reason"].clone()
+            }),
+        ]
+    };
+    let one_word = |word: &str| [(); 3].map(|()| [Value::Null, json!(word)]);
+
+    let quiet = unsaid(&side, &["built_from"]);
+    for at in [2, quiet.len()] {
+        let both = scratch.write("both", &mixed(&own, &quiet, &[(within, at)]));
+        assert_eq!(said(&both), one_word("runs_overlap"));
+        for more in [
+            &["-", "--as", "again", "--diagnostic"][..],
+            &["-", "--run", SIDE, "--as", "again", "--diagnostic"],
+        ] {
+            let (success, _, said) = answer("preload", &[&seed, &both], more);
+            assert!(!success, "{more:?}");
+            assert_eq!(said[0]["reason"], "runs_overlap", "{more:?}");
+        }
+    }
+    let both = scratch.write("both", &mixed(&own, &side, &[(within, 2)]));
+    assert_eq!(said(&both), one_word("run_plays_on"));
+
+    let elsewhere = |line: &String| line.replace(r#""session":"s""#, r#""session":"z""#);
+    let quiet: Vec<String> = quiet.iter().map(elsewhere).collect();
+    assert!(quiet.iter().all(|line| line.contains(r#""session":"z""#)));
+    let both = scratch.write("both", &mixed(&own, &quiet, &[(within, 2)]));
+    for reasons in said(&both) {
+        assert!(!reasons.contains(&json!("runs_overlap")), "{reasons:?}");
+    }
 }
