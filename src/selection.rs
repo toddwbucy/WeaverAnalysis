@@ -126,7 +126,7 @@ pub fn preflight<'a>(
     let (events, replayed) = match cut {
         Some((run, turn)) if diagnostic => {
             let fed = match turn {
-                // The stream would end at an earlier turn, and not say so.
+                // A turn with no `model.request` holds nothing to replay.
                 Some(turn) => crate::replay::fed(events, run, turn).and_then(|fed| {
                     crate::replay::asked(&fed, &format!("t-{turn}"))?;
                     Ok(fed)

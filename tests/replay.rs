@@ -508,7 +508,7 @@ fn a_replay_is_fed_no_change_of_a_row() {
 }
 
 /// **A cut at a turn that asked the model nothing is refused, and no stream is
-/// written**: what crosses would end at an earlier turn and nothing would say so.
+/// written**: the turn holds no generation, so there is nothing of it to replay.
 /// Such a turn before the cut is passed over, and one that a person stopped is
 /// fed like any other, since the model had begun.
 ///

@@ -259,9 +259,9 @@ with no break, a bare record, or an emitter older than 2026-12-21.
 
 ### 2.2 The summary
 
-**One entry per measured generation, in landing order**, carrying its turn,
-its perplexity where the record holds one, **the resident count at the
-generation's close beside the count of output tokens**, which are what
+**One entry per measured generation, in landing order**, carrying its turn
+where the measurement names one, its perplexity where the record holds one, **the
+resident count at the generation's close beside the count of output tokens**, which are what
 section 3's conversion reads, and **the weights hash the generation's
 measurement carries**, the record's identity of the artifact per
 `weaver-spu-Spec` section 3, spelled as the record spelled it. As of 2026-12-24 an entry
@@ -424,8 +424,8 @@ spelled it:
 
 **The names on the wire**, written down on 2026-12-31. The line holds `positions`, how many
 points the series has, `with_entropy` and `with_surprisal`, how many of them carry each, and
-`generations`, the entries. Every entry holds `turn`, `output_count` and `run`. Each of the
-others is absent on its own terms:
+`generations`, the entries. Every entry holds `output_count` and `run`, and `turn` where its
+measurement names one. Each of the others is absent on its own terms:
 
 | Member of an entry | What it is |
 | --- | --- |

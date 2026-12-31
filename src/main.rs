@@ -972,7 +972,7 @@ fn run_compare(rest: &[String]) -> std::process::ExitCode {
         Err(why) => return refuse(Refusal::record(why)),
     };
     let mut next = || sources.next().expect("a source for each path");
-    let mut replayed = [Replayed::default(), Replayed::default()];
+    let mut replayed = [(); 2].map(|()| Replayed::read(!given.is_empty()));
     let mut held = Gathering::within(COLUMNS_BOUND);
     if let Err(refusal) = gather(left, next(), &mut held, &mut replayed[0]) {
         return refuse(refusal);

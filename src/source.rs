@@ -25,6 +25,9 @@ pub const SOURCE_DIFFERS: &str = "source_differs";
 /// `load` is asked none of it.
 #[derive(Default)]
 pub struct Replayed {
+    /// Whether a source is given to tie it to. Without one its tokens are asked
+    /// for by nothing, and are not kept.
+    ties: bool,
     replay: Replay,
     /// The first thing of the replay that did not read.
     unread: Option<String>,
@@ -43,7 +46,8 @@ impl Reader for Replayed {
             self.through =
                 member("through").and_then(|through| serde_json::from_str(through.get()).ok());
         }
-        if self.unread.is_none()
+        if self.ties
+            && self.unread.is_none()
             && let Step::Refuse(why) = self.replay.event(event)
         {
             self.unread = Some(why);
@@ -53,6 +57,14 @@ impl Reader for Replayed {
 }
 
 impl Replayed {
+    /// To be read with a source given for it, or without.
+    pub fn read(ties: bool) -> Self {
+        Self {
+            ties,
+            ..Self::default()
+        }
+    }
+
     /// Whether the capture names the run it replayed.
     pub fn names_its_source(&self) -> bool {
         self.run.is_some()
@@ -152,5 +164,44 @@ impl Reader for Source {
             self.load.event(event);
         }
         self.recorded.event(event)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **A capture with no source given keeps no token of its replay**, and
+    /// still names the run it replayed. A measurement that does not read shows
+    /// whether the tokens were taken up at all.
+    ///
+    /// Perturbation: gather the replay whether or not a source is given, or
+    /// never, and this fails.
+    #[test]
+    fn a_capture_without_a_source_keeps_no_token() {
+        let line = |sequence: u8, kind: &str, payload: serde_json::Value| {
+            let line = serde_json::json!({
+                "session": "s", "run": "r", "turn": "t-1", "sequence": sequence.to_string(),
+                "kind": kind, "payload": payload,
+            });
+            Event::parse(&line.to_string()).unwrap()
+        };
+        let lines = [
+            line(0, "replay.opened", serde_json::json!({})),
+            line(
+                1,
+                "replay.identity",
+                serde_json::json!({"replayed_run": "own", "through": 1}),
+            ),
+            line(2, "model.measurement", serde_json::json!({})),
+        ];
+        for ties in [false, true] {
+            let mut read = Replayed::read(ties);
+            for line in &lines {
+                assert!(matches!(read.event(line), Step::Continue));
+            }
+            assert_eq!(read.unread.is_some(), ties);
+            assert!(read.names_its_source());
+        }
     }
 }

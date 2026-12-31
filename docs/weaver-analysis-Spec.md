@@ -57,6 +57,7 @@ diagnostic load, below.
     src/reading.rs    the diagnostic-trace's parse and the gate, section 5
     src/lens.rs       the lens artifact, loaded and applied, section 5
     src/capture.rs    a capture's columns and their comparison, section 5
+    src/source.rs     what loaded a replayed run, read from that run's record, section 5
     src/field.rs      a position's field, read from the record, section 5
     src/stream.rs     the drain, one road under every reader, section 5
     src/signals.rs    the per-position series, read on the drain, section 5
@@ -89,8 +90,8 @@ diagnostic load, below.
     src/branch.rs     a run that plays on beside the run it was cut from, section 13
     src/herobench.rs  one game of a benchmark, read from its messages, section 18
 
-Forty-six rows: `build.rs`, and one for each of the forty-five files of `src/`. These are
-`src/lib.rs` and the forty-three modules it declares beside itself, forty-four library files
+Forty-seven rows: `build.rs`, and one for each of the forty-six files of `src/`. These are
+`src/lib.rs` and the forty-four modules it declares beside itself, forty-five library files
 in all, and `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
@@ -6980,8 +6981,8 @@ preload with no cut carries what it did, and `seated` with the recall (section 3
 
 **A replay that cannot work is refused before it is set up.** A marked turn that asked the
 model for nothing has nothing to generate again. **`preload --diagnostic --through` refuses
-such a turn too**, as of 2026-12-30, by the same word, `not_asked`, and writes no stream: what
-crossed would end at an earlier turn, and nothing would say so. What decides is the turn's
+such a turn too**, as of 2026-12-30, by the same word, `not_asked`, and writes no stream: the
+turn holds no generation, so there is nothing of it to replay. What decides is the turn's
 `model.request` and not its close. A turn that a person stopped while the model wrote has
 one, and is fed. A turn that its loop answered alone has none, nor has one whose ask was
 refused, though a line of either may cross. **Such a turn before the cut is passed over, and the
