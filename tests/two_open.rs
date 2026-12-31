@@ -1,4 +1,5 @@
 //! conforms: analysis-a-side-run-ends-no-run
+//! conforms: analysis-a-run-that-does-not-say-is-refused
 //!
 //! Two runs of one agent that stand open at once in one record, per
 //! `weaver-analysis-Spec` section 4: the agent's own run, and one cut from it
@@ -157,6 +158,13 @@ fn mixed(own: &[String], side: &[String], at: &[(usize, usize)]) -> Vec<String> 
 /// The answer without its header, which names the files, and the refusal.
 /// Of a preload's stream nothing is left out.
 fn ask(verb: &str, records: &[&str], more: &[&str]) -> (Vec<Value>, Vec<Value>) {
+    let (success, stdout, stderr) = answer(verb, records, more);
+    assert!(success, "{verb} {more:?}: {stderr:?}");
+    (stdout, stderr)
+}
+
+/// The same, with whether the program answered 0.
+fn answer(verb: &str, records: &[&str], more: &[&str]) -> (bool, Vec<Value>, Vec<Value>) {
     let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
         .arg(verb)
         .args(records)
@@ -176,9 +184,7 @@ fn ask(verb: &str, records: &[&str], more: &[&str]) -> (Vec<Value>, Vec<Value>) 
             })
             .collect()
     };
-    let said = read(&out.stderr);
-    assert!(out.status.success(), "{verb} {more:?}: {said:?}");
-    (read(&out.stdout), said)
+    (out.status.success(), read(&out.stdout), read(&out.stderr))
 }
 
 /// **Each run is read as if the other were not there**, wherever the side
@@ -198,13 +204,7 @@ fn each_of_two_open_runs_is_read_alone() {
         scratch.write("own", &own),
         scratch.write("side", &side),
     ];
-    let place = |kind: &str, turn: &str| {
-        let is = |line: &String| {
-            let line: Value = serde_json::from_str(line).unwrap();
-            line["kind"] == kind && line["turn"] == turn
-        };
-        own.iter().position(is).unwrap()
-    };
+    let place = |kind: &str, turn: &str| place(&own, kind, turn);
     let whole = side.len();
     let cases = [
         (
@@ -314,4 +314,165 @@ fn a_side_run_proves_no_run_over() {
     assert!(report[0].get("turns_lost").is_none(), "{report:?}");
     assert_eq!(report[0]["runs_open"][0]["run"], OWN);
     assert_eq!(report[0]["runs_played_on"], json!([SIDE]));
+}
+
+/// The place of the first line of a kind in a turn.
+fn place(run: &[String], kind: &str, turn: &str) -> usize {
+    let is = |line: &String| {
+        let line: Value = serde_json::from_str(line).unwrap();
+        line["kind"] == kind && line["turn"] == turn
+    };
+    run.iter().position(is).unwrap()
+}
+
+/// The side run with a `load` that does not say what it is: as it would come
+/// without `built_from`, and without a word of what it landed too.
+fn unsaid(side: &[String], members: &[&str]) -> Vec<String> {
+    let mut load: Value = serde_json::from_str(&side[0]).unwrap();
+    let payload = load["payload"].as_object_mut().unwrap();
+    for member in members {
+        match *member {
+            "built_from" => payload["lineage"].as_object_mut().unwrap().remove(*member),
+            _ => payload.remove(*member),
+        }
+        .unwrap();
+    }
+    let mut side = side.to_vec();
+    side[0] = format!("{load}\n");
+    side
+}
+
+fn rebuilt_runs(stream: &[Value]) -> std::collections::BTreeSet<&str> {
+    stream
+        .iter()
+        .filter_map(|line| line["envelope"]["run"].as_str())
+        .collect()
+}
+
+/// **A run that began while another was open, and does not say what it is, is
+/// refused**, where the record ends with it, where the other goes on after it,
+/// and where a cut or a play-on stands on it. A cut of the other run stands on
+/// nothing in doubt, and gives what it gave.
+///
+/// Perturbation: take the run as the agent's own next one, ask it of the
+/// record's end alone, ask it of the cut's part of the record alone, leave it
+/// out of the play-on's stream, or ask of the last run begun alone whether it is
+/// open, and this fails.
+#[test]
+fn a_run_that_does_not_say_what_it_is_is_refused() {
+    let [seed, own, side] = made();
+    let scratch = Scratch::new("unsaid");
+    let seed = scratch.write("seed", &seed);
+    let alone = scratch.write("alone", &own);
+    let refused = |record: &str, more: &[&str], name: &str| {
+        let (success, stream, said) = answer("preload", &[&seed, record], more);
+        assert!(!success && stream.is_empty(), "{name} {more:?}");
+        assert_eq!(
+            said[0]["reason"], "runs_overlap",
+            "{name} {more:?}: {said:?}"
+        );
+        let why = said[0]["analysis_refusal"].as_str().unwrap();
+        assert!(why.contains(SIDE) && why.contains("built_from"), "{why}");
+    };
+    let within = place(&own, "model.request", "t-4");
+    for members in [&["built_from"][..], &["built_from", "changes"]] {
+        let side = unsaid(&side, members);
+        // The other run is written to for the last time after the side run's
+        // `load`, and the record ends with the side run: until 2026-12-31 the
+        // rebuild was of the side run, and answered 0.
+        let ends_with_it = mixed(&own, &side, &[(within, 2)]);
+        let goes_on = mixed(&own, &side, &[(within, side.len())]);
+        let between = place(&own, "turn.started", "t-4");
+        let between = mixed(&own, &side, &[(between, side.len())]);
+        for (name, lines) in [
+            ("ends with it", ends_with_it),
+            ("goes on after it", goes_on),
+            ("between two turns", between),
+        ] {
+            let both = scratch.write("both", &lines);
+            refused(&both, &["-"], name);
+            refused(&both, &["-", "--run", SIDE, "--as", "again"], name);
+            let through = format!("{SIDE}:3");
+            refused(&both, &["-", "--through", &through, "--as", "again"], name);
+            refused(
+                &both,
+                &["-", "--through", &through, "--over-save-point"],
+                name,
+            );
+            for more in [
+                &["-", "--run", OWN, "--as", "again"][..],
+                &["-", "--through", "own:3", "--as", "again"],
+                &["-", "--through", "own:3", "--over-save-point"],
+            ] {
+                let cut = ask("preload", &[&seed, &both], more).0;
+                assert_eq!(
+                    cut,
+                    ask("preload", &[&seed, &alone], more).0,
+                    "{name} {more:?}"
+                );
+            }
+        }
+        // Of three, the third began when the second was over, and the first was
+        // still open.
+        let name = |line: &String| line.replace(SIDE, "third");
+        let third: Vec<String> = side.iter().map(name).collect();
+        let two = [side.clone(), third].concat();
+        let three = scratch.write("three", &mixed(&own, &two, &[(within, two.len())]));
+        let more = ["-", "--run", "third", "--as", "again"];
+        let (_, _, said) = answer("preload", &[&seed, &three], &more);
+        assert_eq!(said[0]["reason"], "runs_overlap", "{said:?}");
+        // **Two records say nothing of it**: the member in the `load` is the
+        // guard there. This holds what is, not what is wished.
+        let side = scratch.write("side", &side);
+        let (stream, _) = ask("preload", &[&seed, &alone, &side], &["-"]);
+        assert!(rebuilt_runs(&stream).contains(SIDE));
+    }
+}
+
+/// **A run that says what it is passes**, between two turns and inside one, and
+/// the rebuild is of the agent's own run. So does the agent's own next run that
+/// began while such a side run was still open.
+///
+/// Perturbation: refuse each run that began while another was open, or each
+/// that began beside a run which says what it is, and this fails.
+#[test]
+fn a_side_run_that_says_what_it_is_passes() {
+    let [seed, own, side] = made();
+    let scratch = Scratch::new("said");
+    let seed = scratch.write("seed", &seed);
+    let alone = scratch.write("alone", &own);
+    let (wanted, _) = ask("preload", &[&seed, &alone], &["-"]);
+    for (name, at) in [
+        (
+            "between two turns",
+            (place(&own, "turn.started", "t-4"), side.len()),
+        ),
+        (
+            "inside one",
+            (place(&own, "model.request", "t-4"), side.len()),
+        ),
+        (
+            "inside one, and the record ends with it",
+            (place(&own, "model.request", "t-4"), 2),
+        ),
+    ] {
+        let both = scratch.write("both", &mixed(&own, &side, &[at]));
+        let (stream, report) = ask("preload", &[&seed, &both], &["-"]);
+        assert_eq!(stream, wanted, "{name}");
+        assert_eq!(report[0]["runs_played_on"], json!([SIDE]), "{name}");
+    }
+
+    let end = own.len() as u64 - 1;
+    let under = json!({"save_point": "bb", "run": OWN, "sequence": end, "turn": 4,
+        "named_at_restore": false});
+    let mut events = vec![("load", None, load(json!({"lineage": under})))];
+    events.extend(turn("t-5", "weed"));
+    events.push(("unload", None, json!({})));
+    let next = lines("next", &events);
+    let after = scratch.write("next", &next);
+    let (wanted, _) = ask("preload", &[&seed, &alone, &after], &["-"]);
+    assert!(rebuilt_runs(&wanted).contains("next"));
+    let beside = scratch.write("beside", &mixed(&side, &next, &[(4, 3)]));
+    let (stream, _) = ask("preload", &[&seed, &alone, &beside], &["-"]);
+    assert_eq!(stream, wanted);
 }

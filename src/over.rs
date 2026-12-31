@@ -131,6 +131,7 @@ pub fn over<'a>(
     loop {
         let here = prefix[at].envelope.run.as_str();
         crate::lineage::not_played_on(events, here)?;
+        crate::lineage::does_not_say(events, |run| run == here)?;
         let mut last = None;
         for (index, event) in prefix.iter().enumerate() {
             if event.envelope.run != here {

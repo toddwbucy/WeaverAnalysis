@@ -583,6 +583,10 @@ record are spliced as the record spelled them.
   gives the order. **Absent, the record holds no time for that step**, or the emitter is older
   than the member, and never that it took none. A `between` line has its `wall_ms` beside its
   `step` and not in it.
+- **Look a recalled line up by `returned` of the `recall`, never by the `loop.ask`**, added
+  2026-12-31. `returned` names the run that wrote each line and its `sequence` there. The `value` of
+  the `loop.ask` holds what the loop was given, and in a run that plays on it has the new run's
+  name beside the source's `sequence`, so that pair names no line, or another one.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
@@ -722,12 +726,21 @@ refused, with its lines written.
   of the runs whose changes its `load` landed, and once in a while one from before the save
   point, asked for by `run_not_held`. The report's `over` names the save point:
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
-  `tables_carried`, `run_plays_on`, `run_not_held`, `turn_not_held`, `not_ended`,
-  `ask_not_known`, or `other`.
+  `tables_carried`, `run_plays_on`, `runs_overlap`, `run_not_held`, `turn_not_held`,
+  `not_ended`, `ask_not_known`, or `other`.
 - **Every refusal of `preload` has a `reason`, as of 2026-12-31.** Beside the words above, a file
   with no `end` for its run is `not_ended`, a line lost in a file is `other`, and a cut or an option
   that this program does not know is `ask_not_known`. Until that date these three gave the
   sentence alone, and the clause above did not say so.
+- **`runs_overlap` is a new `reason` of `preload`, added 2026-12-31**, for a rebuild and for
+  `--over-save-point`. A run began while another was still open, and its `load` does not say in
+  `lineage.built_from` that it plays on from one. Until that date the rebuild took it for the
+  agent's own next run, and could answer 0 with the wrong state. With no cut, one such run in the
+  record refuses. With a cut, only a rebuild that stands on it does, so the other run can still
+  be asked for by `--run` or `--through`. **It is seen only where one record holds the lines of
+  both, in the order they came. From two separate files, which is how a page gives them, it
+  cannot be seen**, and nothing is said. There `lineage.built_from` in the side run's `load` is the
+  guard. A side run that says it is not refused by this.
 - **The same report's `change` names what a play-on changes, added 2026-12-30**: `at`, the
   number of the turn after the cut, and `from_sha256`, the digest of the source's own message of
   that turn, over its text's UTF-8 bytes. It is `null` where the source holds no later turn, or

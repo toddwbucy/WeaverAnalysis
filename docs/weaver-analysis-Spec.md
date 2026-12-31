@@ -1520,9 +1520,22 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   agent's own, and one that was cut from it while it goes on. Each is read by its own name, as
   if the other were not there, and the side run's `load` ends no run (`tests/two_open.rs`). No
   agent writes such a record yet. **It rests on two things that this crate cannot see to.**
-  The side run's `load` says `built_from`. Without it that run is read as the agent's own next
-  one, a rebuild with no cut ends with it, and nothing says so. And each run has a file of its
-  own, since a run's file holds one run (section 5).
+  The side run's `load` says `built_from`. And each run has a file of its own, since a run's
+  file holds one run (section 5).
+- **A run that began while another was open, and does not say what it is, is refused**, as of
+  2026-12-31, by the word `runs_overlap`. Read as the agent's own next run it would put its
+  state in the place of the agent's: a rebuild of such a record ended with the side run,
+  without the later turns of the agent's own, and answered 0. **It is seen by the order of the
+  lines in one record alone**: the run's first line stands between two of the other's.
+  - With no cut, one such run anywhere in the record refuses the rebuild, since which run is the
+    agent's last is then this program's to find.
+  - A cut names its run, so it is refused only where the rebuild stands on such a run, and
+    `--over-save-point` likewise. A cut of the other run gives what it gave.
+  - A run that says `built_from` leaves nothing in doubt. It passes, and so does the agent's
+    own next run where it began while such a side run was still open.
+  - **From two separate files it cannot be seen**, and the rebuild answers as before. The member
+    in the `load` is the guard, and WeaverAgent's to write.
+  - A diagnostic preload is no rebuild, and does not ask this.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -1545,6 +1558,16 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-a-side-run-ends-no-run
+```
+
+```graph
+node: analysis-a-run-that-does-not-say-is-refused
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-run-that-does-not-say-is-refused
 ```
 
 **`--over-save-point` gives what a run landed over the save point it opened on**, as of
@@ -4565,6 +4588,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
 | `analysis-a-side-run-ends-no-run` | perturbation: `src/lineage.rs`, `tests/two_open.rs` |
+| `analysis-a-run-that-does-not-say-is-refused` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/over.rs`, `tests/two_open.rs` |
 | `analysis-branch-calls-nothing-a-difference` | perturbation: `src/branch.rs`, `src/runs.rs`, `src/main.rs`, `tests/branch.rs` |
 | `analysis-a-play-on-lands-over-its-save-point` | perturbation: `src/over.rs`, `src/main.rs`, `tests/landed.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
