@@ -756,6 +756,12 @@ refused, with its lines written.
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
   `tables_carried`, `run_plays_on`, `runs_overlap`, `run_not_held`, `turn_not_held`,
   `not_ended`, `ask_not_known`, or `other`.
+- **`tables_carried` is said by an older emitter alone, as of 2026-12-31.** It refused each
+  play-on of an agent whose schema has rules that copy lines into tables. What those rules
+  read is in the stream now, and in an ordinary rebuild's too, which had left it out without
+  a word. **After a play-on the end of the last kept reply is not known**: `reply.ended`
+  stands behind the close that the stream ends with, so a table of what crossed the gate has
+  no row for that one end.
 - **Every refusal of `preload` has a `reason`, as of 2026-12-31.** Beside the words above, a file
   with no `end` for its run is `not_ended`, a line lost in a file is `other`, and a cut or an option
   that this program does not know is `ask_not_known`. Until that date these three gave the

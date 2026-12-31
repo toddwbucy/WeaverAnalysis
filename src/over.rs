@@ -30,8 +30,6 @@ pub const NO_SAVE_POINT: &str = "no_save_point";
 pub const STATE_LOST: &str = "state_lost";
 /// The inputs do not hold a run that the way back needs, or not all of it.
 pub const RUN_NOT_HELD: &str = "run_not_held";
-/// The run's rule names tables whose rows this program does not carry.
-pub const TABLES_CARRIED: &str = "tables_carried";
 
 /// The save point under the stream, as the run's `load` names it.
 #[derive(Debug, Serialize)]
@@ -161,7 +159,6 @@ pub fn over<'a>(
                 format!("the state of run {here:?} had lost events of this record by then"),
             ));
         }
-        carries_no_table(&prefix[at])?;
         if here == target.run {
             break;
         }
@@ -281,26 +278,4 @@ fn leads_to(
         before = load;
     }
     Ok(())
-}
-
-/// `tee.carried` names tables that the operator's rules fill. This program
-/// does not read it, so a stream under such a rule would leave their rows out.
-fn carries_no_table(load: &Event) -> Result<(), Refusal> {
-    let carried = load
-        .payload
-        .as_deref()
-        .and_then(|payload| value_at(payload, "tee.carried"));
-    if carried.is_none_or(|value| {
-        serde_json::from_str::<Vec<&RawValue>>(value.get()).is_ok_and(|tables| tables.is_empty())
-    }) {
-        return Ok(());
-    }
-    Err(Refusal::of(
-        TABLES_CARRIED,
-        format!(
-            "the rule of run {:?} carries rows to tables by `carried`, which this program does \
-             not do",
-            load.envelope.run
-        ),
-    ))
 }

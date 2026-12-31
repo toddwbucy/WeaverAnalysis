@@ -994,7 +994,7 @@ fn a_play_on_that_would_come_out_short_is_refused() {
         let fault = json!({"case": "state_lost", "account": account});
         on(&every, saved_at(3)) + &line("c", 7, "fault", None, &fault)
     };
-    let carried = |tables: Value| json!({"all_kinds": true, "keys": [], "carried": tables});
+    let carried = |rules: Value| json!({"all_kinds": true, "keys": [], "carried": rules});
     let b = crashed(saved_at(3));
     let took = |lineage, last| on(&every, landed(lineage, last));
     for (record, cut, reason) in [
@@ -1004,16 +1004,8 @@ fn a_play_on_that_would_come_out_short_is_refused() {
         (on(&every, saved_at(3)) + &half("c", 7), "c:9", "not_ended"),
         (lost("2"), "c:1", "state_lost"),
         (lost("5"), "c:2", "state_lost"),
-        (
-            on(&carried(json!(["t"])), saved_at(3)),
-            "c:1",
-            "tables_carried",
-        ),
-        (
-            on(&carried(json!("t")), saved_at(3)),
-            "c:1",
-            "tables_carried",
-        ),
+        (on(&carried(json!(["t"])), saved_at(3)), "c:1", "other"),
+        (on(&carried(json!("t")), saved_at(3)), "c:1", "other"),
         (took(saved("a", 3), 6), "c:1", "run_not_held"),
         (b.clone() + &took(saved("a", 3), 9), "c:1", "run_not_held"),
         (b.clone() + &took(saved("a", 2), 6), "c:1", "other"),
