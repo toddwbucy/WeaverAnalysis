@@ -167,7 +167,9 @@ opens no database.
     writes no header, so its report on standard error carries `feeds`.
 - **One or two:** `compare-runs` takes a run's file for each side, or one bare record
   holding both runs, as `two-loads.ndjson` does.
-- **Two:** `compare`, a capture for each side.
+- **Two, and one or two beside them:** `compare`, a capture for each side, and after
+  `--source` the record of the run that was replayed, one for both or one for each in their
+  order (section 5, as of 2026-12-31).
 - **None:** `bar` reads no record. It takes a manifest naming a harness run's replies
   and their scores (section 9). `failures` reads none either. It takes the path of one
   failure text (section 10). `compare-cells` reads none: each of its operands names
@@ -1921,10 +1923,44 @@ from: weaver-analysis
 to: analysis-captures-compare-exactly
 ```
 
-**No capture that the agent writes today can be compared**, as found on 2026-12-31. A
-diagnostic record holds no `load` (`weaver-diagnostic-Spec` section 3.2), the rule below asks
-one, and so `compare` refuses each as older than the fact. Its tests put a `load` before made-up
-columns. What a capture should name its loop and its member by is open (section 7).
+**What composed a capture is read from the run it replayed, as of 2026-12-31**, in
+`src/source.rs`. A replay's record holds no `load` (`weaver-diagnostic-Spec` section 3.2), and
+the rule below asks one, so until that date `compare` refused every capture of a real agent as
+older than the fact. The caller gives the record of the source after `--source`, one for both
+captures or one for each, and the rule below reads the `load` of the source's run there, for a
+capture that holds a `load` of its own too.
+
+**A capture is tied to its source by what it holds, and before the `load` counts for anything:**
+- by the run and the turn its `replay.identity` names, `replayed_run` and `through`. A capture
+  that lacks one, as each whose holdings came by the preload door does, is `source_not_named`,
+  since no record can be known to be its source's. A record without that run is `run_not_held`,
+  and one where that turn did not close is `turn_not_held`;
+- by the session, `replayed_session`;
+- by every generation it holds: the turn, the model, the weights' digest, and each token that
+  went in and came out, by the rule of `replay-result` (section 17). One that parts from the
+  record otherwise than its own close says, or that shows no generation, is `source_differs`.
+
+**`fed_sha256` is not held to.** It is of the stream that `preload` wrote, whose bytes follow the
+version of the program that wrote it, so another version may write another stream of the same
+turns. The tokens are what the model was fed, and they are compared one by one.
+
+**A capture that names its source and holds no `load`, with none given, is `source_not_given`.**
+Each of these is the `reason` beside the sentence, and a page asks none of them. A source with a
+break in it, or a run's file with no `end`, refuses as a capture does. The verdict names under
+`sources`, for the left and the right, the `run` and the turn it went `through`.
+
+**No capture is dropped on the word of an older `compare`**: an identical verdict licenses the
+discard only where both sides were tied so, or hold their own `load`.
+
+```graph
+node: analysis-a-capture-is-tied-to-its-source
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-capture-is-tied-to-its-source
+```
 
 **The comparison reads each record's `load` event before it reads a value**, as
 of 2026-09-07 per the charter's section 3: the composer, by its binary and, where the
@@ -4554,6 +4590,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-control-gates-the-reading` | perturbation: `src/lens.rs`, `tests/lens.rs` |
 | `analysis-captures-compare-exactly` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-compare-refuses-across-loops-and-members` | perturbation: `src/capture.rs`, `tests/lens.rs` |
+| `analysis-a-capture-is-tied-to-its-source` | perturbation: `src/source.rs`, `src/main.rs`, `tests/sources.rs` |
 | `analysis-reading-drains-within-a-turn` | perturbation: `src/stream.rs`, `src/capture.rs`, `src/reading.rs`, `src/declare.rs`, `src/input.rs`, `tests/stream.rs`, `tests/drained.rs` |
 | `analysis-signals-keep-absence` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-residency` | perturbation: `src/signals.rs`, `tests/stream.rs` |
@@ -4604,8 +4641,6 @@ leaves it, and the section it belongs to says what was settled.
   head and final-norm tensors, which section 5's reading needs, never come to the
   Weaver Web host. `src/lens.rs` stays as built and reads them from a path it is
   given. Where and how its reading runs on the appliance is open.
-- **What `compare` knows a capture's loop by, opened 2026-12-31** (section 5). A replay's record
-  holds no `load`, so `compare` refuses every capture of a real agent.
 - **The bar judge's two provisional readings, opened 2026-12-23** (section 9):
   `s121`'s reply, read in the shape of ours, and the rate's token count, read at
   `gate.output_tokens`.
@@ -6722,7 +6757,9 @@ not asked, else `not_measured`. It is given for one turn, and not with `--text`.
   sequence of its `output` in `steps`, its `pieces`, how many were `unsure`, and `bits`, the
   entropies as the record spelled them. Where the record does not hold one number for each
   token, that entry has neither of the last two, and the counts and the sentence leave it out
-  and say that a part was not measured. An output that drew no token is told so too. A measurement after the turn's close is not read.
+  and say that a part was not measured. An output that drew no token lost none, as of 2026-12-31:
+  its entry has an empty `bits` and 0 `unsure`, and the sentence says nothing of it. Until that
+  date it was told as not measured. A measurement after the turn's close is not read.
 - **`written` on an entry names the words**, as of 2026-12-29: the `emission` of its output in
   the parts that its tokens wrote, by `output_token_bytes`, the length in bytes of each
   token's text (`weaver-spu-Spec` section 6). A part has its `text`, its first `token`,

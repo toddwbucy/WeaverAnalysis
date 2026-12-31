@@ -1004,7 +1004,8 @@ as they stand, together**, and holds no limit and no sentence of its own.
   as between two equal choices, 2 as between four, 3 as between eight. **More is more
   unsure.** The limit is 1, by that meaning.
 - **`generations`** holds each time the model wrote, with `output`, the `sequence` of its step
-  in `steps`, absent where the record does not hold that step.
+  in `steps`, absent where the record does not hold that step. One that wrote no piece has 0
+  `pieces` and an empty `bits` and `written`, as of 2026-12-31.
 - **A page can mark** an answer as a whole, draw the numbers of a generation in their order,
   and, where `written` stands, the words.
 - **`written`, added 2026-12-29, is the text of a generation in parts**, each with its `text`,
@@ -1376,7 +1377,12 @@ string nor `null` is refused and reaches no verdict, so `left` and `right` are n
 another shape. **Its absence means the two sides name one path, or neither names a path,
 or no loop file, or an emitter older than that date.**
 
-**So is `laid_loop_files` on the same two verdict lines, as of 2026-12-24**: a list, in
+**So is `sources` on the verdict line of `compare`, as of 2026-12-31**: for `left` and `right`,
+the `run` that the capture replayed and the turn it went `through`, where the caller gave the
+sources' records (`weaver-analysis-Spec` section 5). Absent, none was given or the emitter is
+older.
+
+**So is `laid_loop_files` on the same two verdict lines as `loop_file`, as of 2026-12-24**: a list, in
 name order, of the loops both sides' loads laid under one sha256 and kept at two paths,
 each an object of the loop's `name`, the `sha256`, and `left` and `right`, the path each
 side kept it at, a string, a side that names no path carrying none

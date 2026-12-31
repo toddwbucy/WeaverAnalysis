@@ -91,7 +91,7 @@ fn main() -> std::process::ExitCode {
         Some(("derive", rest)) => run_derive(rest),
         Some(("preload", rest)) => run_preload(rest),
         Some(("read", [trace])) => run_read(trace),
-        Some(("compare", [left, right])) => run_compare(left, right),
+        Some(("compare", rest)) => run_compare(rest),
         Some(("signals", rest)) => signals_arguments(rest),
         Some(("lens", rest)) => run_lens(rest),
         Some(("field", rest)) => run_field(rest),
@@ -114,7 +114,7 @@ fn main() -> std::process::ExitCode {
         _ => refuse(Refusal::ask(
             "usage: weaver-analysis derive <trace> --as <session> --devices <n,..> \
              [--run <run>|--through <run>:<turn>] [--readout] [--field-depth <n>] [--surprisal] \
-             | read <diagnostic-trace> | compare <capture> <capture> \
+             | read <diagnostic-trace> | compare <capture> <capture> [--source <record>]... \
              | preload <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] \
              [--diagnostic|--over-save-point] \
              | signals <record> [spike-bar] [--deposit <path>] \
@@ -917,28 +917,49 @@ fn run_read(trace: &str) -> std::process::ExitCode {
 /// capture met, a file of 3.6 GB, has about half of it.
 const COLUMNS_BOUND: usize = 2 << 30;
 
+const COMPARE: &str = "compare takes <capture> <capture> [--source <record>]..., one source for \
+     both captures or one for each in their order, and only a capture may be standard input";
+
 /// Two captures differenced, per `weaver-analysis-Spec` section 5: this is
 /// certification step 3's own check performed where both records are held,
 /// and what it licenses is the discard.
-fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
+///
+/// **What composed a capture is read from the run it replayed**, as of
+/// 2026-12-31 (`source.rs`): a replay's record holds no `load`.
+fn run_compare(rest: &[String]) -> std::process::ExitCode {
     // **Neither record is held whole, and of the two captures the left's
     // columns alone**: each of the right's is judged as it lands. The header's
     // facts run over the left and then the right.
     use weaver_analysis::capture::Gathering;
-    use weaver_analysis::refusal::Refusal;
+    use weaver_analysis::source::{Replayed, SOURCE_NOT_GIVEN};
+    use weaver_analysis::stream::Beside;
     let mut facts = weaver_analysis::header::Facts::default();
     let mut inputs = weaver_analysis::input::Inputs::default();
-    fn refuse(refusal: Refusal) -> std::process::ExitCode {
-        let said = serde_json::json!({
-            "analysis_refusal": refusal.why, "reason": refusal.reason,
-        });
-        eprintln!("{said}");
-        std::process::ExitCode::FAILURE
+    let mut paths: Vec<&str> = Vec::new();
+    let mut given: Vec<&str> = Vec::new();
+    let mut arguments = rest.iter().map(String::as_str);
+    while let Some(argument) = arguments.next() {
+        match argument {
+            "--source" => match arguments.next() {
+                Some(path) if !path.starts_with('-') => given.push(path),
+                _ => return refuse(Refusal::ask(COMPARE)),
+            },
+            option if option.starts_with("--") => return refuse(Refusal::ask(COMPARE)),
+            path => paths.push(path),
+        }
     }
-    let mut gather = |path, source, gathering: &mut Gathering<'_>| {
+    let (&[left, right], true) = (paths.as_slice(), given.len() < 3) else {
+        return refuse(Refusal::ask(COMPARE));
+    };
+    paths.extend(&given);
+    let mut gather = |path, source, gathering: &mut Gathering<'_>, replayed: &mut Replayed| {
+        let mut beside = Beside {
+            reader: &mut *gathering,
+            gathers: replayed,
+        };
         let mut both = weaver_analysis::header::Both {
             facts: &mut facts,
-            reader: &mut *gathering,
+            reader: &mut beside,
         };
         let drained = drain_input(path, source, &mut both);
         let one = drained.map_err(|why| gathering.past().unwrap_or(Refusal::record(why)))?;
@@ -946,21 +967,54 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         inputs.records.extend(one.records);
         Ok(())
     };
-    let mut sources = match weaver_analysis::input::open_all(&[left, right]) {
+    let mut sources = match weaver_analysis::input::open_all(&paths) {
         Ok(sources) => sources.into_iter(),
         Err(why) => return refuse(Refusal::record(why)),
     };
     let mut next = || sources.next().expect("a source for each path");
+    let mut replayed = [Replayed::default(), Replayed::default()];
     let mut held = Gathering::within(COLUMNS_BOUND);
-    if let Err(refusal) = gather(left, next(), &mut held) {
+    if let Err(refusal) = gather(left, next(), &mut held, &mut replayed[0]) {
         return refuse(refusal);
     }
     let left = held.capture();
     let mut beside = Gathering::beside(&left);
-    if let Err(refusal) = gather(right, next(), &mut beside) {
+    if let Err(refusal) = gather(right, next(), &mut beside, &mut replayed[1]) {
         return refuse(refusal);
     }
     let right = beside.capture();
+    // **A source is read by what its capture names**, so after both. One given
+    // for the two captures is read once.
+    let mut runs = Vec::new();
+    if !given.is_empty() {
+        for (side, own) in ["left", "right"].into_iter().zip(&replayed) {
+            match own.source(side) {
+                Ok(run) => runs.push(run),
+                Err(refusal) => return refuse(refusal),
+            }
+        }
+    }
+    if let [of_left, of_right] = runs.as_mut_slice() {
+        let mut read = |path, reader: &mut dyn weaver_analysis::Reader| {
+            let one = drain_input(path, next(), reader)?;
+            inputs.entries.extend(one.entries);
+            inputs.records.extend(one.records);
+            Ok::<_, String>(())
+        };
+        let done = match given.as_slice() {
+            [first, second] => read(first, of_left).and_then(|()| read(second, of_right)),
+            _ => {
+                let mut both = Beside {
+                    reader: of_left,
+                    gathers: of_right,
+                };
+                read(given[0], &mut both)
+            }
+        };
+        if let Err(why) = done {
+            return refuse(Refusal::record(why));
+        }
+    }
     // **No run is read across a break, nor from a run's file without its
     // `end`**, per `weaver-analysis-Spec` section 5 as of 2026-12-21.
     if let Some(why) = inputs.refusal("compare", true) {
@@ -972,16 +1026,45 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
         return std::process::ExitCode::FAILURE;
     }
+    if given.is_empty() {
+        for ((side, own), capture) in ["left", "right"]
+            .into_iter()
+            .zip(&replayed)
+            .zip([&left, &right])
+        {
+            if !capture.loaded && own.names_its_source() {
+                let why = format!(
+                    "the {side} capture is a replay's and holds no `load`, so what composed its \
+                     run is not known: give the record of the run it replayed after --source"
+                );
+                return refuse(Refusal::of(SOURCE_NOT_GIVEN, why));
+            }
+        }
+    }
+    // **What composed each side**: its source's `load`, or its own where no
+    // source was given.
+    let (mut named, mut of_sources) = (Vec::new(), Vec::new());
+    for ((side, own), run) in ["left", "right"].into_iter().zip(replayed).zip(runs) {
+        named.push(run.named());
+        match run.tied(side, own) {
+            Ok(loaded) => of_sources.push(loaded),
+            Err(refusal) => return refuse(refusal),
+        }
+    }
+    let loaded = match of_sources.as_slice() {
+        [of_left, of_right] => [of_left, of_right],
+        _ => [&left, &right],
+    };
     let header = weaver_analysis::header::Header::new("compare")
         .inputs(&inputs)
         .facts(&facts);
     // **A verdict over one loop file kept at two paths says so**, per
     // `weaver-analysis-Spec` section 5 as of 2026-12-24: `loop_file`, absent
     // where the two records name one path or no loop file.
-    let loop_file = weaver_analysis::capture::loop_file(&left, &right);
+    let loop_file = weaver_analysis::capture::loop_file(loaded[0], loaded[1]);
     // **So does one over a laid loop kept at two paths**, as of the same
     // date: `laid_loop_files`, absent where no laid loop is.
-    let laid_files = weaver_analysis::capture::laid_loop_files(&left.laid, &right.laid);
+    let laid_files = weaver_analysis::capture::laid_loop_files(&loaded[0].laid, &loaded[1].laid);
     let said = |mut verdict: serde_json::Value| {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), loop_file.clone()) {
             object.insert("loop_file".into(), member);
@@ -989,9 +1072,15 @@ fn run_compare(left: &str, right: &str) -> std::process::ExitCode {
         if let (Some(object), Some(member)) = (verdict.as_object_mut(), laid_files.clone()) {
             object.insert("laid_loop_files".into(), member);
         }
+        if let (Some(object), [left, right]) = (verdict.as_object_mut(), named.as_slice()) {
+            object.insert(
+                "sources".into(),
+                serde_json::json!({"left": left, "right": right}),
+            );
+        }
         verdict
     };
-    match weaver_analysis::compare(&left, &right) {
+    match weaver_analysis::capture::compare_from(&left, &right, loaded) {
         weaver_analysis::Comparison::Identical { positions, values } => {
             let verdict = said(serde_json::json!({
                 "verdict": "identical", "positions": positions, "values": values,

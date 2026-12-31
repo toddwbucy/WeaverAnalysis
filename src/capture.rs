@@ -890,6 +890,8 @@ pub struct Capture<'a> {
     /// The loops the record's `load` laid, read beside the provenance and
     /// from the same `load`.
     pub laid: Laid,
+    /// Whether the record holds a `load` at all.
+    pub loaded: bool,
 }
 
 impl<'a> Capture<'a> {
@@ -907,6 +909,7 @@ impl<'a> Capture<'a> {
             provenance: self.provenance.clone(),
             state_member: self.state_member,
             laid: self.laid.clone(),
+            loaded: self.loaded,
         }
     }
 
@@ -1002,6 +1005,7 @@ impl crate::stream::Reader for Gathering<'_> {
             // loaded again by a loop nobody named, and the earlier
             // composer could be a false match.
             "load" => {
+                self.capture.loaded = true;
                 let composer = read::<Json>(event, "composer", &mut self.capture.not_read);
                 let state_member =
                     read::<Option<bool>>(event, "state_member", &mut self.capture.not_read)
@@ -1121,18 +1125,32 @@ fn size(column: &[Vec<f32>]) -> usize {
 /// or widths refuse rather than comparing what happens to align, and an
 /// empty set refuses rather than verdicting over no evidence.
 pub fn compare(left: &Capture, right: &Capture) -> Comparison {
+    compare_from(left, right, [left, right])
+}
+
+/// [`compare`], with what composed each side read from another record than its
+/// columns, the run it replayed (`source.rs`): **a replay's own record holds no
+/// `load`**.
+pub fn compare_from(left: &Capture, right: &Capture, loaded: [&Capture; 2]) -> Comparison {
     // **A member that is there and did not read refuses before anything is
     // compared**, as of 2026-12-24 ([`read`]), the left record's first: what
     // it holds is not known, so neither a match nor a difference past it is
     // the records'. Until that date a composer that did not read was called
     // a record older than the fact, which was false of it.
-    for (side, capture) in [("left", left), ("right", right)] {
+    let sides = [
+        ("left", left),
+        ("right", right),
+        ("left", loaded[0]),
+        ("right", loaded[1]),
+    ];
+    for (side, capture) in sides {
         if let Some(close) = &capture.not_read {
             return Comparison::Incomparable {
                 detail: format!("the {side} record's {close}"),
             };
         }
     }
+    let [from_left, from_right] = loaded;
     // **The load is read before any value**, per `weaver-analysis-Spec`
     // section 5 as of 2026-09-07 and issue #381: a prompt assembled by
     // another loop diverges at the first token, and the token-path refusal
@@ -1152,11 +1170,11 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
             "the {side} record's load names no composer, so the loop that composed it cannot be known"
         ),
     };
-    let (a, b) = match (&left.provenance, &right.provenance) {
+    let (a, b) = match (&from_left.provenance, &from_right.provenance) {
         (Some(a), Some(b)) => (a, b),
-        (None, _) if left.state_member.is_none() => return older("left"),
+        (None, _) if from_left.state_member.is_none() => return older("left"),
         (None, _) => return unnamed("left"),
-        (_, None) if right.state_member.is_none() => return older("right"),
+        (_, None) if from_right.state_member.is_none() => return older("right"),
         (_, None) => return unnamed("right"),
     };
     // **A composer that is no object refuses, named**, on the Planner's
@@ -1210,7 +1228,7 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
     // composer, compares it. **It is older than the fact only where the
     // `load` does not say whether the state member stood either**, as of
     // 2026-12-26. A file is never without its sum here (above).
-    for (side, capture, composer) in [("left", left, a), ("right", right, b)] {
+    for (side, capture, composer) in [("left", from_left, a), ("right", from_right, b)] {
         if composer.binary.is_empty() && composer.file.is_none() && composer.sha256.is_none() {
             if capture.state_member.is_none() {
                 return older(side);
@@ -1291,8 +1309,8 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
     // naming the side, the left first, and then the two lists have to agree
     // ([`same_laid`]).
     let laid = match (
-        left.laid.loops("the left record's"),
-        right.laid.loops("the right record's"),
+        from_left.laid.loops("the left record's"),
+        from_right.laid.loops("the right record's"),
     ) {
         (Ok(l), Ok(r)) => same_laid(l, r, "record"),
         (Err(why), _) | (_, Err(why)) => Err(why),
@@ -1307,7 +1325,7 @@ pub fn compare(left: &Capture, right: &Capture) -> Comparison {
     // `compare-runs` compares the pair and this verb does not, on the
     // planning seat's rulings of 2026-12-26: a match here licenses a
     // discard.
-    let detail = match (left.state_member, right.state_member) {
+    let detail = match (from_left.state_member, from_right.state_member) {
         (Some(l), Some(r)) if l == r => None,
         (Some(l), Some(_)) => {
             let (stood, not) = if l { ("left", "right") } else { ("right", "left") };
