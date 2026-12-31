@@ -33,18 +33,18 @@ reaches the agent only through Weaver Web, over admin-con, and never touches the
 appliance. The code reaches it as of 2026-12-03: every reading but `lens` accepts its
 record on standard input, `lens` reading on the appliance by the same design, and
 `preload` writes its stream to standard output for Weaver Web to carry. This crate dials
-nothing. The admin crossing that would carry a preload on to the state member's door
-does not exist yet and is WeaverAgent's (`weaver-analysis-Spec` sections 1 and 4).
+nothing. The road that carries it on to the agent is WeaverAgent's
+(`weaver-analysis-Spec` sections 1 and 4).
 
 **The diagnostic consumer is its other half**, chartered first and kept as it stands,
 and it drives a diagnostic load. On the operator's words of 2026-12-02: "when we're in
 diagnostic mode, Weaver Gate or GateCon is shut down. And the only input the agent gets
 is from its previous trace." Diagnostic mode is a mode of the same agent, chosen at
 load. The replay is what a diagnostic binding runs, re-executing a finished record by
-the record and needing no loop file, per WeaverAgent's `diagnostic-replay-loop`
-section 1, so a Python-loop serving run's trace can be replayed. This crate drives the
-replay only, for now; a cut at a turn into a new session is a replay of a prefix and
-stays. The rest of this section and section 3 describe that half.
+the record and needing no loop file, per WeaverAgent's `diagnostic-replay-loop` section
+1, so a Python-loop serving run's trace can be replayed. This crate drives the replay,
+and playing on from a cut with a changed message, as of 2026-12-30. The rest of this
+section and section 3 describe that half.
 
 **It also judges a harness run's benchmark replies against the run's pass bar, as of
 2026-12-23**, on the operator's approval of that date, so a verdict comes out with the
@@ -65,6 +65,11 @@ and writes each task's verdict in each cell, the exact paired test for a pair of
 and each cell's pass rate with its interval. It reads no trace and judges nothing: no
 bar is approved for it, and the cells are the operator's to rule
 (`weaver-analysis-Spec` section 11).
+
+**It also reads a conversation for a person, as of 2026-12-28.** `chat` gives it
+exchange by exchange, `mark` and `marks` hold what a person noted on a turn,
+`replay-plan` and `replay-result` say what a replay needs and what it showed, `branch`
+sets a play-on beside its run, and `herobench` reads a game (Spec sections 13 to 18).
 
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
@@ -154,16 +159,17 @@ knowledge of it, and no behavior conditioned on its presence.
 the agent boundary do not enter that roster. `weaver-diagnostic` went the
 other way in the same act and for the opposite reason.
 
-**Not the writer of anything the agent reads.** Its only seam into the agent
-sends a preload into `weaver-state`, and that is material rather than
-instruction: state holds what it is given and the agent's loops decide, per
-`weaver-analysis-state-contract`. Nothing this crate produces reaches a
-decoder except as tokens a loop chose to feed.
+**Not the writer of anything the agent reads of its own accord.** What it
+writes for the agent is a preload, carried there by others, and that is
+material rather than instruction: state holds what it is given and the agent's
+loops decide, per `weaver-analysis-state-contract`. Nothing this crate produces
+reaches a decoder except as tokens a loop chose to feed.
 
-**Not the intervention overlay.** Cut-and-recompute is not carried here, on
-the same taxonomy ruling that keeps it out of `weaver-diagnostic`:
-intervention changes the input and produces a counterfactual token path, which
-is a different product from a measurement of a run that happened.
+**Not the intervention overlay.** Cut-and-recompute is not carried here, on the
+same taxonomy ruling that keeps it out of `weaver-diagnostic`: intervention
+changes the input and produces a counterfactual token path, which is a
+different product from a measurement of a run that happened. This crate cuts a
+record and compares what came of it. The recomputing is the agent's.
 
 ## 3. What it does, in the order it does it
 
@@ -211,14 +217,15 @@ and requires an explicitly named destination different from the source session. 
 diagnostic projection cannot silently replace the source session's holdings under its
 old name. The record remains the authority for source-run facts in either case.
 
-**It preloads what the selected rule projects**, across the seam
-`weaver-analysis-state-contract` governs. The election opens the channel whole,
-declaring the destination session the receiving load also names. Then one distillate per
-elected event follows in record order, owed nothing back. Then the seal tells custody
-that the driver finished. The driver checks its selection and required evidence before
-the opener can retire any holdings. Missing evidence refuses the claim that needs it,
-never selecting a different rule by default. This crate sends all three and asks nothing
-on this seam.
+**It preloads what the selected rule projects**, in the stream
+`weaver-analysis-state-contract` section 2 states, whichever road carries it.
+The election opens the channel whole, declaring the destination session the
+receiving load also names. Then one distillate per elected event follows in
+record order, owed nothing back. Then the seal tells custody that the driver
+finished. The driver checks its selection and required evidence before the
+opener can retire any holdings. Missing evidence refuses the claim that needs
+it, never selecting a different rule by default. This crate sends all three and
+asks nothing on this seam.
 
 **It reads the diagnostic-trace from Weaver Web's store.** Since version 11 of
 `weaver-admin-operator-contract` (section 8.5, the operator's approval of 2026-12-17),
