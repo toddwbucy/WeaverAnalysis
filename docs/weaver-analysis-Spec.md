@@ -42,7 +42,7 @@ diagnostic load, below.
 
 **Layout.** One module per obligation, re-exported at the root.
 
-    src/main.rs       the invocation's composition root, and nothing else
+    src/main.rs       the verbs: what each takes, what it says, and what `preload` lost
     src/lib.rs        re-exports, and nothing else
     src/input.rs      the inputs a verb reads, by path or standard input, sections 1, 2, 5
     src/feed.rs       the feed's envelope, a run's file from Weaver Web's store, section 2
@@ -57,6 +57,7 @@ diagnostic load, below.
     src/reading.rs    the diagnostic-trace's parse and the gate, section 5
     src/lens.rs       the lens artifact, loaded and applied, section 5
     src/capture.rs    a capture's columns and their comparison, section 5
+    src/source.rs     what loaded a replayed run, read from that run's record, section 5
     src/field.rs      a position's field, read from the record, section 5
     src/stream.rs     the drain, one road under every reader, section 5
     src/signals.rs    the per-position series, read on the drain, section 5
@@ -89,9 +90,9 @@ diagnostic load, below.
     src/branch.rs     a run that plays on beside the run it was cut from, section 13
     src/herobench.rs  one game of a benchmark, read from its messages, section 18
 
-Forty-five rows for the forty-five files the tree holds: `src/lib.rs` and the
-forty-three modules it declares beside itself, forty-four library files in all, and
-`src/main.rs` as the one bin target. The listing names existing files, per the convention
+Forty-seven rows: `build.rs`, and one for each of the forty-six files of `src/`. These are
+`src/lib.rs` and the forty-four modules it declares beside itself, forty-five library files
+in all, and `src/main.rs` as the one bin target. The listing names existing files, per the convention
 `weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
 
@@ -103,9 +104,9 @@ record by the record and needing no loop file, per WeaverAgent's
 diagnostic binding and nothing more, so a Python-loop serving run's trace can be
 replayed. The diagnostic declaration of `declare.rs`, the diagnostic projection of
 `project.rs`, the diagnostic-trace that `reading.rs` gates, and the captures that
-`capture.rs` reads all serve that load. **This crate drives the replay only, for now**,
-on the Loop page design the operator ratified on 2026-12-02; the cut at a turn into a
-new session of section 4 is a replay of a prefix and stays. **The ordinary preload is
+`capture.rs` reads all serve that load. **This crate drives the replay, and
+playing on from a cut with a changed message**, as of 2026-12-30 (section 4). The cut at a
+turn into a new session is a replay of a prefix. **The ordinary preload is
 the driver half of the operator's offline save-point builder**, which rebuilds state
 from a record through the same door and writes a save point a load restores, per
 `weaver-state-Spec` section 3. It lands what a restore to the same position holds,
@@ -119,9 +120,9 @@ that builder.
 **Where it runs, ruled 2026-12-02 and reached 2026-12-03.** On the same design, this
 crate runs as its own program on the Weaver Web host, started by Weaver Web, records in
 and readings out, and reaches the agent only through Weaver Web over admin-con. Every
-reading verb but one accepts its record on standard input as `-`: `signals`, `runs`,
-`transcript`, `chat`, `compare-runs`, `read`, `compare` and `field`. `lens` does not, its
-reading running on the appliance by the same design (section 7). `preload` writes its
+verb that reads a record accepts it on standard input as `-`, but three. `lens` does not, its
+reading running on the appliance by the same design (section 7), and `replay-plan` and
+`replay-result` take paths alone (sections 15 and 17). `preload` writes its
 stream to standard output for Weaver Web to carry, and **this crate dials nothing and
 listens nowhere**. The road on to the agent is WeaverAgent's, and is built (section 4).
 
@@ -152,12 +153,12 @@ opens no database.
 - **One capture, by path alone:** `lens`, which takes no `-`, wherever its reading runs
   (section 7).
 - **One or more, in feed order, read as one record:** `runs`, `acts`, `transcript`,
-  `chat`, `stages` and `preload`.
+  `chat`, `stages`, `branch`, `herobench`, `mark` and `preload`. `marks` and `replay-plan`
+  take them after the path of the marks, and `replay-result` after the replay's own file.
   - A session's runs lie in several files, and `preload --through` cuts across them.
   - `preload`'s operands are its inputs and then `-`, the output: `preload <trace>...
     -`. Its last operand is the output, and every one before it an input. `-` as an
-    input is standard input, a bare record, and stands only as the sole input:
-    `preload - -`.
+    input is standard input, and stands only as the sole input: `preload - -`.
   - Each file's envelope is checked on its own (section 2), and the events follow in
     the files' order.
   - Each file's lines are its own, as of 2026-12-21. A bare record whose last line has
@@ -167,11 +168,13 @@ opens no database.
     writes no header, so its report on standard error carries `feeds`.
 - **One or two:** `compare-runs` takes a run's file for each side, or one bare record
   holding both runs, as `two-loads.ndjson` does.
-- **Two:** `compare`, a capture for each side.
+- **Two, and one or two beside them:** `compare`, a capture for each side, and after
+  `--source` the record of the run that was replayed, one for both or one for each in their
+  order (section 5, as of 2026-12-31).
 - **None:** `bar` reads no record. It takes a manifest naming a harness run's replies
   and their scores (section 9). `failures` reads none either. It takes the path of one
   failure text (section 10). `compare-cells` reads none: each of its operands names
-  a cell and its scoring file (section 11).
+  a cell and its scoring file (section 11). `mark-kinds` takes no operand (section 14).
 
 The usage line names these counts, as of 2026-12-21.
 
@@ -180,8 +183,8 @@ That covers this repository's fixtures, the evidence from before version 11, and
 measurement drivers' output.
 - **A path** may name either form, and the first line of either form decides which
   (section 2).
-- **Standard input** stays for a bare record, as before. It is read by the same rule, so
-  its first line of either form decides, and it stands only as the sole input.
+- **Standard input** is read by the same rule, so its first line of either form decides,
+  and it stands only as the sole input.
 
 Section 2 states the feed's parse, and section 5 what a reading says of it.
 
@@ -405,7 +408,8 @@ answered `identical` under `compare-runs`.
   `lines` is how many and `first` the number of the first, both absent where the only
   one is a last line cut short, and `cut` is that line's number, absent where there is
   none. Those verbs are `derive`, `preload`, `read`, `runs`, `acts`, `transcript`,
-  `chat`, `stages`, `signals`, `field` and `lens`. Standard output and the status are as they
+  `chat`, `stages`, `signals`, `field`, `lens`, `branch`, `herobench`, `mark`, `marks`,
+  `replay-plan` and `replay-result`. Standard output and the status are as they
   were, and a refusal says no such line, as it says no `dropped` one. A verb that stops
   before its input's end says the lines up to there.
 - **A last line cut short is told apart**: the input has no newline at its end, and what
@@ -454,8 +458,8 @@ dropped. Standard output and the exit status are as they were.
 `KNOWN` in `src/dropped.rs`, so a member `acts` does not read and `signals` does is
 dropped by neither. It holds what some verb reads and what this Spec names and leaves
 unread on purpose: the envelope's `subsystem`; `boot`, `command`,
-`inputs` and `uid` of an `admin.act`; a load's `schema`; and the whole of a `save_point`
-and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
+`inputs` and `uid` of an `admin.act`; a load's `schema`; the `account.organ` of a `fault`;
+and the whole of a `save_point` and a `tool.return_rejected`. A member an act begins to read, or decides not to, joins the
 list in that act. A member this crate splices whole, or that a rebuild carries whole, is
 known with all beneath it, but for a load's `composer`. **The composer is known by its
 `binary`, its `file` and its `sha256`, and any other member of it is named**,
@@ -561,12 +565,10 @@ not say that a key stood twice.
 planning seat's ruling of 2026-12-24. An event of a kind `KNOWN` lacks is said each time
 one lands, so a reader of the line sees what the record holds and no verb reads. The
 kinds the trace contract names and this crate does not read yet, read from
-`toddwbucy/WeaverAgent` at commit `daa11927ede4506c7cd626cbcc6220df42b08b8c`:
-- of the 36 kinds `weaver-trace-Spec` section 3 lists in `Kind`, six:
-  `session.closed`, `refusal`, `classify.request`, `classify.output`,
-  `model.unrecovered_call` and `state.filtered`.
-  The crate's own `Kind` (`crates/weaver-trace/src/event.rs`) holds 35 of the 36 at that
-  commit, all but `state.filtered`;
+`toddwbucy/WeaverAgent` at commit `acb26b1` on 2026-12-31:
+- of the 41 kinds `weaver-trace-Spec` section 3 lists in `Kind`, five:
+  `session.closed`, `classify.request`, `classify.output`, `model.unrecovered_call` and
+  `state.filtered`;
 - of the serving vocabulary that crate keeps apart until its cutover
   (`crates/weaver-trace/src/serving/registry.rs`, the registry `state-copy/1`), fourteen
   more, none of which `weaver-trace-Spec` names at that commit: `loop.instruction`,
@@ -574,7 +576,7 @@ kinds the trace contract names and this crate does not read yet, read from
   `state.plan.measurement`, `state.mark`, `state.mark.position`, `state.placement`,
   `input.offered`, `state.flow`, `state.store.measurement` and `ste100.result`.
 
-`KNOWN` holds the other 30 of the 36, and four that list lacks: `replay.opened`,
+`KNOWN` holds the other 36 of the 41, and four that list lacks: `replay.opened`,
 `replay.closed` and `residual.column`, which are the diagnostic record's, and
 `tool.return_rejected`, which the serving vocabulary holds. A kind joins `KNOWN` in the
 act that begins to read it, or that decides not to. `tool.call.started` and
@@ -585,7 +587,8 @@ the start's `name` and `arguments`, and the completion's `outcome`, `content`, `
 **A member in a shape that is not the one known is named `(shape)`, as of 2026-12-24.**
 The crate knows every payload as an object, and knows some members only by a path
 beneath them: the three of a load's `composer`, `stop.max_tokens` of a
-`model.request`, and `adapter.scale` and the two `timings` of a `model.measurement`. A payload that is no object, or such a member that is
+`model.request`, the three of a `fault`'s `account`, and `adapter.scale` and the two
+`timings` of a `model.measurement`. A payload that is no object, or such a member that is
 no object, holds none of what the crate reads there, so the value was passed over
 whole. Until that date the walk named nothing of it. It is named by its own path as
 spelled, closed by the mark with no `.` before it, as `[]` closes an element's:
@@ -611,8 +614,8 @@ spelled, closed by the mark with no `.` before it, as `[]` closes an element's:
 and `kind` are strings, each given once. That is the form a bare line is read by
 (`src/feed.rs`) and the part every reader's envelope shares, so a line some reading
 reads is a line that is counted. A `session` is not asked for: `runs`, `signals`,
-`transcript` and `stages` read a record written before the envelope carried one, and
-each says what such a record holds. One envelope is kept for every verb and not one for
+`transcript`, `stages` and `chat` read a record written before the envelope carried one, and
+each says what such a record holds. So do the verbs that read through `chat`'s reader. One envelope is kept for every verb and not one for
 each road, because readers of two envelopes share one drain, as `runs` does with the
 header's reader, and because the line says what the inputs held, which the reader a verb
 chose does not change. So a verb whose reader asks a `session` names the members of a
@@ -635,8 +638,8 @@ holds none is counted on the `dropped` line under `(no session)`, by its kind:
   held being no less for who read it.
 - **An event of a kind not known is `(line)` with a `session` or without.** No reader
   reads it either way, and the one mark says so.
-- **A verb whose reader asks none says no such row**: `runs`, `signals` and
-  `transcript` read the line, so nothing was passed over, and what each answers and
+- **A verb whose reader asks none says no such row**: `runs`, `signals`, `transcript`,
+  `stages`, `chat` and those that read through its reader take the line, so nothing was passed over, and what each answers and
   says is as it was. The header's `facts`, which are drained beside a reading through
   `src/record.rs` (section 5), are absent for a run whose events hold no `session`, as
   before, and the mark is not said for them.
@@ -790,9 +793,9 @@ beside it.** That is the harder direction of the same rule, per the charter's
 section 4 and `weaver-trace-PRD` section 6, and this crate is where it costs
 something: a record written before the layer and forward counts existed omits them,
 and deriving a layer count from the length of a norm array is exactly the
-arithmetic those counts were added to retire. **A replay over such a record is a
-replay whose layer count is unknown rather than one whose layer count is guessed**,
-and this crate carries the unknown forward rather than closing it.
+arithmetic those counts were added to retire. **No verb reads a layer count today**, and the
+rule binds the one that will. What it binds now is the declaration: a record that lacks a
+member `derive` needs is refused by the member's name.
 
 ```graph
 node: analysis-derives-no-absent-member
@@ -1146,7 +1149,14 @@ answer does not cross, since the recorded tokens do. **`model.measurement` is el
 `engine.backend`, `engine.build.ggml_version` and `engine.build.ggml_commit` too, and
 `loop.ask` with its `ask`**, as of the same day: the replay is held to the engine that drew
 the tokens, and a loop that cleared the context and asked for no recall owes none. A record
-that names no engine projects as it did.
+that names no engine projects as it did. **`turn.closed` is elected with no
+path**, as of 2026-12-31 on this repository's issue #79, so its envelope crosses and nothing
+of its payload. The walk excuses a flush in the turn that a `state_lost` fault follows. The
+fault names no turn, and that turn may have asked the model nothing. Without its close nothing
+of it might cross, and the walk would take an earlier turn for it and excuse a flush that owes
+its recall. The fault stands after the close of the turn that met the loss
+(`weaver-coordinator-Spec` section 4). **So the stream names each closed turn**, one that asked
+the model nothing too, and a count of the turns it names is not the count of those it feeds.
 
 **This document is authoritative for the election's content**, per G5, and
 `diagnostic-replay-loop` section 2's step 2 sketches it for a reader walking the
@@ -1156,7 +1166,7 @@ section.
 **The declared session is the destination the receiving load names**, per the
 contract's section 2. Whole-record reconstruction retains the source name unless the
 operator names a branch. A cut requires a nonempty source-distinct destination
-before the opener, per section 4. Diagnostic projection requires a nonempty distinct
+before the opener, but for one over a save point, which keeps the source's name (section 4). Diagnostic projection requires a nonempty distinct
 destination, and declaration derivation uses that same explicit name. Source run,
 turn, and sequence remain recorded facts.
 
@@ -1168,7 +1178,7 @@ message from
 the `role` and `content` the distillate carried. So the election names the four
 message kinds the store's `recall` serves, `message.system`, `message.user`,
 `message.assistant`, and `message.tool_result`, each with `role` and `content`, beside
-the three the replay reads. **A restored message crosses whole instead**, as of
+those the replay reads. **A restored message crosses whole instead**, as of
 2026-09-26 (#697): it is always turnless, the rule the tee applies to the identity takes
 it first, and an entry for it would never be read, so the store's `recall` serves it
 beside the four without the election naming it. The ceiling widens with the asker rather
@@ -1266,7 +1276,11 @@ to: analysis-declaration-derives-from-the-record
 
 **Three members are the analyst's inputs and two take fixed values.**
 Device placement, the readers' elections, and the distinct diagnostic destination
-arrive from the invocation, per the charter's three exceptions. **No `trace-sink`
+arrive from the invocation, per the charter's three exceptions: `--devices <n,..>`; `--readout`,
+`--field-depth <n>` and `--surprisal`; and `--as <session>`. `--out <path>` writes the
+declaration to a file and not to standard output. **What the record does not let a
+declaration say is refused as `derive_refusal`**, and any other refusal of the verb as
+`analysis_refusal`. **No `trace-sink`
 table is written**: the agent's trace streams out of its admin service to Weaver Web,
 the declaration grammar dropped the table, and admin refuses a declaration naming it
 (WeaverAgent act S, on its main since 2026-12-19). `derive` takes no sink argument
@@ -1312,8 +1326,8 @@ serialization because both sides of the boundary must read the artifact:
 the fitting runs under the reference implementation and this crate reads
 the artifact without it, and a pickle-bearing format would put the fitting
 tool's runtime inside this crate's parse. The manifest is JSON beside the
-matrices: `lens-manifest{-tag}.json` beside the lens file
-`jacobian_lens_{model}{-tag}.safetensors`. Its members are the measured
+matrices: `lens-manifest{tag}.json` beside the lens file, `{tag}` being what follows `bf16`
+in the lens's own name, and nothing where the name holds none. Its members are the measured
 shape: `lens` naming the sibling file, `fitted_for` with the model path,
 its `model_safetensors_sha256`, and the dtype the fit ran in, `corpus`
 with source, selection rule, and `prompts_sha256`, `estimator` with the
@@ -1370,14 +1384,14 @@ parked replay ask on the other door would never answer.
 reconstructs under the recorded election, writing its stream to standard output. For a
 whole record, `--as <session>` optionally names a branch without changing that election.
 With `--through`, `--as` is required and must name a nonempty destination different from
-the source. The driver refuses a bare cut or a source-equal destination before writing
+the source, but for `--over-save-point` (below), which takes none. The driver refuses a bare cut or a source-equal destination before writing
 an opener, even if admin has already checked its declaration. This is the resume/branch
 boundary of `weaver-state-PRD` section 4 and `weaver-admin-Spec` section 4: the whole
 record under its own name is a resume, never a rewind. `--diagnostic` instead selects
 section 3's diagnostic election and requires `--as <session>` naming a nonempty
 destination different from the source session. A selected prefix with multiple source
 sessions refuses rather than merging their identities. Mode, destination, cut, and
-election evidence are validated before connecting or sending any opener.
+election evidence are validated before any opener is written.
 
 ```graph
 node: analysis-diagnostic-requires-distinct-destination
@@ -1425,8 +1439,8 @@ same position holds. **The one exception is a declared table's rows**: that sect
 rebuild reproduces the event and field rows and no declared table's rows in this act, so
 a restore holds every declared table's rows, the cleared tables' and every append's
 among them, and a rebuild holds only the events that carried them (sections 8.3 and 8.5). The
-position is the selected prefix's last event: the cut's `turn.closed`, or the record's
-last event without a cut. The holdings at a position are those the `load` opening its
+position is the selected prefix's last event: with `--through` the cut's `turn.closed`, with
+`--run` that run's last event, and without a cut the last event of the agent's own runs. The holdings at a position are those the `load` opening its
 run held, then that run's own events up to the position. A `load` whose `lineage` names
 a save point held what the record holds at that save point's `run` and `sequence`, found
 the same way, and a `load` with no `lineage` held nothing, a seed's among them. So a run
@@ -1503,6 +1517,29 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   missing, and the rebuild refuses with `run_plays_on`. It is so for a run that went on from it
   after a crash too. **No agent has written the member yet**, so every record of it here is
   made up.
+- **Two runs of one agent may stand open at once in one record**, as of 2026-12-31: the
+  agent's own, and one that was cut from it while it goes on. Each is read by its own name, as
+  if the other were not there, and the side run's `load` ends no run (`tests/two_open.rs`). No
+  agent writes such a record yet. **It rests on two things that this crate cannot see to.**
+  The side run's `load` says `built_from`. And each run has a file of its own, since a run's
+  file holds one run (section 5).
+- **A run that began while another was open, and does not say what it is, is refused**, as of
+  2026-12-31, by the word `runs_overlap`. Read as the agent's own next run it would put its
+  state in the place of the agent's: a rebuild of such a record ended with the side run,
+  without the later turns of the agent's own, and answered 0. **It is seen by the order of the
+  lines in one record alone**: the run's first line stands between two of the other's.
+  - With no cut, one such run anywhere in the record refuses the rebuild, since which run is the
+    agent's last is then this program's to find.
+  - A cut names its run, so it is refused only where the rebuild stands on such a run, and
+    `--over-save-point` likewise. A cut of the other run gives what it gave.
+  - A run that says `built_from` leaves nothing in doubt. It passes, and so does the agent's
+    own next run where it began while such a side run was still open.
+  - **From two separate files it cannot be seen**, and the rebuild answers as before. The member
+    in the `load` is the guard, and WeaverAgent's to write.
+  - **A replay of such a run is refused too**, by the same word and the same check: in
+    `preload --diagnostic`, of every run where it has no cut, in `replay-plan`, and beforehand
+    in `chat`'s `no_replay` (section 13). The run's record would lack the turns it was fed.
+  - Only runs of one session are held against each other.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -1515,6 +1552,26 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-rebuild-follows-the-lineage
+```
+
+```graph
+node: analysis-a-side-run-ends-no-run
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-side-run-ends-no-run
+```
+
+```graph
+node: analysis-a-run-that-does-not-say-is-refused
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-run-that-does-not-say-is-refused
 ```
 
 **`--over-save-point` gives what a run landed over the save point it opened on**, as of
@@ -1552,7 +1609,8 @@ file from before it is asked for, but in the one case below. `src/over.rs` holds
   play on from it: its record lacks the turns it was fed. The word is `run_plays_on`. **One
   check says it** (`src/lineage.rs`), for this stream and each run on its way back, for a
   diagnostic preload with a cut or without one, and for `replay-plan`, so that it opens in one
-  place. `chat` says it beforehand under `no_replay` (section 13).
+  place. `chat` says it beforehand under `no_replay` (section 13). The same check refuses a run
+  that may play on and does not say so, by `runs_overlap`.
 
 Read on 2026-12-30 on a real run that had been killed: through its last whole turn the
 stream held as many lines, and ended at the same sequence, as the next `load` says of the
@@ -1699,20 +1757,20 @@ different authority.** The line is the same line and the envelope the same
 envelope, per `weaver-diagnostic-Spec` sections 2 and 3.1, so section 2's rules
 above bind here unchanged: skip unknown content in semantic interpretation,
 derive nothing absent, and retain raw projection material. **What differs is the kind
-set**, nineteen rather than twenty-four, and `weaver-diagnostic-Spec` section 3.2 is
+set**, and `weaver-diagnostic-Spec` section 3.2 is
 authoritative for it, a divergence being a defect against that document rather than this
 one.
 
 **Which record this crate holds is answered by the record.** A bracket opening with
 `replay.opened` is a diagnostic-trace and one opening with `load` is a serving
 record, per that Spec's section 4, so this crate reads the first event rather than
-its invocation to know what it was pointed at, and a record that answers neither is
-refused as neither.
+its invocation to know what it was pointed at. `read` refuses every record but a
+diagnostic-trace, and `signals` reads as a serving record what is not one.
 
 **The gate is the outcome the record states.** Per the charter's section 3 as
-settled: this crate produces its reading where a bracket closed certified, produces
-the divergence where one closed diverged, produces neither where one closed
-abandoned, and **produces nothing for any unclosed bracket, on the same terms
+settled: this crate produces its reading where a bracket closed certified, `read` produces
+the divergence of one that closed diverged beside a certified null pass, no verb produces
+either where one closed abandoned, and **produces nothing for any unclosed bracket, on the same terms
 whichever way it came to be unclosed**. A pass that died and a pass still running
 leave one absence between them, and this crate does not try to tell them apart,
 because treating the end of available bytes as the end of a run is exactly what the
@@ -1761,9 +1819,10 @@ licence obligation.
 **The null replay is elected by this crate's own procedure and not by its control
 over the load.** The reader's election rides the declaration and is the operator's,
 per apex section 8, so what this crate elects is the order it consumes outcomes in:
-it reads a null pass's outcome first and gates every reading downstream on it, and
-where no certified null pass stands in the record it produces nothing regardless of
-what a reader pass beside it reported. **A readout from an uncertified replay is a
+`read` takes a null pass's outcome first, and where no certified null pass stands in the
+record it produces nothing regardless of what a reader pass beside it reported. **`signals`
+and `lens` gate on the close of the bracket they read alone**, and do not ask that a null pass
+stands. So whoever wants the rule whole runs `read` first. **A readout from an uncertified replay is a
 picture of an unknown run**, per `weaver-diagnostic-PRD` section 4, and the gate is
 this crate's half of that rule.
 
@@ -1855,7 +1914,8 @@ order.** A record holds several brackets and positions repeat across them,
 so a column is keyed by its turn beside its position, and a turn's
 measurement consumes exactly the positions gathered for that turn - the
 output order being the draws' own order, the same pairing the field's
-realized rank encodes. A column that pairs with no drawn token is not read.
+realized rank encodes. `lens` holds no turn: there a measurement consumes the columns landed
+since the one before it. A column that pairs with no drawn token is not read.
 **A generation that drew nothing has no column and lost none**: its
 `output_tokens` is empty, and `compare` and `lens` read the rest of the record
 as if it were not there. Where a record drew no token at all there is nothing
@@ -1889,6 +1949,45 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-captures-compare-exactly
+```
+
+**What composed a capture is read from the run it replayed, as of 2026-12-31**, in
+`src/source.rs`. A replay's record holds no `load` (`weaver-diagnostic-Spec` section 3.2), and
+the rule below asks one, so until that date `compare` refused every capture of a real agent as
+older than the fact. The caller gives the record of the source after `--source`, one for both
+captures or one for each, and the rule below reads the `load` of the source's run there, for a
+capture that holds a `load` of its own too.
+
+**A capture is tied to its source by what it holds, and before the `load` counts for anything:**
+- by the run and the turn its `replay.identity` names, `replayed_run` and `through`. A capture
+  that lacks one, as each whose holdings came by the preload door does, is `source_not_named`,
+  since no record can be known to be its source's. A record without that run is `run_not_held`,
+  and one where that turn did not close is `turn_not_held`;
+- by the session, `replayed_session`;
+- by every generation it holds: the turn, the model, the weights' digest, and each token that
+  went in and came out, by the rule of `replay-result` (section 17). One that parts from the
+  record otherwise than its own close says, or that shows no generation, is `source_differs`.
+
+**`fed_sha256` is not held to.** It is of the stream that `preload` wrote, whose bytes follow the
+version of the program that wrote it, so another version may write another stream of the same
+turns. The tokens are what the model was fed, and they are compared one by one.
+
+**A capture that names its source and holds no `load`, with none given, is `source_not_given`.**
+Each of these is the `reason` beside the sentence, and a page asks none of them. A source with a
+break in it, or a run's file with no `end`, refuses as a capture does. The verdict names under
+`sources`, for the left and the right, the `run` and the turn it went `through`.
+
+**No capture is dropped on the word of an older `compare`**: an identical verdict licenses the
+discard only where both sides were tied so, or hold their own `load`.
+
+```graph
+node: analysis-a-capture-is-tied-to-its-source
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-capture-is-tied-to-its-source
 ```
 
 **The comparison reads each record's `load` event before it reads a value**, as
@@ -1987,9 +2086,8 @@ after its columns, so the final-layer columns of the turn in flight are
 held until that measurement pairs them, the ranks are taken, and the
 columns are dropped. The trajectory's own columns are held only for the
 positions the analyst named. **So a reading costs one turn's final layers
-and the named positions, never the record**, whether it reads a path or standard
-input, which is what
-makes the discard licence a live property rather than a claim about
+and the named positions, never the record**, whether its path names a file or a stream
+such as a FIFO, which is what makes the discard licence a live property rather than a claim about
 storage.
 
 **On a stream the analyst names the positions, and the default spread is the file's
@@ -2010,7 +2108,15 @@ arrives at the end of the stream, so the reading accumulates while the
 stream runs and is emitted after the close, and a bracket that closed
 otherwise or did not close produces nothing. A readout from an
 uncertified replay is a picture of an unknown run whether it was read from
-a path or from standard input.
+a file or from a stream.
+
+**What `lens` is asked and what it writes.** `--layers` names the layers read (2, 6, 10, 14,
+18 and 22 where it is not given), `--topk` how many tokens of each (5), `--min-top5` the
+control's bar (0.9) and `--rms-epsilon` the norm's (1e-6). Its first line is the control:
+`control`, `weights`, `positions`, `top1`, `top1_rate`, `top5` and `top5_rate`. Under the bar
+nothing follows it, and standard error holds `refusal`, `top5_rate` and `min_top5`. Over it
+comes one line for each chosen position: `turn`, `position`, `drawn`, `trajectory` by layer,
+and `skipped_layers` where a layer asked for could not be read.
 
 **`read`, `compare` and `derive` drain too, as of 2026-12-30.** `read` keeps the record's brackets and
 one entry of facts for each run, so a capture of any size is gated. `compare` keeps the
@@ -2077,8 +2183,11 @@ generation wherever a distribution was read, per `weaver-spu-Spec` section 6. So
 series a reader wants, where the model was uncertain and where the token it drew
 surprised it, is in every record, serving and diagnostic alike, and this reader
 pairs and emits it and derives nothing. It is the class's second reader, standing
-since 2026-09-02 with the drain: it rides the road the lens rides, holds one turn at
-a time, and shares nothing with the lens but the road. **A point is addressed by its
+since 2026-09-02 with the drain: it rides the road the lens rides and shares nothing with the
+lens but the road. It keeps no line of the record, and holds the points and each generation's
+entry until the end, since the summary goes first. **It refuses a run that holds an event after
+its `unload`, a late or second `load`, an unreadable score or sampling, or two sessions,
+declared samplings or weights hashes.** **A point is addressed by its
 ordinal within its generation**, zero-based, which is what a series is drawn
 against, **and not by the position the field read above addresses**, the resident
 length at the draw. The record carries both coordinates for one drawn token, each
@@ -2223,7 +2332,7 @@ identifiers, the input being the turn's delta with the prefix outside it per
 `weaver-spu-Spec` section 6. **It is present only where the drain began at or before the
 run's `load`**, since a drain that opened later would take a later turn's floor for the
 prefix, and it is absent where the first generation carries no closing count or no
-measurement. This crate derives it because no event carries it and the SPU's own record
+measurement, and where the run's `unload` has not landed. This crate derives it because no event carries it and the SPU's own record
 of it, per its section 4.2, does not leave the SPU, and a reader with only the summary
 could not form it, the first draw's position being the earliest the two counts alone
 reach.
@@ -2254,11 +2363,8 @@ already has this crate read the device model from a deposit to bound a licence.
 
 **The record's runner crosses beside its `stack`, as of 2026-12-21.**
 - **The member:** `runner`, on the operator's approval of 2026-12-21, is a member of
-  the `load` event's elections that WeaverAgent's runner step writes, in WeaverAgent
-  #879, a draft into its runner act and not yet merged. It is present only where the
-  agent has the runner, and it holds `interpreter` and `tree_sha256`.
-  `weaver-trace-Spec` section 3 does not carry it yet, and this clause cites that
-  section once it does.
+  the `load` event's elections, per `weaver-trace-Spec` section 3. It is present only where
+  the agent has the runner, and it holds `interpreter` and `tree_sha256`.
 - **Why it crosses:** it is code identity the record carries, as the organ binaries are.
 - **How it crosses:** whole, as the record spelled it, in the summary's code identity
   beside `stack`, and absent where the record holds none.
@@ -2328,7 +2434,8 @@ the series on the run and the generation's index. `weaver-analysis-web-contract`
 identifier crosses and its surface text does not.
 
 **A reader that closes early ends every verb quietly, as of 2026-12-02** (#5). Every
-write to the standard output goes through one function. A write to a closed pipe ends
+write to the standard output goes through one function, but for `preload`'s stream, which ends
+the same way. A write to a closed pipe ends
 the process with status 141, the one a shell reports for a filter SIGPIPE ended, and
 writes nothing to the standard error. The runtime ignores SIGPIPE, so without this the
 write fails, the print panics, and the process ends with status 101 and a panic message.
@@ -2399,8 +2506,8 @@ generations is an output, so a divergence within the paired generations is named
 first. Runs whose paired generations all agree and whose counts differ refuse, naming
 both counts and the agreeing prefix. A
 generation measured with entropies on one side only refuses, as do runs that measured
-no entropy at all. A diagnostic record refuses: it compares under `compare`, gated on
-its bracket. `compare-runs` answers as `compare` does: identical on the standard
+no entropy at all, and a run with a late or second `load`. A diagnostic record refuses: it
+compares under `compare`, which reads no bracket's close. `read` says that. `compare-runs` answers as `compare` does: identical on the standard
 output with status 0, a divergence on the standard output with status 1, and a
 refusal on the standard error with status 1.
 
@@ -2422,7 +2529,7 @@ compare, as equal or as not asked. So two runs whose composers named two binarie
 beside such a number, were called identical, and so were two captures that each passed
 over one column. The rule, each choice with its reason:
 - **The members are those the two comparisons read.** In `compare-runs`: the `load`'s
-  `composer`, its `loops` and, as of 2026-12-26, its `state_member`, a
+  `composer`, as of 2026-12-26 its `state_member`, and its `loops`, a
   `model.request`'s `rendered` and `sampling`, and a `model.measurement`'s
   `weights_hash`, `entropies` and `output_tokens`. In `compare`: the `load`'s
   `composer`, `state_member` and `loops`, a `residual.column`'s `position` and `values`, and a
@@ -2635,7 +2742,7 @@ The rule, each choice with its reason:
   escapes and take some 386 bytes. One reading spells the
   member for both verbs (`spelled` in `src/capture.rs`), so the two say it alike.
   The same reading spells a composer that is no object.
-  **Every other refusal of the two verbs spells what it names whole**, on the Planner's
+  **Every other refusal of the composer rule spells what it names whole**, on the Planner's
   ruling of 2026-12-24: a path, the two sums of two loops, a binary or what stands where
   none is named, a member of the composer or of the sampling that differs, a weights
   hash, a composer spelled whole, a run and a turn. Each is what the comparison matched
@@ -2928,7 +3035,7 @@ asked for it. Three readings say which turn it is:
   points and the spikes are as before.
 
 `stages` writes the same `turn_kind` on a turn's line, says no stage of the turn and counts
-it apart (section 12).
+it apart (section 12), and `chat` writes it on an exchange (section 13).
 No other reader counts turns. `compare-runs` pairs generations, and the wind-down's is
 compared as any other is: two loads of one seat run it alike.
 
@@ -3151,9 +3258,9 @@ not know is passed over, by section 2's reader rule, and no list of verbs is che
 a verb admin gains later is read as any other. A record holding no run refuses, as
 `runs` does. A record none of whose events holds a `session` refuses by that, and an
 `admin.act` passed over for want of one is said (section 2). A record whose runs carry
-no act answers its `total` alone. The reading
-holds one record. Several records at once, with an act standing in two copies read
-once, are a later act's. The act's person is the service's and Weaver Web's record and
+no act answers its `total` alone. It takes one record or more and reads them as one: an act
+that stands in two copies counts once in the total's `acts` and twice in its `standings`. The
+act's person is the service's and Weaver Web's record and
 never the agent's, so the reading names none.
 
 ```graph
@@ -3168,9 +3275,10 @@ to: analysis-admin-acts-are-read
 
 **Every reading's first line carries one header, as of 2026-12-02, in `src/header.rs`**,
 per `weaver-analysis-web-contract` section 2.4. The reading verbs are `signals`, `field`,
-`runs`, `transcript`, `chat`, `marks`, `replay-plan`, `acts`, `compare-runs`, `read`, `compare` and `lens`.
-`derive` writes a declaration and
-`preload` a preload's report, neither a reading, and neither carries it.
+`runs`, `transcript`, `chat`, `branch`, `herobench`, `stages`, `mark-kinds`, `marks`,
+`replay-plan`, `replay-result`, `acts`, `compare-runs`, `compare-cells`, `read`, `compare` and
+`lens`. `derive` writes a declaration, `preload` a preload's report and `mark` the line of a
+marks file, none of them a reading, and none carries it.
 
 The header is the member `header`, put first on the verb's own first line. It is spliced
 in front of the line's serialization, so every member the line carried crosses after it
@@ -3207,8 +3315,10 @@ to: analysis-a-build-names-its-commit
 
 **A refused ask says why by a fixed word beside its sentence**, as of 2026-12-30, in
 `src/refusal.rs`: `reason` on the line of `analysis_refusal`, from the closed list that
-`weaver-analysis-web-contract` section 2.8 holds. It is given by `mark-kinds`, `chat`, `mark`,
-`marks`, `replay-plan` and `replay-result`, the asks of a page, and by the program where it
+`weaver-analysis-web-contract` section 2.8 holds. It is given by `mark-kinds`, `chat`, `branch`,
+`herobench`, `mark`,
+`marks`, `replay-plan` and `replay-result`, the asks of a page, by `preload` for each of its
+refusals as of 2026-12-31, by `compare` for a record it cannot read, and by the program where it
 knows no such verb. A run or a turn that is not held, and a turn that takes no mark, have the
 words that a refused mark has (section 14). **A line of a marks file is `marks_line_not_known`
 only where its member or its mark is unknown**, which a later version alone writes. A line
@@ -3317,7 +3427,7 @@ So no break a reading drained is left unsaid.
 - **`compare-runs`:** answers incomparable where either run holds a break, naming the
   run and the line. Two runs that each lost lines are not two runs of equal evidence.
 - **`acts` and `field`:** read what stands and carry the breaks in the header, or on the
-  closing line where the header cannot. `field` already refuses a missing column by
+  closing line where the header cannot. `field` already refuses a missing position by
   name.
 
 **`read`, `compare`, `derive` and `preload` refuse over a run's file holding any break,
@@ -3392,10 +3502,9 @@ readers that accept them are named in section 1.
 ## 6. What is enforced, and by which instrument
 
 **Enforced by compile-fail tests, because the property is an absence.** No write
-surface toward either record: a doctest constructing a trace writer fails to
-compile, and **the buyable half is the sender's shape**, which takes distillates
-and never events, the no-writer half being bought already by the absent dependency
-below. No second opener on one channel, the sender consumed by the seal.
+surface toward either record: **the buyable half is the sender's shape**, which takes
+distillates and never events, a doctest that hands it an event failing to compile, and the
+no-writer half is bought already by the absent dependency below. No second opener on one channel, the sender consumed by the seal.
 
 **Enforced by the manifest.** No `weaver-*` dependency at all, read against the graph
 under gate H2, this crate declaring two `seam` records, both tagged `socket`, and no
@@ -3409,7 +3518,7 @@ crate depending on this one, read from cargo's declared dependencies of every me
   invented kinds and members appear. It does not watch raw reconstruction.
 - What is decoded as a record is one JSON object, as of 2026-12-24 (`tests/objects.rs`):
   - an array line is an event to no reader, in the order of each envelope, under
-    `runs`, `transcript`, `signals`, `stages`, `acts`, `derive` and `preload`, and
+    `runs`, `transcript`, `chat`, `signals`, `stages`, `acts`, `derive` and `preload`, and
     is said as a line passed over. Watched to fail when the trait is derived as before
     on the envelope of `src/inventory.rs`, of `src/transcript.rs`, of `src/signals.rs` and of
     `src/stages.rs`. The verbs that read through `src/record.rs` stand there too, that
@@ -3433,8 +3542,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
   - a run's file's line is said by its place in the file, watched to fail when it is
     said by its place among the events;
   - each input is said by its own name, on both roads.
-  `derive`, `read`, `field` and `lens` say it by the same call, and no test watches
-  those four.
+  `derive`, `read`, `field`, `lens`, `branch`, `herobench`, `mark`, `marks`, `replay-plan`
+  and `replay-result` say it by the same call, and no test watches those.
 - A key given twice in what is compared refuses under both verbs, as of 2026-12-26
   (`tests/unread.rs`): in a composer, beneath one, in a laid loop, in a sampling, in two
   spellings, and as a member its payload gives twice, on either side and on both alike,
@@ -3442,11 +3551,12 @@ crate depending on this one, read from cargo's declared dependencies of every me
   own depth alone is searched, when a list is not, when the payload's own names are not,
   and when the key is compared as spelled.
 - What the crate does not know is named, as of 2026-12-24 (`tests/dropped.rs`):
-  - every verb but `lens`, `bar`, `failures` and `compare-cells` names it once and last
-    with a count, `stages` among them, watched to fail when either road leaves a line
+  - every verb that reads a record names it once and last with a count, `stages` among
+    them, watched to fail when either road leaves a line
     uncounted, when a verb says nothing, and when a member not known is taken as known.
     `lens` says it by the same call, and no test watches that one, since its reading
-    needs a lens and weights;
+    needs a lens and weights. Nor does one watch `branch`, `herobench`, `mark`, `marks`,
+    `replay-plan` or `replay-result`;
   - a line with no `session` is counted and a line that is no event is not, watched to
     fail when a `session` is asked of it, when no `sequence` is, and when a member given
     twice is taken;
@@ -3491,7 +3601,7 @@ crate depending on this one, read from cargo's declared dependencies of every me
     nowhere else (`src/dropped.rs`), watched to fail when it is counted whatever the
     reader asks, when a `session` that is no string or one of two is taken for one, and
     when the count is left out of a join. `acts`, `derive` and `preload` say it and
-    `runs`, `signals`, `transcript` and `stages` do not (`tests/dropped.rs`), watched to
+    `runs`, `signals`, `transcript`, `chat` and `stages` do not (`tests/dropped.rs`), watched to
     fail when no reader's count asks and when every reader's does. A record with no
     `session` refuses by what it holds under `acts` and `preload`, each watched to fail
     when its refusal is as it was;
@@ -3525,9 +3635,9 @@ crate depending on this one, read from cargo's declared dependencies of every me
     (`src/dropped.rs`), watched to fail when one is taken off;
   - a run's file names what its bare record does (`tests/store.rs`), and the recordings'
     lines are pinned (`tests/recordings.rs`).
-- No absent member is derived: a record without the layer and forward counts yields
-  an unknown layer count, watched to fail when a derivation from the norm array's
-  length is put back.
+- No absent member is derived: a record whose `load` or `model.output` lacks what a
+  declaration needs refuses, naming the member (`tests/driver.rs`), watched to fail when a
+  value is put in its place.
 - The existing election instrument checks that the fixed diagnostic projection
   admits only its elected kinds and paths. It does not watch default mode selection.
 - The projection splices verbatim: a value the record spelled in a way a
@@ -4466,7 +4576,8 @@ review's and says so rather than borrowing the scan's coverage.
 
 **Enforcement inventory.** Rows name their declared instrument and citation
 locations. A citation locates a claim and does not establish the scope of its
-watch. The instrument descriptions above state that scope and the remaining gaps.
+watch. The instrument descriptions above state that scope for the claims they name. For the
+others the claim's own section and the comments of its tests do.
 
 | Claim | Instrument |
 | --- | --- |
@@ -4481,6 +4592,8 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
+| `analysis-a-side-run-ends-no-run` | perturbation: `src/lineage.rs`, `tests/two_open.rs` |
+| `analysis-a-run-that-does-not-say-is-refused` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/over.rs`, `src/replay.rs`, `src/chat.rs`, `tests/two_open.rs` |
 | `analysis-branch-calls-nothing-a-difference` | perturbation: `src/branch.rs`, `src/runs.rs`, `src/main.rs`, `tests/branch.rs` |
 | `analysis-a-play-on-lands-over-its-save-point` | perturbation: `src/over.rs`, `src/main.rs`, `tests/landed.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
@@ -4506,12 +4619,17 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-control-gates-the-reading` | perturbation: `src/lens.rs`, `tests/lens.rs` |
 | `analysis-captures-compare-exactly` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-compare-refuses-across-loops-and-members` | perturbation: `src/capture.rs`, `tests/lens.rs` |
+| `analysis-a-capture-is-tied-to-its-source` | perturbation: `src/source.rs`, `src/main.rs`, `tests/sources.rs` |
 | `analysis-reading-drains-within-a-turn` | perturbation: `src/stream.rs`, `src/capture.rs`, `src/reading.rs`, `src/declare.rs`, `src/input.rs`, `tests/stream.rs`, `tests/drained.rs` |
 | `analysis-signals-keep-absence` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-residency` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-record-identity` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-record-session` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-record-digest` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
+| `analysis-member-not-read-refuses` | perturbation: `src/capture.rs`, `src/runs.rs`, `tests/runs.rs`, `tests/lens.rs` |
+| `analysis-numbers-compare-exactly` | perturbation: `src/exact.rs`, `src/capture.rs`, `src/runs.rs`, `tests/runs.rs`, `tests/lens.rs` |
+| `analysis-loop-file-matches-by-its-sha256` | perturbation: `src/capture.rs`, `src/runs.rs`, `tests/runs.rs`, `tests/lens.rs` |
+| `analysis-laid-loops-match-by-their-sha256` | perturbation: `src/capture.rs`, `src/runs.rs`, `tests/runs.rs`, `tests/lens.rs` |
 | `analysis-summary-reports-the-prefix-length` | perturbation: `src/main.rs`, `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-the-run-and-its-conditions` | perturbation: `src/main.rs`, `src/signals.rs`, `src/deposit.rs`, `tests/stream.rs`, `tests/driver.rs`, `tests/runner.rs` |
 | `analysis-feed-is-checked-on-its-bytes` | perturbation: `src/feed.rs`, `tests/feed.rs`, `tests/recordings.rs` |
@@ -4534,8 +4652,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-feed-absent-input-refuses` | perturbation: `src/input.rs`, `tests/store.rs` |
 | `analysis-a-break-stops-the-gating-verbs` | perturbation: `src/input.rs`, `src/main.rs`, `tests/breaks.rs`, `tests/recordings.rs` |
 
-**Where the records sit.** Records remain beside their clauses in sections 1
-through 5. The selection, preflight, destination, report, and summary records
+**Where the records sit.** Records remain beside their clauses. The selection, preflight, destination, report, and summary records
 retain the scope their clauses declare. Their instruments are named above.
 
 **Which invariant each claim serves.** The internal-dependency claim carries the
@@ -4593,8 +4710,9 @@ before a tables-form install lands their rows; and `state.append`, one row an ac
 appended to a declared table. WeaverAgent #810 also puts `origin` and `derived_from` in
 a `state.write`'s payload. This section says what the readers show, how the rebuild of
 section 4 treats each record, and what each refuses. Its questions to WeaverAgent and
-their answers are in 8.6. The harness code that authors these records is not written, so
-no record holds them yet. This crate's code for this section was written on 2026-12-16,
+their answers are in 8.6. **The harness writes `state.clear`, and `state.append` for a row
+that a loop adds** (8.9). No build of WeaverAgent writes `turn.path`, `match` or an action's
+append yet, as read on 2026-12-31. This crate's code for this section was written on 2026-12-16,
 in `src/clear.rs`, `src/project.rs` and `src/transcript.rs`, and 8.7 names its
 instruments.
 
@@ -4612,19 +4730,21 @@ reads them was written on 2026-12-16 in `src/clear.rs` and `src/transcript.rs`.
   optional (8.1).
 - `state.clear` names the routes table too: the nine, or `routes` alone (8.3).
 - A `translate` ask's `loop.ask` carries `translate_ns`, and a `script` ask's carries
-  `script_ns`. **No reader here reads either**: section 5 reads only that a turn holds a
-  `loop.ask`, and `stages` reads a query ask's `ask`, `arguments.name` and `value`
+  `script_ns`. **No reader here reads either**: section 5's rule on turns reads only that a
+  turn holds a `loop.ask`, `transcript` and `chat` read what came of a `change_state` (8.9),
+  and `stages` reads a query ask's `ask`, `arguments.name` and `value`
   and counts the `script` and `translate` asks of a turn (section 12), as of 2026-12-26.
   The diagnostic vocabulary does not name the kind, so nothing changes. The contract's set-aside of the two (its section 6,
   step 1) is the replay comparison's, which this crate does not run. The preload
   carries `loop.ask` by the election, as before.
 - `StopReason` gains `held`: a pass a hold ended without a release closes
   `Stopped { reason: held }`. The transcript splices a close as the record spelled it, so
-  nothing changes there, and a guard holds that. **`src/turns.rs` alone reads one**, as of
-  2026-12-24, and takes `held` as a loop's.
+  nothing changes there, and a guard holds that. **`src/turns.rs` reads one**, as of
+  2026-12-24, and takes `held` as a loop's, and `chat`'s page says in words that the turn was
+  held for a person.
 
-**Every reader but `transcript` and the ordinary preload reads them under section 2's
-rule.** A reader skips a kind it does not know and ignores a member it does not know. A
+**Every reader but `transcript`, the ordinary preload and `chat`, which shows a
+`state.append`, reads them under section 2's rule.** A reader skips a kind it does not know and ignores a member it does not know. A
 diagnostic-trace never carries them, since none is in the diagnostic vocabulary
 (`weaver-trace-Spec` section 3) and the diagnostic converter refuses a kind outside it
 (`weaver-trace-Spec-amendment` TRACE-ENVELOPE), so `read`, `compare` and a diagnostic
@@ -4811,7 +4931,9 @@ authors one turnless `state.clear`, whose payload is `tables`, the tables of
 WeaverAgent #814. That is one of two forms: the nine, `vocabulary`, `gate_input`,
 `state_output`, `model_output`, `supervisory`, `risky_words`, `tools`, `settings` and
 `routes`, or `routes` alone where the schema declares none of the eight vocabulary
-tables. No third form stands: a laid schema declares all eight vocabulary tables or
+tables. **Either is followed by `queries` where the schema declares that table**, as
+WeaverAgent writes it since 2026-12-28 and this crate reads it since 2026-12-31. Until then a
+rebuild and a play-on through such an install were refused. No other form stands: a laid schema declares all eight vocabulary tables or
 none, and always `routes`, and `lay-schema` and the member at open refuse any other
 (`state-management-spec-15` VB-TABLES). Then it authors one turnless `state.write` per table
 entry, in the entries' order, and it opens no turn. Only a tables-form `Seeding` run
@@ -4831,14 +4953,15 @@ diagnostic preload carries no clear, as it carries no `state.write`.
 
 **The rebuild follows the restore the tables-form run made, with no new code.** The
 run's `load` names its `lineage`, and section 4's chain follows a `load`'s `lineage` as
-it follows a serving load's. So a rebuild through the run holds the restored save
+it follows a serving load's. So a rebuild through the run sends the restored save
 point's holdings, then the run's `state.clear` and its writes, and keeps every other
 event and entry and the prompt, as the install does (`weaver-state-Spec` section 3).
 
 **The clear empties no table in a rebuild.** A rebuild reproduces the event and field
 rows, and no declared table's rows in this act (`weaver-state-Spec` section 3), and the
-cleared tables are declared tables. So in a rebuild the clear lands its event row, the
-run's writes land theirs, and no table stands for the clear to empty. This is the one
+cleared tables are declared tables. A preload brings the state member no schema, so the member
+drops the clear's line whole, its event row too (`weaver-state-Spec` section 4). The run's
+writes land their rows, and no table stands to be emptied. This is the one
 exception to section 4's claim that a rebuild lands what a restore to the same position
 holds: a restore holds the cleared tables' rows, and a rebuild does not. The exception is
 the same wherever a declared table's rows would land, and 8.5 meets it again.
@@ -4870,7 +4993,7 @@ and 5):
   8.18 there, step 4);
 - a `state.clear` in a run that opens a turn;
 - a `state.clear` whose `tables` is neither the nine above in that order nor `routes`
-  alone, or whose payload is not an object holding `tables` as a list of strings. The
+  alone, each with `queries` last or not at all, or whose payload is not an object holding `tables` as a list of strings. The
   eight of WeaverAgent #810's text are refused, as the recorder refuses them, and no
   harness wrote them.
 
@@ -4980,8 +5103,8 @@ text answers it, and this section was revised to the answer.
   with the event row (8.4).
 - **OPEN-S15-7. An append on the record, and in the store.** `state.append`, crossing
   whole. The rebuild of a declared table from the record is written in
-  `weaver-state-Spec` section 3 when it lands. A chain holding an append is rebuilt, its
-  event row landed and no declared table's row stood from it (8.5).
+  `weaver-state-Spec` section 3 when it lands. A chain holding an append is rebuilt,
+  and neither the append's event row nor a declared table's row lands from it (8.5).
 - **OPEN-S15-8. An append's refusal.** The `append_refused` match names the append by
   `causal_parent`, as an `acted` match names a landed one (8.2, 8.5).
 
@@ -5058,14 +5181,15 @@ to: analysis-spec-15-records-are-read
 **The record.** WeaverAgent #819 (s110), merged with #815 on 2026-12-16, adds two
 facts to the serving trace (`weaver-trace-Spec` sections 3 and 11, `weaver-state-Spec`
 section 3, `weaver-admin-operator-contract` section 8.19):
-- `turn.started` carries `conversation` beside `source` and `loop`: the channel's
-  current conversation when the turn starts, `null` where none is set and on Loop 0's
-  own turn. Absent and `null` are two values. **Its presence is the marker**: a
+- `turn.started` carries `conversation` beside `source` and `loop`: the one that the request's
+  line names, as of 2026-12-29, else the channel's current one when the turn starts, `null`
+  where none is set and on Loop 0's own turn. **No build writes the channel's setting or `null`
+  yet**, as read on 2026-12-31. Absent and `null` are two values. **Its presence is the marker**: a
   `turn.started` that carries it was written once the store's `turn` table stood.
 - `conversation.set`, the thirty-fifth kind, is a channel's current conversation as the
   operator set it: `channel`, the matched route's `position`; `conversation`, or `null`
-  where the operator cleared it; and `uid`. It is turnless, `subsystem` `admin`, and the
-  harness authors it: one per channel with a conversation at each serving run's opening,
+  where the operator cleared it; and `uid`. No build writes it yet, as read on 2026-12-31. It is
+  turnless, `subsystem` `admin`, and the harness is to author it: one per channel with a conversation at each serving run's opening,
   directly after the `admin.act` records, and one at each change a serving worker takes.
   A `Seeding` run serves no turn and authors none, so 8.3's check of a tables-form run,
   which admits only its `load` and `admin.act` records before its `state.clear`, is
@@ -5244,7 +5368,7 @@ record. A restore of a save point does hold them. The lines cross all the same, 
 the rebuild that WeaverAgent has still to write.
 
 **What a replay of such a turn holds: all that the model was shown.** A diagnostic
-preload carries none of the three, nor the ask. A replay feeds each decode its recorded
+preload carries none of the three, and of the ask its envelope and its `ask` alone. A replay feeds each decode its recorded
 request and token numbers, and reads no table, so a change before a decode, in the same
 turn or an earlier one, alters nothing of it. The loop is not run, so **the change is not
 made again and is not checked**: a certified replay says nothing of it. A turn that asked
@@ -5305,7 +5429,8 @@ holding:
 A path that is not absolute stands beside the manifest. Each file is opened read-only,
 and the judge writes nothing but its JSON. It refuses a manifest with no configuration,
 two of one name, or a member it does not know. It refuses a file it cannot read, a line
-that is no JSON object or names no `task_id`, and a task standing twice in one file.
+that is no JSON object or names no `task_id`, a scored line with no `status`, and a task
+standing twice in one file.
 Each refusal names the file and the line.
 
 **A reply** is one JSON line per task per pass, as the bare baseline's driver writes it
@@ -6318,8 +6443,28 @@ holds a replay.
 
 ## 13. A conversation, read exchange by exchange
 
-**`chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--tool <name>
-[--begins <text>]]` reads what was said and
+```graph
+node: analysis-chat-reads-exchange-by-exchange
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-chat-reads-exchange-by-exchange
+```
+
+```graph
+node: analysis-turn-digest-is-its-own-lines
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-turn-digest-is-its-own-lines
+```
+
+**`chat <record>... [--run <run>] [--turn <turn>] [--brief] [--text] [--unsure]
+[--tool <name> [--begins <text>]]` reads what was said and
 what the agent was shown**, as of 2026-12-28, in `src/chat.rs`. It is what a person reads before they judge a turn, on the
 operator's goal of that day. `transcript` is one run's lines in landing order and does
 not change. `chat` takes every run of every input, a run after the run that landed before
@@ -6461,8 +6606,10 @@ copy's last line is taken again before it is relied on.
 replayed**, as of 2026-12-29. `no_mark` stands exactly where `turn_sha256` does not, with
 the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 `model_asked` is `false`, as `not_asked`, and, as of 2026-12-30, on every turn of a run that
-plays on from another, as `run_plays_on` (section 4). Each has the `words` for a person beside its
-reason. An absent `no_replay` is no promise: section 15 judges a replay.
+plays on from another, as `run_plays_on` (section 4). As of 2026-12-31 it stands also on every
+turn of a run that began while another was open and does not say what it is, as `runs_overlap`
+(section 4). Each has the `words` for a person beside its reason. An absent `no_replay` is no
+promise: section 15 judges a replay.
 
 **`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves
 out what a list does not show**, as of 2026-12-29: an exchange's `steps`, its `ran_on` and its
@@ -6488,7 +6635,8 @@ calls keeps all its results**, since which is whose cannot be told. A turn with 
 call is dropped, as is a `between` line that is no `score`; `run` and `break` lines stand.
 What was dropped is counted as `left_out` (the web contract, section 2.8), and every other
 member is as it was, `turn_sha256` among them, which is of the whole turn. It goes with
-`--run` and `--turn`, and with no `--brief`, `--text` or `--unsure`. No match is an answer,
+`--run` and `--turn`, and with no `--brief`, `--text` or `--unsure`, and neither text may be
+empty. No match is an answer,
 since a page asks while a run still goes.
 
 **`branch <record>... --run <run> [--brief]` gives a run that plays on beside the run it was
@@ -6564,6 +6712,16 @@ and not say so: its header's `facts` then name no `opening`.
 
 ### 13.1 Whether a found row stood in front of the model
 
+```graph
+node: analysis-shown-says-only-what-the-record-proves
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-shown-says-only-what-the-record-proves
+```
+
 **A `query` step in a turn that brought rows carries `rows_shown`**, one entry per row in
 their order, in `src/shown.rs`. A row's words are its text in the column named `text`,
 `said` or `note`, the first such, and where no column is named so, its one text that is
@@ -6592,7 +6750,8 @@ with no request of its own, and a row whose cells do not all read.
 said**, as of 2026-12-28, since which of them the loop would show is not known. Each that
 is long and that no other row holds is looked for: `whole` or `beginning` names by `cell`
 the one that stands, the most of it where several do. Where none does the row is
-`unknown` with no `cell`, and never `no`. A short one is not enough, since a word such as
+`unknown` with no `cell`, or `no_request` where the model was not asked again, and never `no`.
+A short one is not enough, since a word such as
 who wrote the row may stand there by chance.
 
 **`no` is not "not shown".** A loop may put a row in other words. `rendered` is what the
@@ -6629,7 +6788,9 @@ not asked, else `not_measured`. It is given for one turn, and not with `--text`.
   sequence of its `output` in `steps`, its `pieces`, how many were `unsure`, and `bits`, the
   entropies as the record spelled them. Where the record does not hold one number for each
   token, that entry has neither of the last two, and the counts and the sentence leave it out
-  and say that a part was not measured. A measurement after the turn's close is not read.
+  and say that a part was not measured. An output that drew no token lost none, as of 2026-12-31:
+  its entry has an empty `bits` and 0 `unsure`, and the sentence says nothing of it. Until that
+  date it was told as not measured. A measurement after the turn's close is not read.
 - **`written` on an entry names the words**, as of 2026-12-29: the `emission` of its output in
   the parts that its tokens wrote, by `output_token_bytes`, the length in bytes of each
   token's text (`weaver-spu-Spec` section 6). A part has its `text`, its first `token`,
@@ -6657,6 +6818,16 @@ to: analysis-one-turn-says-how-unsure
 ```
 
 ## 14. A mark on a turn
+
+```graph
+node: analysis-a-mark-is-tied-to-its-turn
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-mark-is-tied-to-its-turn
+```
 
 **What a person says of a turn is kept in a file of marks beside the record and never in
 it**, as of 2026-12-28, in `src/marks.rs`. The file is JSON lines, added to and never
@@ -6769,7 +6940,8 @@ for the record, and a load of the agent between them.
 **`replay-plan <marks> <record>... --as <session> --devices <n>[,<n>] [--run <run>] [--turn
 <turn>]` says which calls, and whether they can work. It makes neither of them** and starts nothing. Each `replay`
 mark in force is read, and each that is refused: one line per turn, however many persons
-marked it, and one more for each reason a mark on that turn is refused. Its line is
+marked it, and one more for each ground, its word and its sentence, on which a mark on that
+turn is refused. Its line is
 `"line":"replay"` with `run`, `turn`, the lines of the file that asked under `marks`, and
 a `state`:
 
@@ -6809,8 +6981,8 @@ preload with no cut carries what it did, and `seated` with the recall (section 3
 
 **A replay that cannot work is refused before it is set up.** A marked turn that asked the
 model for nothing has nothing to generate again. **`preload --diagnostic --through` refuses
-such a turn too**, as of 2026-12-30, by the same word, `not_asked`, and writes no stream: what
-crossed would end at an earlier turn, and nothing would say so. What decides is the turn's
+such a turn too**, as of 2026-12-30, by the same word, `not_asked`, and writes no stream: the
+turn holds no generation, so there is nothing of it to replay. What decides is the turn's
 `model.request` and not its close. A turn that a person stopped while the model wrote has
 one, and is fed. A turn that its loop answered alone has none, nor has one whose ask was
 refused, though a line of either may cross. **Such a turn before the cut is passed over, and the
@@ -6895,7 +7067,7 @@ there was none.
   missing event on, or whose loss has no known beginning, with `run` and a `note`.
   Without `--diagnostic` the state that is rebuilt is fuller than the one that stood, and
   the note says so. It crosses all the same: refusing would mean that such a run is never
-  carried on. The loss is read from the whole record, since a cut may leave out the fault
+  carried on. `--over-save-point` refuses it as `state_lost` (section 4). The loss is read from the whole record, since a cut may leave out the fault
   that says it.
 - **`compare-runs`**: `state_lost` on the verdict by side, `left` and `right`, and where
   the runs part in a turn that was short on either side, `state_short` with a sentence. A
@@ -6955,8 +7127,8 @@ is refused too.
   cuts it and never inside a character, because WeaverAgent's replay feeds the recorded
   token after a difference and writes the recorded text. The piece it chose is read from the
   close's `recomputed_text` alone, and `recorded_text` stands in where the record cannot be
-  cut (`weaver-admin-operator-contract` section 8.21). **No agent writes those two yet**, so
-  the tests of them are made up. What is absent has a word for its reason, and no sentence:
+  cut (`weaver-admin-operator-contract` section 8.21). WeaverAgent writes those two since
+  2026-12-30. The tests of them are made up. What is absent has a word for its reason, and no sentence:
   what a person reads is Weaver Web's. **An output is its measurement's only where neither a
   `load` nor a `model.request` stands between them.** One left unmeasured before either is no
   later answer's, whose words are then absent as `no_text`.
@@ -6992,16 +7164,17 @@ to: analysis-a-replay-is-held-to-its-turn
 as of 2026-12-30, in `src/herobench.rs`, on the operator's approval of that day. The driver of
 the game sends the agent its state as a message and takes one action from each reply, so the
 record of the run holds the game. The verb reads those messages, holds no map, asks no server
-and reads nothing the driver keeps. **It is the one verb here that knows a benchmark**: it
+and reads nothing the driver keeps. **It is the one verb here that knows a game**: it
 stands in a file of its own and nothing else reads it. `weaver-analysis-web-contract` section
 2.9 holds the lines.
 
 - **A message is read whole or not at all.** It is what came of the last action, the state,
-  the task, the places, and a fixed block on how to reply, each line of one form and in one
-  order. A turn whose message holds a line of no form is an `other` line, without its text,
+  the task, the places, and a fixed block on how to reply, each line of one form. The parts
+  stand in one order, and the lines of the task on what is made, gathered, bought and worn in
+  any. A turn whose message holds a line of no form is an `other` line, without its text,
   and spoils nothing beside it. The closing message is one line of its own.
 - **The form is named by the digest of the block's fixed lines**, `form` on the `game` line.
-  The two lines of the block's example are free. **The messages carry no version**, since the
+  The two lines of the block's example are free, but the second begins `Action: `. **The messages carry no version**, since the
   agent would read it. A driver with another block writes another form, which is `other` until
   it is taught here. The two are held together by a file of messages that the driver's code
   wrote for a made-up task, `tests/fixtures/herobench-messages.ndjson`, held by its digest.

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::lineage::not_played_on;
+use crate::lineage::can_go_back;
 use crate::lost::is_loss;
 use crate::project::{cut_run, cut_through, distill};
 use crate::record::{Event, value_at};
@@ -79,7 +79,7 @@ impl From<&str> for Refused {
 /// harness writes it after that turn's close, and a flush in the turn owes no
 /// recall by it, so a cut at the close alone would be refused.
 pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Event>, Refused> {
-    not_played_on(events, run)?;
+    can_go_back(events, run)?;
     let through = cut_through(events, run, turn).map_err(|why| why.to_string())?;
     let own: Vec<&Event> = through
         .iter()
@@ -100,7 +100,7 @@ pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Even
 /// The events a replay of the whole of `run` is fed: its prompt, as [`fed`]
 /// finds it, and every event of its own.
 pub fn fed_whole<'a>(events: &'a [Event], run: &str) -> Result<Vec<&'a Event>, Refused> {
-    not_played_on(events, run)?;
+    can_go_back(events, run)?;
     let through = cut_run(events, run).map_err(|why| why.to_string())?;
     let own: Vec<&Event> = through
         .iter()
@@ -383,9 +383,8 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, Refused> {
             // **A state that was lost answers no recall**, so a flush owes none
             // in the turn the fault follows, nor after it. One in an earlier
             // turn still does, where the turn that met the loss asked nothing
-            // too. **The whole record says which turn that was**: what
-            // crosses to the replay may hold no line of a turn that asked
-            // nothing.
+            // too. The replay reads which turn that was off the `turn.closed`
+            // that crosses for each.
             "fault" if is_loss(kind, event.payload.as_deref()) => {
                 state_lost = true;
                 flushed = None;

@@ -86,7 +86,7 @@ pub fn over<'a>(
     turn: u64,
 ) -> Result<(Prepared<'a>, Under), Refusal> {
     // Told before the cut is looked for, and of each run on the way below.
-    crate::lineage::not_played_on(events, run)?;
+    crate::lineage::can_go_back(events, run)?;
     let prefix = cut_through(events, run, turn).map_err(|why| {
         let reason = match why {
             CutRefusal::RunNotHeld(_) => RUN_NOT_HELD,
@@ -130,7 +130,7 @@ pub fn over<'a>(
     let mut under: Vec<(&str, Named)> = Vec::new();
     loop {
         let here = prefix[at].envelope.run.as_str();
-        crate::lineage::not_played_on(events, here)?;
+        crate::lineage::can_go_back(events, here)?;
         let mut last = None;
         for (index, event) in prefix.iter().enumerate() {
             if event.envelope.run != here {
@@ -254,7 +254,7 @@ fn leads_to(
         !reached.iter().any(holds)
     }) {
         let behind = &reached.last().expect("the save point is reached").0;
-        crate::lineage::not_played_on(prefix, behind)?;
+        crate::lineage::can_go_back(prefix, behind)?;
         let load = prefix[..before]
             .iter()
             .position(|event| event.envelope.run == *behind && event.envelope.kind == "load")

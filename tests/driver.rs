@@ -205,8 +205,8 @@ fn no_kind_crosses_past_the_election() {
     }
     assert_eq!(
         project(&parse_record(SOURCE)).len(),
-        12,
-        "one load, the prefix, two turns' messages, requests, outputs and measurements"
+        14,
+        "one load, the prefix, two turns' messages, requests, outputs, measurements and closes"
     );
     // Of an answer the size of its context crosses, and none of its text.
     let output = project(&parse_record(SOURCE))
@@ -311,11 +311,13 @@ fn distillates_leave_in_landing_order() {
             "model.output",
             "model.measurement",
             "message.assistant",
+            "turn.closed",
             "message.user",
             "model.request",
             "model.output",
             "model.measurement",
             "message.assistant",
+            "turn.closed",
         ],
         "the record's own interleaving"
     );
@@ -340,7 +342,7 @@ fn the_seal_is_an_empty_object_on_its_own_line() {
     }
     let text = String::from_utf8(wire).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 14, "opener, twelve distillates, the seal");
+    assert_eq!(lines.len(), 16, "opener, fourteen distillates, the seal");
     assert_eq!(*lines.last().unwrap(), "{}", "the seal's one spelling");
     let opener: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(opener["session"], "s-karl-1", "the election opens the flow");
@@ -830,7 +832,7 @@ fn effective_rules_ignore_only_irrelevant_order_and_the_cut_bounds_evidence() {
         &format!("{first}{changed}"),
         &["--diagnostic", "--as", "diagnostic"],
     );
-    assert_eq!(report["preloaded"], 6);
+    assert_eq!(report["preloaded"], 8);
 }
 
 /// **A record past the bound is refused with a word**, and one that does not
@@ -901,7 +903,8 @@ fn the_report_names_the_selection_that_crossed() {
         {"kind":"flush","paths":["resident_before","resident_after"]},
         {"kind":"elision","paths":["from","to","resident_before","resident_after"]},
         {"kind":"fault","paths":["case"]},
-        {"kind":"recall","paths":["ask","returned","count","seated"]}
+        {"kind":"recall","paths":["ask","returned","count","seated"]},
+        {"kind":"turn.closed","paths":[]}
     ]});
     for (args, mode, destination, election, count) in [
         (vec![], "recorded", "source", recorded.clone(), 2),
@@ -911,7 +914,7 @@ fn the_report_names_the_selection_that_crossed() {
             "diagnostic",
             "diagnostic",
             diagnostic,
-            3,
+            4,
         ),
     ] {
         let (wire, report) = Door::loaded(&selection_record(RAW_RULE, "r-one"), &args);
@@ -2164,8 +2167,8 @@ fn a_chain_through_a_tables_form_run_lands_its_restored_holdings() {
 /// and since #814 the eight refuse and the nine and `routes` alone stand.
 ///
 /// Perturbation: remove each check from `clear::check` and its case is carried
-/// rather than refused; accept the eight again, or refuse `routes` alone, and
-/// that case fails. Watched under each.
+/// rather than refused; accept the eight again, refuse `routes` alone or a last
+/// `queries`, or take `queries` in another place, and that case fails. Watched under each.
 #[test]
 fn a_state_clear_out_of_place_refuses() {
     let good = tables_record(EVERY_KIND);
@@ -2273,6 +2276,23 @@ fn a_state_clear_out_of_place_refuses() {
     let clears = frames_of(&wire, "state.clear");
     assert_eq!(clears.len(), 1);
     assert_eq!(clears[0]["pairs"], serde_json::json!({"tables":["routes"]}));
+    // **Either form may name `queries` after its own tables**, where the schema
+    // declares it, and it crosses as recorded. Nowhere else, and not twice.
+    for form in [&good, &routes_alone] {
+        let with = |tail: &str| form.replace(r#""routes"]"#, &format!(r#""routes",{tail}]"#));
+        let (wire, _) = Door::loaded(&with(r#""queries""#), &[]);
+        let clears = frames_of(&wire, "state.clear");
+        let tables = clears[0]["pairs"]["tables"].as_array().unwrap();
+        assert_eq!(tables[tables.len() - 2..], ["routes", "queries"]);
+        for wrong in [
+            with(r#""queries","queries""#),
+            with(r#""others""#),
+            form.replace(r#""routes"]"#, r#""queries","routes"]"#),
+            form.replace(r#""routes"]"#, r#""queries"]"#),
+        ] {
+            Door::refuses(&wrong, &[], "with queries last or not at all");
+        }
+    }
 }
 
 /// **A `state.write`'s `origin` and `derived_from` cross as the record spells

@@ -113,6 +113,14 @@ pub const ELECTION: &[ElectedKind] = &[
         kind: "recall",
         paths: &["ask", "returned", "count", "seated"],
     },
+    // **A turn's close, its envelope alone** (#79): the replay excuses a
+    // flush in the turn a `state_lost` fault follows, and that turn may have
+    // asked the model nothing. The fault names no turn, so without the close
+    // the replay takes an earlier turn for the one that met the loss.
+    ElectedKind {
+        kind: "turn.closed",
+        paths: &[],
+    },
 ];
 
 /// Why a cut refuses before anything is sent, per Spec section 4: the run

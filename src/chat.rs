@@ -15,7 +15,7 @@
 //! `turn.closed` as they landed, so it is the same from a run's file and from
 //! a bare record, and stands before the run has ended.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 
 use serde::ser::SerializeMap;
@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::changes::{self, Came};
 use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
+use crate::lineage::{Span, overlapping};
 use crate::lost::{Loss, Losses, Short};
 use crate::ran::{self, Ran};
 use crate::record::{Event, value_at};
@@ -276,6 +277,11 @@ const PLAYS_ON: Why = Why {
     reason: crate::lineage::RUN_PLAYS_ON,
     words: "This conversation was cut from another, and it is not yet possible to go back in it.",
 };
+const RUNS_OVERLAP: Why = Why {
+    reason: crate::lineage::RUNS_OVERLAP,
+    words: "This conversation began while another was still open, and the record does not say \
+            whether it was cut from it, so it is not possible to go back in it.",
+};
 const NOT_MEASURED: Why = Why {
     reason: "not_measured",
     words: "The record does not say how unsure the model was here.",
@@ -320,9 +326,9 @@ pub struct Exchange {
     /// absence is no promise: `replay-plan` says that one can work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_replay: Option<Why>,
-    /// Its run plays on from a turn of another.
+    /// Why no turn of its run can be gone back to.
     #[serde(skip)]
-    plays_on: bool,
+    no_way_back: Option<Why>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Box<RawValue>>,
     #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
@@ -507,6 +513,9 @@ struct Run {
     changes: Option<Box<RawValue>>,
     built_from: Option<Box<RawValue>>,
     save_point: Option<Box<RawValue>>,
+    session: Option<String>,
+    /// The places of its first and its last line among all that were read.
+    span: (usize, usize),
 }
 
 /// The conversation, gathered on the drain.
@@ -520,6 +529,8 @@ pub struct Chat {
     pub replay: Option<String>,
     /// The one run and turn asked how unsure the model was in it.
     pub unsure_of: Option<(String, String)>,
+    /// How many lines were read, of all runs.
+    read: usize,
 }
 
 fn digest(text: &str) -> String {
@@ -635,7 +646,7 @@ impl Run {
                         turn_sha256: None,
                         no_mark: None,
                         no_replay: None,
-                        plays_on: false,
+                        no_way_back: None,
                         source: None,
                         loop_name: None,
                         conversation: None,
@@ -953,8 +964,7 @@ impl Exchange {
             (None, false) => Some(NOT_WHOLE),
         };
         let unasked = (self.model_asked == Some(false)).then_some(NOT_ASKED);
-        let plays_on = self.plays_on.then_some(PLAYS_ON);
-        self.no_replay = self.no_mark.or(plays_on).or(unasked);
+        self.no_replay = self.no_mark.or(self.no_way_back).or(unasked);
     }
 
     /// What the close says the reply was, with its text where the turn holds
@@ -1067,6 +1077,17 @@ impl Chat {
         &self.order
     }
 
+    fn span<'a>(&'a self, name: &'a str) -> Span<'a> {
+        let run = &self.runs[name];
+        Span {
+            run: name,
+            session: run.session.as_deref(),
+            first: run.span.0,
+            last: run.span.1,
+            says: run.built_from.is_some(),
+        }
+    }
+
     /// The lines, run after run: each closed with what only its end tells.
     pub fn finish(mut self) -> Vec<Line> {
         // Every prompt text the inputs hold, by its digest, so a run that
@@ -1084,6 +1105,9 @@ impl Chat {
                 }
             }
         }
+        let spans: Vec<Span> = self.order.iter().map(|name| self.span(name)).collect();
+        let overlap = overlapping(&spans).into_iter();
+        let overlap: HashSet<String> = overlap.map(|(run, _)| run.to_owned()).collect();
         let mut lines = Vec::new();
         for name in &self.order {
             let mut run = self.runs.remove(name).expect("an ordered run is held");
@@ -1140,7 +1164,10 @@ impl Chat {
                             held.turn_sha256 = None;
                         }
                         held.open = open == Some(at);
-                        held.plays_on = run.built_from.is_some();
+                        held.no_way_back = match &run.built_from {
+                            Some(_) => Some(PLAYS_ON),
+                            None => overlap.contains(name).then_some(RUNS_OVERLAP),
+                        };
                         held.answer = held.answered();
                         held.judge();
                         let asked = self.unsure_of.as_ref();
@@ -1174,6 +1201,8 @@ impl Reader for Chat {
         if line.kind == "replay.opened" {
             self.replay.get_or_insert_with(|| line.run.clone());
         }
+        self.read += 1;
+        let read = self.read;
         let run = self.runs.entry(line.run.clone()).or_insert_with(|| {
             self.order.push(line.run.clone());
             let opened = Line::Run {
@@ -1197,9 +1226,12 @@ impl Reader for Chat {
             }
             Run {
                 lines,
+                session: line.session.clone(),
+                span: (read, read),
                 ..Run::default()
             }
         });
+        run.span.1 = read;
         let measured = self.unsure_of.as_ref().is_some_and(|(run, turn)| {
             line.kind == "model.measurement" && *run == line.run && line.turn.as_ref() == Some(turn)
         });

@@ -51,6 +51,11 @@ fn rebuilt(files: &[&str], more: &[&str]) -> Result<Vec<(String, u64)>, String> 
     let (wire, said, well) = ask(&[&["preload"], files, &["-"], more].concat());
     if !well {
         assert_eq!(wire, "", "a refusal wrote to the channel");
+        let word: Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+        assert!(
+            word["reason"].is_string(),
+            "a refusal gives its word: {said}"
+        );
         return Err(said);
     }
     let lines: Vec<&str> = wire.lines().collect();
@@ -1034,6 +1039,53 @@ fn a_play_on_that_would_come_out_short_is_refused() {
         let said = rebuilt(&[&file], more).unwrap_err();
         assert!(said.contains(r#""reason":"ask_not_known""#), "{said}");
     }
+}
+
+/// **What is wrong with the ask or with a file has its word too**, per
+/// `weaver-analysis-web-contract` section 2.7, since a page starts this verb.
+///
+/// Perturbation: give any of these the sentence alone, or the word of another,
+/// and this fails.
+#[test]
+fn a_preload_that_never_reached_the_cut_says_its_word() {
+    let scratch = Scratch::new();
+    let record = load("c", &every_kind(), &json!({})) + &turns("c", 2);
+    let whole = scratch.write("whole", &run_file(&record, true));
+    let open = scratch.write("open", &run_file(&record, false));
+    let lost = run_file(&record, true);
+    let lost: String = lost
+        .split_inclusive('\n')
+        .enumerate()
+        .filter(|(at, _)| *at != 3)
+        .map(|(_, line)| line)
+        .collect();
+    let lost = scratch.write("lost", &lost);
+    let nameless = scratch.write("nameless", &record.replace(r#""session":"#, r#""was":"#));
+    let cut = ["--through", "c:1", "--over-save-point"];
+    for (file, more, reason) in [
+        (&open, &cut[..], "not_ended"),
+        (&lost, &cut[..], "other"),
+        (&nameless, &[][..], "record_not_read"),
+        (&whole, &["--through", "c"][..], "ask_not_known"),
+        (&whole, &["--through", "c:x"][..], "ask_not_known"),
+        (&whole, &["--through"][..], "ask_not_known"),
+        (
+            &whole,
+            &["--through", "c:1", "--run", "c"][..],
+            "ask_not_known",
+        ),
+        (&whole, &["--as"][..], "ask_not_known"),
+        (&whole, &["--sideways"][..], "ask_not_known"),
+    ] {
+        let said = rebuilt(&[file], more).unwrap_err();
+        let said: Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(said["reason"], reason, "{more:?}: {said}");
+    }
+    let (_, said, well) = ask(&["preload", &whole]);
+    assert!(
+        !well && said.contains(r#""reason":"ask_not_known""#),
+        "{said}"
+    );
 }
 
 /// **A run that plays on from another is not told as one after a crash**,
