@@ -3682,6 +3682,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
   2026-12-30, watched to fail when the cut's turn is not asked about, when any line of it is
   taken for an ask, when another turn's ask is taken for its own, and when a turn is refused by
   its close.
+- A context that the record does not tell is refused alike by `replay-plan`, `preload
+  --diagnostic` with and without a cut, and `chat`
+  (`a_context_that_is_not_told_is_refused_by_every_verb`, `tests/replay.rs`), as of 2026-12-31,
+  watched to fail when any of them leaves the check out, when a fork with no `flush` passes, and
+  when one is asked of a fork that kept the context or that had nothing to empty.
 - The summary reports the record's identity as spelled: a measurement carrying the
   sentinel crosses as the empty string and one carrying no member crosses absent,
   watched to fail when the reader folds the sentinel into absence, and an absent
@@ -4653,6 +4658,8 @@ others the claim's own section and the comments of its tests do.
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs`, `tests/a_page.rs` |
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
+| `analysis-a-context-not-told-is-refused` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/chat.rs`, `tests/replay.rs` |
+| `analysis-a-fork-is-shown-between-the-turns` | perturbation: `src/chat.rs`, `src/page.rs`, `src/dropped.rs`, `tests/two_open.rs` |
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
 | `analysis-a-game-is-read-from-its-messages` | perturbation: `src/herobench.rs`, `src/main.rs`, `tests/herobench.rs` |
@@ -6485,10 +6492,29 @@ it, and gives a turn as one line. A line's `line` says which it is:
 - **`run`** opens each run: `run`, `session`, `wall_ms` of its first event, and `prompt`.
 - **`exchange`** is one turn, below.
 - **`between`** is a step that landed in no turn, under `step`. A run's `score` is one, with
-  `predicate`, `passed` and `ratio`, as of 2026-12-30.
+  `predicate`, `passed` and `ratio`, as of 2026-12-30. So are the two lines of a fork, below.
 - **`break`** is a break in a run's file at its place, one before the run's first event
   directly after the `run` line. The header's `feeds` alone says one of a file whose events
   named no run.
+
+**A side talk is told in both runs**, as of 2026-12-31. An agent may set its run aside, let a
+person talk on from one of its turns in a run of its own, and then go on (`weaver-trace-Spec`
+section 3). The run that waited holds `fork.opened`, with the side `run` and the `source` it
+was cut from, and `fork.closed`, with the side `run`, the `outcome` and how many lines of its
+record were `lost`. Each is a `between` line, its members spliced. The side run's `run` line has
+`beside`, its `load`'s own: the run that waited. `built_from` stands there as for any run that
+plays on. A `flush` between the two lines says that the fork emptied the model's context, and
+is shown as any other. No agent's record of it has been read yet, so the tests' are made up.
+
+```graph
+node: analysis-a-fork-is-shown-between-the-turns
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-fork-is-shown-between-the-turns
+```
 
 **An exchange carries** `run`, `turn`, `turn_kind` where it is not a loop's (section 5),
 the sequences of its `turn.started` and `turn.closed` as `started` and `closed`, their
@@ -6620,7 +6646,9 @@ the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 `model_asked` is `false`, as `not_asked`, and, as of 2026-12-30, on every turn of a run that
 plays on from another, as `run_plays_on` (section 4). As of 2026-12-31 it stands also on every
 turn of a run that began while another was open and does not say what it is, as `runs_overlap`
-(section 4). Each has the `words` for a person beside its reason. An absent `no_replay` is no
+(section 4). As of the same day it stands on each turn that the model was asked in, or that
+came later, after a context that the record does not tell, as `context_not_known` (section 15).
+Each has the `words` for a person beside its reason. An absent `no_replay` is no
 promise: section 15 judges a replay.
 
 **`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves
@@ -6699,7 +6727,9 @@ it is not known where the gate died with it. An output that its limit of length 
 or a stop, is told so. A row of a change that the record does not hold is told as not
 held, and never as empty. A `reply_end` is told as the answer delivered, or not sent.
 A run with `built_from` is told as cut from another, and not as one after a crash, though
-its `load` names `changes` as well. It says that a person typed a line only of a turn that is a loop's: not of
+its `load` names `changes` as well, and one with `beside` as held while the other waited. A
+fork's two lines are told where they stand, one whose context was kept as a talk that could
+not be opened. It says that a person typed a line only of a turn that is a loop's: not of
 one the system ran for itself, nor of one the record does not settle (section 5).
 A search whose answer the record keeps by digest is not told as finding nothing. The
 rendered prompt with its template's marks is on the lines and not on the page. **Control
@@ -7019,6 +7049,35 @@ than one input up to the turn, since `derive` reads one, one that names no sessi
 an answer past the bound are refused too. **So are needed inputs that hold more together than a
 preload reads** (section 4), as `record_past_bound`: the preload that the plan would name reads
 them whole, whatever its cut.
+
+**A context that the record does not tell is refused in one place**, as of 2026-12-31, by the
+word `context_not_known`: in what a replay is fed, so that `replay-plan` and
+`preload --diagnostic` give one answer, and beforehand in `chat`'s `no_replay` (section 13).
+Until that date the preload passed what the plan refused. A preload with no cut is refused
+where any run of the record is. It goes before the other grounds of this section that a
+record may hold too. There are two such cases:
+
+- **A flush met by a request with no recall between them**, as above.
+- **A fork that took the model's context and says no `flush`.** A replay would feed the turns
+  after it onto the context from before it, which is gone, and `transcript` would count the
+  context's tokens from the wrong place. WeaverAgent writes a `flush` between `fork.opened` and
+  `fork.closed` where the fork emptied it. So the refusal stands where a turn asks the model
+  after `fork.closed`, the run had asked before the fork, since its `load` or its last `flush`,
+  and no `flush` stands between the two lines. **It is not owed where the `outcome` is
+  `context_kept`**, a fork that failed before the context was dropped. A run that ends with the fork,
+  unloaded or dead, asks nothing after it, so nothing is refused. An `outcome` of a word this
+  crate does not know is taken for one that emptied the context. **A lost state excuses the
+  recall and not this.**
+
+```graph
+node: analysis-a-context-not-told-is-refused
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-context-not-told-is-refused
+```
 
 **The bound is on the one answer that feeds the replay**, 16 MiB, and it stands in
 `src/replay.rs` alone. It is WeaverAgent's number and this copy follows it. The size is

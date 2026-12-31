@@ -152,6 +152,19 @@ pub fn preflight<'a>(
                     crate::lineage::can_go_back(events, run)?;
                 }
                 crate::lineage::does_not_say(events, |_| true)?;
+                // Each run by itself, since each had a context of its own.
+                let mut runs: Vec<(&str, Vec<&Event>)> = Vec::new();
+                for event in events {
+                    let run = event.envelope.run.as_str();
+                    match runs.iter_mut().find(|(held, _)| *held == run) {
+                        Some((_, own)) => own.push(event),
+                        None => runs.push((run, vec![event])),
+                    }
+                }
+                for (_, own) in &runs {
+                    crate::replay::context_known(own)
+                        .map_err(|refused| Refusal::of(refused.reason, refused.why))?;
+                }
             }
             (events, None)
         }

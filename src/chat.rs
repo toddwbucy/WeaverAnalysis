@@ -1,5 +1,6 @@
 //! conforms: analysis-chat-reads-exchange-by-exchange
 //! conforms: analysis-turn-digest-is-its-own-lines
+//! conforms: analysis-a-context-not-told-is-refused
 //!
 //! A conversation, one exchange after another over every run given, per
 //! `weaver-analysis-Spec` section 13: what the person typed, what the loop
@@ -27,10 +28,11 @@ use crate::changes::{self, Came};
 use crate::feed::{Break, Kind};
 use crate::input::BreakEntry;
 use crate::lineage::{Span, overlapping};
-use crate::lost::{Loss, Losses, Short};
+use crate::lost::{Loss, Losses, Short, is_loss};
 use crate::ran::{self, Ran};
 use crate::record::{Event, value_at};
 use crate::refusal::Refusal;
+use crate::replay::Context;
 use crate::shown::{self, After, Row};
 use crate::stream::{Reader, Step as Drain};
 use crate::turns::{TurnKind, Turns};
@@ -69,6 +71,8 @@ const SHOWN: &[(&str, &[&str])] = &[
     ("fault", &["case"]),
     ("refusal", &["seam", "asked", "refusal", "case"]),
     ("score", &["predicate", "passed", "ratio"]),
+    ("fork.opened", &["run", "source"]),
+    ("fork.closed", &["run", "outcome", "lost"]),
 ];
 
 /// The members of a changed or a removed row's record.
@@ -282,6 +286,11 @@ const RUNS_OVERLAP: Why = Why {
     words: "This conversation began while another was still open, and the record does not say \
             whether it was cut from it, so it is not possible to go back in it.",
 };
+const CONTEXT_NOT_KNOWN: Why = Why {
+    reason: crate::replay::CONTEXT_NOT_KNOWN,
+    words: "The agent's working memory was emptied, and the record does not say what the model \
+            was shown after that, so it is not possible to go back here.",
+};
 const NOT_MEASURED: Why = Why {
     reason: "not_measured",
     words: "The record does not say how unsure the model was here.",
@@ -329,6 +338,9 @@ pub struct Exchange {
     /// Why no turn of its run can be gone back to.
     #[serde(skip)]
     no_way_back: Option<Why>,
+    /// Up to its close the record does not say what the model was shown.
+    #[serde(skip)]
+    context_lost: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Box<RawValue>>,
     #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
@@ -452,6 +464,10 @@ pub enum Line {
         /// The `load`'s own, where the run plays on from a turn of another.
         #[serde(skip_serializing_if = "Option::is_none")]
         built_from: Option<Box<RawValue>>,
+        /// The `load`'s own, the run whose model a side run used while that run
+        /// stood aside.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        beside: Option<Box<RawValue>>,
         /// The `load`'s own, the digest of the save point the run opened on:
         /// the one that a play-on from this run needs to be there still.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -512,7 +528,9 @@ struct Run {
     losses: Losses,
     changes: Option<Box<RawValue>>,
     built_from: Option<Box<RawValue>>,
+    beside: Option<Box<RawValue>>,
     save_point: Option<Box<RawValue>>,
+    context: Context,
     session: Option<String>,
     /// The places of its first and its last line among all that were read.
     span: (usize, usize),
@@ -608,6 +626,7 @@ impl Run {
             self.changes = self.changes.take().or_else(|| held("changes"));
             let from = "lineage.built_from";
             self.built_from = self.built_from.take().or_else(|| held(from));
+            self.beside = self.beside.take().or_else(|| held("beside"));
             let under = "lineage.save_point";
             self.save_point = self.save_point.take().or_else(|| held(under));
             for line in &mut self.lines {
@@ -647,6 +666,7 @@ impl Run {
                         no_mark: None,
                         no_replay: None,
                         no_way_back: None,
+                        context_lost: false,
                         source: None,
                         loop_name: None,
                         conversation: None,
@@ -680,6 +700,21 @@ impl Run {
             }),
             None => self.open.as_ref().map(|open| open.at),
         };
+        let named = self.context.named().and_then(|turn| self.at.get(turn));
+        let loss = is_loss(&line.kind, payload);
+        let lost = named.copied().filter(|_| loss);
+        self.context
+            .observe(&line.kind, turn, &line.sequence, payload);
+        // What a replay up to a turn is fed ends at its close, but for the loss
+        // that follows it (`replay::fed`).
+        let unknown = self.context.not_known().is_some();
+        if let Some(at) = lost {
+            self.exchange(at).context_lost = unknown;
+        } else if let Some(held) = at.map(|at| self.exchange(at))
+            && held.closed.is_none()
+        {
+            held.context_lost = unknown;
+        }
         if line.kind == "turn.started"
             && let Some(at) = at
         {
@@ -964,7 +999,9 @@ impl Exchange {
             (None, false) => Some(NOT_WHOLE),
         };
         let unasked = (self.model_asked == Some(false)).then_some(NOT_ASKED);
-        self.no_replay = self.no_mark.or(self.no_way_back).or(unasked);
+        let context = self.context_lost.then_some(CONTEXT_NOT_KNOWN);
+        let ground = self.no_mark.or(self.no_way_back);
+        self.no_replay = ground.or(context).or(unasked);
     }
 
     /// What the close says the reply was, with its text where the turn holds
@@ -1140,9 +1177,11 @@ impl Chat {
                         state_lost,
                         changes,
                         built_from,
+                        beside,
                         save_point,
                         ..
                     } => {
+                        *beside = run.beside.take();
                         *save_point = run.save_point.take();
                         *runs_not_held = std::mem::take(&mut lacks);
                         *changes = run.changes.take();
@@ -1214,6 +1253,7 @@ impl Reader for Chat {
                 state_lost: None,
                 changes: None,
                 built_from: None,
+                beside: None,
                 save_point: None,
                 left_out: None,
             };

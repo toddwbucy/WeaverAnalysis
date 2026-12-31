@@ -627,6 +627,32 @@ impl Told {
                     &format!("The agent's working memory was cut back here{sizes}."),
                 );
             }
+            "fork.opened" => {
+                let of = &step["source"]["through"];
+                let of = match of {
+                    Value::Null => "an earlier turn".to_owned(),
+                    turn => format!("turn t-{}", words(turn)),
+                };
+                say(
+                    page,
+                    &format!(
+                        "A side talk was opened here, from {of}. Its name in the record: {}. \
+                         Nothing said in it reached this conversation.",
+                        words(&step["run"])
+                    ),
+                );
+            }
+            "fork.closed" => {
+                let ended = match step["outcome"]["kind"].as_str() {
+                    Some("context_kept") => "The side talk could not be opened.",
+                    _ => "The side talk ended here.",
+                };
+                let lost = match step["lost"].as_u64() {
+                    Some(0) | None => String::new(),
+                    Some(lines) => format!(" Lines of its record that were lost: {lines}."),
+                };
+                say(page, &format!("{ended}{lost}"));
+            }
             "elision" => say(
                 page,
                 "A part of the agent's working memory was removed here.",
@@ -919,6 +945,16 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                              up to there stand in that one."
                         ),
                     );
+                    if !line["beside"].is_null() {
+                        say(
+                            &mut page,
+                            &format!(
+                                "It is a side talk: it was held while the conversation named {} \
+                                 waited.",
+                                words(&line["beside"])
+                            ),
+                        );
+                    }
                 } else if line["changes"]["run"].is_string() {
                     say(
                         &mut page,

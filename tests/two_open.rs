@@ -1,5 +1,6 @@
 //! conforms: analysis-a-side-run-ends-no-run
 //! conforms: analysis-a-run-that-does-not-say-is-refused
+//! conforms: analysis-a-fork-is-shown-between-the-turns
 //!
 //! Two runs of one agent that stand open at once in one record, per
 //! `weaver-analysis-Spec` section 4: the agent's own run, and one cut from it
@@ -612,7 +613,8 @@ fn forked(own: &[String], emptied: bool) -> Vec<String> {
         let recall = json!({"ask": {"verb": "recall"}, "returned": []});
         events.insert(asking, event("recall", json!("t-3"), recall));
     }
-    let closed = json!({"run": SIDE, "outcome": {"kind": "certified"}, "lost": 2});
+    let outcome = if emptied { "certified" } else { "context_kept" };
+    let closed = json!({"run": SIDE, "outcome": {"kind": outcome}, "lost": 2});
     let mut fork = vec![
         event(
             "fork.opened",
@@ -634,12 +636,14 @@ fn forked(own: &[String], emptied: bool) -> Vec<String> {
 }
 
 /// **A fork's two lines change nothing of the run they stand in.** Each verb
-/// says what it says without them, and names them as passed over. A rebuild
+/// says what it says without them. `chat` alone shows them, each on a line of
+/// its own between the turns, with its members as the record spells them. A rebuild
 /// alone carries them, as it carries every line. That the context was emptied is
 /// the `flush`'s to say, and a replay carries that.
 ///
-/// Perturbation: read `fork.closed` as a flush or as the end of the run, or leave
-/// out a flush that stands under no turn, and this fails.
+/// Perturbation: read `fork.closed` as a flush or as the end of the run, drop
+/// `source`, `outcome` or `lost` from its step, leave the two out of the kinds
+/// that are known, or leave out a flush that stands under no turn, and this fails.
 #[test]
 fn a_fork_leaves_the_run_it_stands_in_as_it_was() {
     let [seed, own, _] = made();
@@ -647,9 +651,10 @@ fn a_fork_leaves_the_run_it_stands_in_as_it_was() {
     let seed = scratch.write("seed", &seed);
     for emptied in [true, false] {
         let with = forked(&own, emptied);
-        let is_fork = |line: &&String| line.contains(r#""kind":"fork."#);
-        assert_eq!(with.iter().filter(is_fork).count(), 2);
-        let without: Vec<String> = with.iter().filter(|l| !is_fork(l)).cloned().collect();
+        let is_fork_line = |line: &str| line.contains(r#""kind":"fork."#);
+        assert_eq!(with.iter().filter(|l| is_fork_line(l)).count(), 2);
+        let without = with.iter().filter(|l| !is_fork_line(l));
+        let without: Vec<String> = without.cloned().collect();
         // The one record or the other in the same file, whose name is answered.
         let own_file = scratch.write("own", &with);
         let marked = [
@@ -685,9 +690,33 @@ fn a_fork_leaves_the_run_it_stands_in_as_it_was() {
             };
             let ((mut said, named), (due, unnamed)) = (read(&with), read(&without));
             assert_eq!(due.0, verb != "herobench", "{verb} {more:?}: {due:?}");
-            assert!(!unnamed.contains("fork."));
-            for kind in ["fork.opened ", "fork.closed "] {
-                assert_eq!(named.contains(kind), due.0, "{verb} {more:?}: {named}");
+            assert!(!unnamed.contains("fork.") && !named.contains("fork."));
+            if verb == "chat" {
+                let is_fork = |line: &Value| {
+                    let kind = line["step"]["kind"].as_str().unwrap_or_default();
+                    kind.starts_with("fork.")
+                };
+                let shown: Vec<Value> = said.1.iter().filter(|l| is_fork(l)).cloned().collect();
+                said.1.retain(|line| !is_fork(line));
+                let at = with.iter().position(|line| is_fork_line(line)).unwrap();
+                let outcome = if emptied { "certified" } else { "context_kept" };
+                let line = |step: Value| {
+                    json!({"line": "between", "run": OWN, "wall_ms": 1_797_758_101_000_u64,
+                        "step": step})
+                };
+                let source = json!({"session": "s", "run": OWN, "through": 1});
+                let due = [
+                    line(
+                        json!({"kind": "fork.opened", "sequence": at.to_string(), "run": SIDE,
+                        "source": source}),
+                    ),
+                    line(json!({"kind": "fork.closed", "run": SIDE, "lost": 2,
+                        "sequence": (at + 1 + usize::from(emptied)).to_string(),
+                        "outcome": {"kind": outcome}})),
+                ];
+                // One turn alone is given with the `run` line and no other.
+                let due = if more.is_empty() { &due[..] } else { &[] };
+                assert_eq!(shown, due);
             }
             if verb == "preload" && !more.contains(&"--diagnostic") {
                 let before = said.1.len();
@@ -720,7 +749,7 @@ fn a_fork_leaves_the_run_it_stands_in_as_it_was() {
 /// of a run that was unloaded. A turn whose end was lost has not ended.
 ///
 /// Perturbation: ask for the `unload` before a turn is marked or a rebuild goes
-/// by the run, take the run for one that a crash ended, or let a side run be
+/// by the run, drop `beside` from its `run` line, take the run for one that a crash ended, or let a side run be
 /// replayed, and this fails.
 #[test]
 fn a_side_run_with_no_unload_is_read_as_far_as_it_goes() {
@@ -763,11 +792,22 @@ fn a_side_run_with_no_unload_is_read_as_far_as_it_goes() {
         let read = |record: &str| ask_apart(verb, &[&seed, &own, record], more);
         let (due, unnamed) = read(&today);
         for record in [&whole, &lost] {
-            let (said, named) = read(record);
+            let (mut said, named) = read(record);
+            // `chat` says on the side run's line whose model it used.
+            let mut told = 0;
+            for line in said.1.iter_mut().filter(|line| line["line"] == "run") {
+                if let Some(beside) = line.as_object_mut().unwrap().remove("beside") {
+                    assert_eq!((&line["run"], beside), (&json!(SIDE), json!(OWN)));
+                    told += 1;
+                }
+            }
+            assert_eq!(
+                told,
+                usize::from(["chat", "branch"].contains(&verb)),
+                "{verb}"
+            );
             assert_eq!(said, due, "{verb} {more:?}");
-            let more = "load payload.beside\n";
-            assert_eq!(named.replace(more, ""), unnamed, "{verb}");
-            assert_eq!(named.contains(more), due.0, "{verb}");
+            assert_eq!(named, unnamed, "{verb}");
         }
         let refused = more == replay.as_slice() || more == over.as_slice();
         assert_eq!(due.0, !refused, "{verb} {more:?}: {due:?}");
@@ -789,4 +829,41 @@ fn a_side_run_with_no_unload_is_read_as_far_as_it_goes() {
     ];
     let ((marked, _, why), _) = ask_apart("mark", &[&seed, &own, &torn], &last);
     assert_eq!((marked, &why[0]["reason"]), (false, &json!("not_ended")));
+}
+
+/// **The page for a person says of a fork what the record says**: where it was
+/// taken, what it is named and what was lost of its record, and on the side
+/// talk's own heading that another waited for it.
+///
+/// Perturbation: say of a kept context that the talk ended, or leave out the
+/// lines that were lost or the run that waited, and this fails.
+#[test]
+fn the_text_page_tells_of_a_fork() {
+    let [seed, own, side] = made();
+    let scratch = Scratch::new("told");
+    let seed = scratch.write("seed", &seed);
+    let mut load: Value = serde_json::from_str(&side[0]).unwrap();
+    load["payload"]["beside"] = json!(OWN);
+    let side = scratch.write("side", &[&[format!("{load}\n")], &side[1..]].concat());
+    for emptied in [true, false] {
+        let own = scratch.write("own", &forked(&own, emptied));
+        let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+            .args(["chat", &seed, &own, &side, "--text"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let page = String::from_utf8(out.stdout).unwrap();
+        let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+        let ended = match emptied {
+            true => "The side talk ended here.",
+            false => "The side talk could not be opened.",
+        };
+        for said in [
+            &format!("A side talk was opened here, from turn t-1. Its name in the record: {SIDE}."),
+            &format!("{ended} Lines of its record that were lost: 2."),
+            &format!("it was held while the conversation named {OWN} waited."),
+        ] {
+            assert_eq!(page.matches(said.as_str()).count(), 1, "{said}: {page}");
+        }
+    }
 }
