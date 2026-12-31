@@ -510,8 +510,8 @@ impl Unembedding {
     /// Spec section 5: every row's sum still runs in one thread in one
     /// order, so the logits are the single-thread reading's to the bit, and
     /// the exactness the compare rests on is untouched. The standard
-    /// library's scoped threads, because the dependency set is four crates
-    /// and this is not a reason to make it five.
+    /// library's scoped threads, because the dependency set is five crates
+    /// and this is not a reason to make it six.
     pub fn logits_with_workers(&self, residual: &[f32], workers: usize) -> Option<Vec<f32>> {
         let normalized = self.normalized(residual)?;
         let mut logits = vec![0.0f32; self.vocabulary];
