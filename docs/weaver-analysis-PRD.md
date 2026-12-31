@@ -73,9 +73,9 @@ sets a play-on beside its run, and `herobench` reads a game (Spec sections 13 to
 
 `weaver-analysis` is **the diagnostic consumer**, a crate outside the agent boundary
 standing in the structural position Weaver Web stands in. It holds both ends of a replay
-and the agent holds neither: it reads a finished record Weaver Web hands it, preloads it
-through the state member's second door, and reads the diagnostic-trace the run produces
-from Weaver Web's store, as the run's file Weaver Web passes it, per section 3.
+and the agent holds neither: it reads a finished record Weaver Web hands it, writes the
+preload that Weaver Web carries on to the agent, and reads the diagnostic-trace the run
+produces from Weaver Web's store, as the run's file Weaver Web passes it, per section 3.
 Everything downstream of the record is here - the fitting, the projection, the layer
 trajectory, the artifact store, and the reading.
 
@@ -470,9 +470,9 @@ the agent's boundary.
   this crate's Spec settles about it is only the order it consumes outcomes in,
   requiring a certified null pass before any reading downstream.
 - **What the emission to `weaver-web` is for, answered 2026-12-30.** It gives a
-  person what this crate read from a finished record: what happened in a
-  conversation, and what a replay of it showed. Weaver Web reads it and builds
-  every page from it, and this crate has no front end. The emission never says
+  person what this crate read from a record: what happened in a conversation, what
+  a replay of it showed, and what came of playing on from it. Weaver Web reads it
+  and builds every page from it, and this crate has no front end. The emission never says
   more than the record holds and never changes a record, and
   `weaver-analysis-web-contract` is all that the two share, so either can be
   replaced without the other.
