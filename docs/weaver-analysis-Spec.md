@@ -1331,11 +1331,9 @@ and refuses `--sink` by name.
 **Two more refuse as of 2026-12-31:**
 - `--out` naming the record itself, by its path, by another path to it, by a link of either
   kind, or as the file on standard input. The declaration was written over the record;
-- a run that plays on from a turn of another, whole or cut, by the word `run_plays_on` and the
-  check of section 4, since `preload --diagnostic` refuses to feed it.
-
-**A run that may play on and does not say so is still declared**, where `preload` refuses
-it by `runs_overlap`: whether `derive` asks that too is not ruled.
+- a run that no replay goes back into, whole or cut, by the check of section 4 and its words,
+  since `preload --diagnostic` refuses to feed it: `run_plays_on`, and `runs_overlap` for one
+  that began inside another run and does not say what it is.
 
 `binding-kind` is
 `diagnostic` by construction and `tool-set` takes the empty list - the fixed values
@@ -4185,7 +4183,8 @@ trace dependency, rather than through a new link from this crate.
   record, watched to fail when the paths are compared as given, when the device and the
   inode are left out, and when standard input is not asked; a run that plays on, watched to
   fail when it is not asked, when it is asked of a cut or of a whole run alone, and when a
-  `null` is taken for a run; and an option as the session of `preload --as`, watched to fail
+  `null` is taken for a run; a run that began inside another (`tests/replay.rs`), watched to
+  fail when it is not asked and when the drain keeps no line that shows it; and an option as the session of `preload --as`, watched to fail
   when any word is taken.
 - Selection report: mode, source and destination, effective rule, count, and seal
   match the invocation and sent projection. Removing or falsifying any member must
