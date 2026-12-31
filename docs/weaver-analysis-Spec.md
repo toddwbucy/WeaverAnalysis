@@ -1525,7 +1525,9 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   landed over its save point, and the walk follows that. Where it names none, and the record
   does not show that it was cut where its save point stands, the turns between the two would be
   missing, and the rebuild refuses with `run_plays_on`. It is so for a run that went on from it
-  after a crash too. **No agent has written the member yet**, so every record of it here is
+  after a crash too. **An agent's own play-on was read on 2026-12-31**: its `load` holds the
+  member and `changes`, and the rebuild ended with the agent's own last run, named the play-on
+  under `runs_played_on`, and held nothing of its changed line. The records of the tests are
   made up.
 - **Two runs of one agent may stand open at once in one record**, as of 2026-12-31: the
   agent's own, and one that was cut from it while it goes on. Each is read by its own name, as
@@ -1624,7 +1626,10 @@ file from before it is asked for, but in the one case below. `src/over.rs` holds
 
 Read on 2026-12-30 on a real run that had been killed: through its last whole turn the
 stream held as many lines, and ended at the same sequence, as the next `load` says of the
-changes it landed. No agent plays on yet, and the records of the tests are made up.
+changes it landed. On 2026-12-31 the two streams were held against an agent's own play-on: the
+`from_sha256` of the report is the one that the run's `replay.changed` holds, and the stream
+held as many events, and ended at the same sequence, as its `load` says of the changes it
+landed. The records of the tests are made up.
 
 ```graph
 node: analysis-a-play-on-lands-over-its-save-point
@@ -6703,7 +6708,8 @@ after it stand the lines that `chat` gives of the two, the first run's before th
   may answer otherwise, so a page has it to say.
 
 It does not say that the changed line did what follows: a model draws, and only the same line
-played again shows what chance does. No agent plays on yet, so the tests' records are made up.
+played again shows what chance does. An agent's own play-on was read beside its source on
+2026-12-31. The tests' records are made up.
 
 ```graph
 node: analysis-branch-calls-nothing-a-difference

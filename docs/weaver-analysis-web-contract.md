@@ -868,7 +868,8 @@ run's before the second's:
 **A page may not call an answer after the changed line a difference or a fault, nor say that
 the line caused it**: a model draws, and the same line played again shows what chance does.
 Two words of a refusal are this ask's, `plays_on_from_none` and `other_session` (below), and
-`run_not_held` stands where either run was not given. No agent plays on yet.
+`run_not_held` stands where either run was not given. An agent's own play-on was read by this
+ask on 2026-12-31.
 
 **`mark-kinds` says which marks there are**, in the order a page shows them. Each line's
 `line` is `mark_kind`:
@@ -1480,7 +1481,7 @@ of the whole stream it wrote to standard output.
 cut the named run at that turn and played on from there**, so the run is no part of the
 agent's own line of runs, and a page must show it apart. **Such a run's `load` holds `changes`
 too, with no crash behind them**, so a page that finds `built_from` says nothing of a crash.
-Its absence means a run of the agent's own. No agent writes it yet.
+Its absence means a run of the agent's own. An agent's own record of it was read on 2026-12-31.
 
 **So is `save_point` on the same line, as of 2026-12-30**: the digest of the save point that the
 run opened on, as its `load` spelled it. A play-on from the run needs that save point to be
