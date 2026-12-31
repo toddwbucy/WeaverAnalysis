@@ -704,6 +704,10 @@ refused, with its lines written.
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
   `tables_carried`, `run_plays_on`, `run_not_held`, `turn_not_held`, `not_ended`,
   `ask_not_known`, or `other`.
+- **Every refusal of `preload` has a `reason`, as of 2026-12-31.** Beside the words above, a file
+  with no `end` for its run is `not_ended`, a line lost in a file is `other`, and a cut or an option
+  that this program does not know is `ask_not_known`. Until that date these three gave the
+  sentence alone, and the clause above did not say so.
 - **The same report's `change` names what a play-on changes, added 2026-12-30**: `at`, the
   number of the turn after the cut, and `from_sha256`, the digest of the source's own message of
   that turn, over its text's UTF-8 bytes. It is `null` where the source holds no later turn, or

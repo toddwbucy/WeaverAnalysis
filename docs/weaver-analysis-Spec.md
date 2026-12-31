@@ -3232,7 +3232,8 @@ to: analysis-a-build-names-its-commit
 **A refused ask says why by a fixed word beside its sentence**, as of 2026-12-30, in
 `src/refusal.rs`: `reason` on the line of `analysis_refusal`, from the closed list that
 `weaver-analysis-web-contract` section 2.8 holds. It is given by `mark-kinds`, `chat`, `mark`,
-`marks`, `replay-plan` and `replay-result`, the asks of a page, and by the program where it
+`marks`, `replay-plan` and `replay-result`, the asks of a page, by `preload` for each of its
+refusals as of 2026-12-31, by `compare` for a record it cannot read, and by the program where it
 knows no such verb. A run or a turn that is not held, and a turn that takes no mark, have the
 words that a refused mark has (section 14). **A line of a marks file is `marks_line_not_known`
 only where its member or its mark is unknown**, which a later version alone writes. A line

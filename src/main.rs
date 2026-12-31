@@ -599,10 +599,9 @@ fn devices_of(value: &str) -> Result<Vec<u32>, String> {
 /// projecting the record through the named run or turn and the rename landing it under
 /// another session name, both refusing before anything is written.
 fn run_preload(rest: &[String]) -> std::process::ExitCode {
-    let refused = |why: String| {
-        eprintln!("{}", serde_json::json!({"analysis_refusal": why}));
-        std::process::ExitCode::FAILURE
-    };
+    // **Every refusal here has its `reason`**, as `weaver-analysis-web-contract`
+    // section 2.7 says as of 2026-12-31: a page starts this verb to play on.
+    let usage = |why: String| refuse(Refusal::ask(why));
     let mut positionals: Vec<&str> = Vec::new();
     let [mut diagnostic, mut over_save_point] = [false; 2];
     let mut cut: Option<(String, Option<u64>)> = None;
@@ -614,17 +613,17 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
             "--over-save-point" if !over_save_point => over_save_point = true,
             option @ ("--through" | "--run") if cut.is_none() => match cut_of(option, it.next()) {
                 Ok(picked) => cut = Some(picked),
-                Err(why) => return refused(why),
+                Err(why) => return usage(why),
             },
-            "--through" | "--run" => return refused(ONE_CUT.to_string()),
+            "--through" | "--run" => return usage(ONE_CUT.to_string()),
             "--as" if as_session.is_none() => {
                 let Some(name) = it.next() else {
-                    return refused("--as takes <session>".to_string());
+                    return usage("--as takes <session>".to_string());
                 };
                 as_session = Some(name.clone());
             }
             other if other.starts_with("--") => {
-                return refused(format!("unknown or repeated preload option {other}"));
+                return usage(format!("unknown or repeated preload option {other}"));
             }
             other => positionals.push(other),
         }
@@ -636,7 +635,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     // per `weaver-analysis-Spec` section 1 as of 2026-12-21: a session's runs
     // lie in several run files, read in feed order as one record.
     let (Some((&"-", traces)), false) = (positionals.split_last(), positionals.len() < 2) else {
-        return refused(
+        return usage(
             "preload takes <trace>... - [--run <run>|--through <run>:<turn>] [--as <session>] [--diagnostic|--over-save-point], and writes its stream to standard output".to_string(),
         );
     };
@@ -666,7 +665,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
     if let Some(why) =
         weaver_analysis::input::refusal(wholes.iter().map(|whole| &whole.entry), "preload", false)
     {
-        return refused(why);
+        return refuse(why.into());
     }
     let feeds: Vec<weaver_analysis::input::FeedsEntry> = wholes
         .iter()
@@ -712,7 +711,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                  say so, given between the two"
             );
         }
-        return refused(why);
+        return refuse(Refusal::of("not_ended", why));
     }
     let inputs = wholes_read(&wholes);
     // **A record whose events hold no `session` is refused for that**, per
@@ -724,7 +723,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         let lines = wholes.iter().flat_map(|whole| whole.text.lines());
         lines.for_each(|line| held.line(line));
         if let Some(why) = held.none_read("preload") {
-            return refused(why);
+            return refuse(Refusal::record(why));
         }
     }
     let (plan, under) = if let Some((run, turn)) = over_at {
@@ -836,13 +835,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
         }
         // A reader that closed early ends this verb as it ends every verb.
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(141),
-        Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"analysis_refusal": format!("the preload died: {error}")})
-            );
-            std::process::ExitCode::FAILURE
-        }
+        Err(error) => refuse(format!("the preload died: {error}").into()),
     }
 }
 
