@@ -3061,3 +3061,173 @@ fn a_capture_that_lost_a_column_is_compared_with_nothing() {
         }
     }
 }
+
+/// `lens` over one drawn token whose layer 0, which the lens reads as it is, and
+/// final layer are given, in the model of [`sharded_model`], whose three tokens
+/// score `x`, `y` and `x + y` of a column.
+fn control_over(
+    scratch: &Scratch,
+    [layer, column]: [&str; 2],
+    token: u32,
+    more: &[&str],
+) -> std::process::Output {
+    let (model, lens) = sharded_model(&scratch.0);
+    safetensors_file(&lens, &[("0", vec![2, 2], vec![1.0, 0.0, 0.0, 1.0])]);
+    let line = |sequence: u32, turn: &str, kind: &str, payload: &str| {
+        format!(
+            r#"{{"session":"s","run":"r",{turn}"sequence":"{sequence}","kind":"{kind}","payload":{payload}}}"#
+        ) + "\n"
+    };
+    let turn = r#""turn":"t-1","#;
+    let record = [
+        line(0, "", "replay.opened", r#"{"reader_elected":true}"#),
+        line(
+            1,
+            turn,
+            "residual.column",
+            &format!(r#"{{"position":3,"values":[{layer},{column}]}}"#),
+        ),
+        line(
+            2,
+            turn,
+            "model.measurement",
+            &format!(r#"{{"output_tokens":[{token}]}}"#),
+        ),
+        line(
+            3,
+            "",
+            "replay.closed",
+            r#"{"outcome":{"kind":"certified"}}"#,
+        ),
+    ];
+    let capture = scratch.0.join("capture");
+    std::fs::write(&capture, record.concat()).expect("a capture written");
+    std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .arg("lens")
+        .arg(&capture)
+        .arg("--lens")
+        .arg(&lens)
+        .arg("--weights")
+        .arg(&model)
+        .args(["--layers", "0"])
+        .args(more)
+        .output()
+        .expect("the binary runs")
+}
+
+/// The control's line and what standard error held.
+fn control_said(out: &std::process::Output) -> (serde_json::Value, String) {
+    let said = String::from_utf8_lossy(&out.stdout);
+    let first = said.lines().next().map(serde_json::from_str);
+    (
+        first.map_or(serde_json::Value::Null, |line| line.expect("a line")),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// **The control does not pass by a tie**, per `weaver-analysis-Spec` section 5
+/// as of 2026-12-31: a token ranks behind every other that scores as it does. A
+/// final column of zeros scores every token alike, and each token drawn was the
+/// first by it.
+///
+/// Perturbation: rank by the scores above it alone, and this fails.
+#[test]
+fn a_tie_is_no_first_place_in_the_control() {
+    // Scores 1, 2 and 3, then 1, 0 and 1, then none above another.
+    for (name, column, top1) in [
+        ("apart", "[1.0,2.0]", [0, 0, 1]),
+        ("two", "[1.0,0.0]", [0, 0, 0]),
+        ("zeros", "[0.0,0.0]", [0, 0, 0]),
+    ] {
+        for (token, first) in top1.into_iter().enumerate() {
+            let scratch = Scratch::new(&format!("tie-{name}-{token}"));
+            let out = control_over(
+                &scratch,
+                ["[0.5,0.25]", column],
+                token as u32,
+                &["--min-top5", "0"],
+            );
+            let (control, stderr) = control_said(&out);
+            assert_eq!(control["top1"], first, "{name} {token}: {stderr}");
+        }
+    }
+}
+
+/// **A column whose scores are no finite numbers is not read**: the control
+/// refuses over it, and a layer of it is named as skipped. Every comparison with
+/// such a score is false, so each token drawn was the first by it. JSON holds
+/// `1e39`, which is past an `f32`, and the square of `1e30` is.
+///
+/// Perturbations: leave either check out, of the column's square or of the
+/// scores, or read the layer all the same, and this fails.
+#[test]
+fn a_score_that_is_no_number_is_not_ranked() {
+    for (name, column) in [("past", "[1e39,1.0]"), ("square", "[1e30,1.0]")] {
+        let scratch = Scratch::new(&format!("no-number-{name}"));
+        let out = control_over(&scratch, ["[0.5,0.25]", column], 0, &["--min-top5", "0"]);
+        let (control, stderr) = control_said(&out);
+        assert!(!out.status.success() && control.is_null(), "{control}");
+        assert!(
+            stderr.contains("the final layer at position 3 gives no finite score"),
+            "{stderr}"
+        );
+    }
+
+    // The same column at the layer that is read: there is no reading of it.
+    for (layer, reads) in [("[1.0,2.0]", true), ("[1e30,1.0]", false)] {
+        let scratch = Scratch::new(&format!("no-number-layer-{reads}"));
+        let out = control_over(&scratch, [layer, "[1.0,2.0]"], 2, &["--min-top5", "0"]);
+        let (_, stderr) = control_said(&out);
+        assert_eq!(out.status.success(), reads, "{stderr}");
+        let none = stderr.contains("no requested layer reads at position 3");
+        assert_eq!(none, !reads, "{stderr}");
+    }
+
+    // A head that holds no number gives none, whatever the column.
+    let head = Scratch::new("no-number-head");
+    let path = head.0.join("model.safetensors");
+    let tensors = |bad: f32| {
+        [
+            ("lm_head.weight", vec![2, 2], vec![1.0, 0.0, bad, 1.0]),
+            ("model.norm.weight", vec![2], vec![1.0, 1.0]),
+        ]
+    };
+    for (bad, reads) in [(0.5, true), (f32::NAN, false), (f32::INFINITY, false)] {
+        safetensors_file(&path, &tensors(bad));
+        let unembedding = weaver_analysis::Unembedding::open(&path, 1e-6).expect("opens");
+        assert_eq!(unembedding.logits(&[1.0, 2.0]).is_some(), reads, "{bad}");
+    }
+}
+
+/// **The control's bar is a rate**, from 0 to 1. No rate is below one that is no
+/// number, so the control passed whatever it found.
+///
+/// Perturbation: take any number that parses, and this fails.
+#[test]
+fn the_control_s_bar_is_a_rate() {
+    for bar in ["nan", "inf", "-0.1", "1.1", "x"] {
+        let scratch = Scratch::new(&format!("bar-{bar}"));
+        let out = control_over(
+            &scratch,
+            ["[0.5,0.25]", "[1.0,2.0]"],
+            2,
+            &["--min-top5", bar],
+        );
+        let (control, stderr) = control_said(&out);
+        assert!(!out.status.success() && control.is_null(), "{bar}");
+        assert!(
+            stderr.contains("--min-top5 is not a rate"),
+            "{bar}: {stderr}"
+        );
+    }
+    for bar in ["0", "1"] {
+        let scratch = Scratch::new(&format!("bar-{bar}"));
+        let out = control_over(
+            &scratch,
+            ["[0.5,0.25]", "[1.0,2.0]"],
+            2,
+            &["--min-top5", bar],
+        );
+        assert!(out.status.success(), "{bar}: {out:?}");
+    }
+}

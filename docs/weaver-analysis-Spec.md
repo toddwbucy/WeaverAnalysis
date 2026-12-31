@@ -1941,6 +1941,15 @@ trajectory printed over an unestablished pairing is a picture of an
 unknown alignment. This is the no-reading-from-an-uncertified-replay rule
 one level down, and it is the crate's own bar rather than the record's.
 
+**The control passes only on scores that tell the tokens apart**, as of 2026-12-31:
+- **a tie counts against the drawn token.** It ranks behind each other token that scores as
+  it does. A final column of zeros scores all alike, and every token drawn was the first;
+- **a column that gives a score that is no finite number is not read.** The control refuses
+  and names the position, and a layer of it is under `skipped_layers`. Each comparison with
+  such a score is false, so there too every token was the first. A value of `1e30` is enough,
+  since its square is past an `f32`;
+- **`--min-top5` is a rate from 0 to 1.** `nan` was taken, and no rate is below it.
+
 ```graph
 node: analysis-control-gates-the-reading
 kind: assertion
