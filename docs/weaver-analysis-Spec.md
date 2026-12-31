@@ -1999,6 +1999,33 @@ from: weaver-analysis
 to: analysis-captures-compare-exactly
 ```
 
+**`compare` gives no verdict over what is no capture, as of 2026-12-31**, since an identical
+one licenses the discard. The refusal is `incomparable`, names the left or the right capture,
+and stands before the loop, the member and every value:
+- **a replay that did not close certified**: one that closed abandoned or diverged, or with an
+  outcome that does not read, one that never closed, and one whose opening the record does not
+  hold. The refusal says which. Until that date `compare` read no close, against section 3,
+  by which a record is a capture only where its bracket closed certified, and against the
+  gate above;
+- **the columns of two runs.** A column is kept by its turn and position, so a second run's
+  took the place of the first's, and two files whose first runs differed were identical;
+- **two columns at one position of one turn**, for the same reason, in one run too.
+
+Where the capture's source is given, the tie is asked first (below), so an outcome that this
+program does not know is `source_differs` there. **A record that holds no part of a replay has
+no close to ask**, and is compared as before by its own `load`: an older record of columns, and
+none that a replay writes today.
+
+```graph
+node: analysis-only-a-capture-is-compared
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-only-a-capture-is-compared
+```
+
 **What composed a capture is read from the run it replayed, as of 2026-12-31**, in
 `src/source.rs`. A replay's record holds no `load` (`weaver-diagnostic-Spec` section 3.2), and
 the rule below asks one, so until that date `compare` refused every capture of a real agent as
@@ -2555,7 +2582,7 @@ first. Runs whose paired generations all agree and whose counts differ refuse, n
 both counts and the agreeing prefix. A
 generation measured with entropies on one side only refuses, as do runs that measured
 no entropy at all, and a run with a late or second `load`. A diagnostic record refuses: it
-compares under `compare`, which reads no bracket's close. `read` says that. `compare-runs` answers as `compare` does: identical on the standard
+compares under `compare`, where its replay closed certified. `read` says that. `compare-runs` answers as `compare` does: identical on the standard
 output with status 0, a divergence on the standard output with status 1, and a
 refusal on the standard error with status 1.
 
@@ -4688,6 +4715,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-captures-compare-exactly` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-compare-refuses-across-loops-and-members` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-a-capture-is-tied-to-its-source` | perturbation: `src/source.rs`, `src/main.rs`, `tests/sources.rs` |
+| `analysis-only-a-capture-is-compared` | perturbation: `src/capture.rs`, `tests/sources.rs` |
 | `analysis-reading-drains-within-a-turn` | perturbation: `src/stream.rs`, `src/capture.rs`, `src/reading.rs`, `src/declare.rs`, `src/input.rs`, `tests/stream.rs`, `tests/drained.rs` |
 | `analysis-signals-keep-absence` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-residency` | perturbation: `src/signals.rs`, `tests/stream.rs` |
