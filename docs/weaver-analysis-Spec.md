@@ -1327,6 +1327,16 @@ table is written**: the agent's trace streams out of its admin service to Weaver
 the declaration grammar dropped the table, and admin refuses a declaration naming it
 (WeaverAgent act S, on its main since 2026-12-19). `derive` takes no sink argument
 and refuses `--sink` by name.
+
+**Two more refuse as of 2026-12-31:**
+- `--out` naming the record itself, by its path, by another path to it, by a link of either
+  kind, or as the file on standard input. The declaration was written over the record;
+- a run that plays on from a turn of another, whole or cut, by the word `run_plays_on` and the
+  check of section 4, since `preload --diagnostic` refuses to feed it.
+
+**A run that may play on and does not say so is still declared**, where `preload` refuses
+it by `runs_overlap`: whether `derive` asks that too is not ruled.
+
 `binding-kind` is
 `diagnostic` by construction and `tool-set` takes the empty list - the fixed values
 for members the record does not carry and a run under this binding never reads,
@@ -1870,7 +1880,10 @@ per apex section 8, so what this crate elects is the order it consumes outcomes 
 `read` takes a null pass's outcome first, and where no certified null pass stands in the
 record it produces nothing regardless of what a reader pass beside it reported. **`signals`
 and `lens` gate on the close of the bracket they read alone**, and do not ask that a null pass
-stands. So whoever wants the rule whole runs `read` first. **A readout from an uncertified replay is a
+stands. So whoever wants the rule whole runs `read` first. **A null pass is one whose opening
+says `reader_elected` is `false`**, as of 2026-12-31. One that leaves the member out, or holds
+no boolean there, was taken for the null pass until that date. It is none, and `read` gives it
+as `null` beside a null pass that stands. **A readout from an uncertified replay is a
 picture of an unknown run**, per `weaver-diagnostic-PRD` section 4, and the gate is
 this crate's half of that rule.
 
@@ -3730,7 +3743,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
   kind that is no string is read otherwise than before.
 - The null replay gates the rest: a reader pass's outcome produces nothing where no
   certified null pass stands in the record, watched to fail when the ordering is
-  removed.
+  removed, and when an opening that does not say `reader_elected` as a boolean is taken
+  for the null pass (as of 2026-12-31).
 - The summary reports the residency: a generation's resident count is the one
   `model.output` carried, watched to fail when the reader derives it from the
   previous closing count and the delta, which the first generation refutes.
@@ -4151,6 +4165,12 @@ trace dependency, rather than through a new link from this crate.
   while keeping source evidence unchanged. Dropping the rename or accepting an invalid
   destination must fail. A comparison of derive and preload destinations remains
   owed: the derive test reads its stdout alone.
+- What `derive` and `preload` refuse as of 2026-12-31 (`tests/driver.rs`): `--out` over the
+  record, watched to fail when the paths are compared as given, when the device and the
+  inode are left out, and when standard input is not asked; a run that plays on, watched to
+  fail when it is not asked, when it is asked of a cut or of a whole run alone, and when a
+  `null` is taken for a run; and an option as the session of `preload --as`, watched to fail
+  when any word is taken.
 - Selection report: mode, source and destination, effective rule, count, and seal
   match the invocation and sent projection. Removing or falsifying any member must
   fail its report comparison. The report rides standard error since 2026-12-03.

@@ -88,6 +88,8 @@ const READ: &[(&str, &[&str])] = &[
     ("model.measurement", &["model"]),
     ("model.request", &["sampling.seed", "stop.max_tokens"]),
     ("model.output", &["capacity"]),
+    // Whether the run plays on from another, which no replay goes back into.
+    ("load", &["lineage.built_from"]),
 ];
 
 /// The events that decide a derivation, gathered from a drain: **of each run

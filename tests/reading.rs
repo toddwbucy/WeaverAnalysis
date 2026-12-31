@@ -38,7 +38,11 @@ fn a_certified_null_pass_produces() {
         panic!("the certified record produces");
     };
     assert_eq!(passes.len(), 1);
-    assert!(!passes[0].reader_elected, "the null pass elected no reader");
+    assert_eq!(
+        passes[0].reader_elected,
+        Some(false),
+        "the null pass elected no reader"
+    );
     assert!(matches!(passes[0].outcome, Some(Outcome::Certified)));
 }
 
@@ -186,4 +190,30 @@ fn a_reader_pass_alone_licenses_nothing() {
         panic!("a reader pass alone licenses nothing");
     };
     assert!(why.contains("no certified null pass"), "{why}");
+}
+
+/// **A pass that does not say whether a reader was elected is no null pass**, as
+/// of 2026-12-31: absent, `null` or no boolean, the record does not show that
+/// the replay ran bare.
+///
+/// Perturbation: take any opening that does not say `true` for the null pass,
+/// and this fails.
+#[test]
+fn a_pass_that_does_not_say_is_no_null_pass() {
+    for payload in [
+        "{}",
+        r#"{"reader_elected":null}"#,
+        r#"{"reader_elected":"false"}"#,
+        r#"{"reader_elected":0}"#,
+    ] {
+        let unsaid = CERTIFIED.replace(
+            r#""payload":{"reader_elected":false}"#,
+            &format!(r#""payload":{payload}"#),
+        );
+        assert_ne!(unsaid, CERTIFIED, "the fixture moved");
+        let Gated::Nothing { why } = weaver_analysis::gate(&parse_record(&unsaid)) else {
+            panic!("{payload} was the null pass");
+        };
+        assert!(why.contains("null pass"), "{why}");
+    }
 }
