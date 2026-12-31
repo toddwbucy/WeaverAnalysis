@@ -120,6 +120,7 @@ pub fn preflight<'a>(
     destination: Option<&'a str>,
     cut: Option<(&str, Option<u64>)>,
 ) -> Result<Prepared<'a>, Refusal> {
+    let record = events;
     // **A diagnostic cut is what a replay of that turn is fed**, per Spec
     // section 15: one run, and the prompt it opened under.
     let (events, replayed) = match cut {
@@ -190,9 +191,16 @@ pub fn preflight<'a>(
         // A cut names its run. Without one the rebuild is of the agent.
         let events = match cut {
             Some(_) => events,
-            None => crate::lineage::own(events),
+            None => {
+                crate::lineage::does_not_say(record, |_| true)?;
+                crate::lineage::own(events)
+            }
         };
         let chain = crate::lineage::chain(events)?;
+        // Asked of the whole record, since the cut may end before the other
+        // run goes on.
+        let on = |run: &str| chain.iter().any(|event| event.envelope.run == run);
+        crate::lineage::does_not_say(record, on)?;
         crate::clear::check(events, &chain)?;
         let (election, without) = recorded(&chain)?;
         // A run whose own rule carried no close had none in its state.
