@@ -6052,15 +6052,16 @@ and functions that "What the text does not say of a name" reads as a library's.
 **`compare-cells` reads two or more scoring files, each one cell of an experiment, and
 compares them task by task, as of 2026-12-24**, on the planning seat's request of that
 date. It is the reader side of the docs lookup experiment, whose tasks will be judged
-across cells: tools alone, a retry without docs hits, and a retry with them. It reads no
+across four cells: bare, tools, a retry without docs hits, and a retry with them. It reads no
 trace, and none of sections 2 to 8 binds it. **It judges nothing.** No bar is approved
 for an experiment's cells, so it writes the table, each pair's counts with the test's p
 and each cell's rate with its interval, and a reader decides.
 
-**The cells are the caller's, and so are their names.** Which cells the experiment has
-is the operator's ruling, asked on 2026-12-24 and not made (#124). So the verb fixes no cell's
-name, and no count but the least, two. The names follow the ruling when it is made, with
-no act here.
+**The cells are the caller's, and so are their names.** The operator approved the experiment's
+four cells with its design on 2026-12-24 (#124), and one planned pair: the retry with hits
+against the retry without hits, judged task by task with a sign test, which is the exact
+test below. The verb fixes no cell's name all the same, and no count but the least, two, so
+another experiment needs no act here.
 
 **Each cell is an operand, `<cell>=<scores>`**: the name before the first `=` and the
 file's path after it, so a path may hold an `=`. A name is not empty, holds no
@@ -6075,8 +6076,9 @@ each with a role.
 Without it every pair of two cells is tested, in the order the cells were given, the
 earlier cell first. A pair that names a cell not given, one cell twice, or a pair
 already named refuses, as does a pair named whose cells hold no task in common (below).
-**Each pair is its own test, and no p is corrected for the others.** Which pairs are
-planned is the ruling's, so a reader of several applies its own correction.
+**Each pair is its own test, and no p is corrected for the others.** The docs lookup has one
+planned pair and names it here, so nothing is to correct. A reader of several pairs applies
+its own correction.
 
 **A scoring line** is one JSON object for each task, in one of two shapes:
 - **a line of `statuses.jsonl`**, as WeaverTrain's failure-text step writes it:
