@@ -1,15 +1,16 @@
 //! conforms: analysis-a-replay-is-held-to-its-turn
 //!
 //! What a replay of a marked turn came to, per `weaver-analysis-Spec` section
-//! 17. **A replay's record names neither the run nor the turn it replayed**,
-//! so the two are held together by what the model was fed and what it wrote,
-//! and a name is taken for no proof.
+//! 17. **The two are held together by what the model was fed and what it
+//! wrote**, also where the replay's record names the run and the turn: a name
+//! refuses another run's and another turn's by itself, and proves nothing.
 
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::record::{Event, value_at};
+use crate::refusal::{OTHER_RUN, OTHER_TURN, Refusal};
 use crate::stream::{Reader, Step};
 use crate::unsure::{NO_LENGTHS, NO_TEXT, NOT_FITTING, Written, written};
 
@@ -38,6 +39,9 @@ impl State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tied {
+    /// The replay's record names the run and the turn, and nothing it holds
+    /// speaks against it.
+    ByName,
     /// What stands of the replay holds the record's own tokens.
     ByContent,
     /// No generation of the replay shows whose it is.
@@ -166,6 +170,9 @@ pub struct Held {
     pub state: State,
     pub words: &'static str,
     pub tied: Tied,
+    /// Whether a generation of the replay is the record's, by its tokens.
+    #[serde(skip)]
+    pub shown: bool,
     pub replay_run: String,
     pub replay_session: String,
     pub reader_elected: bool,
@@ -312,6 +319,9 @@ pub struct Replay {
     /// What the close said, `None` inside where nothing of it reads.
     close: Option<Option<Value>>,
     generations: Vec<Generation>,
+    /// The run it says it replayed, and the number of the last turn.
+    run: Option<String>,
+    through: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -345,6 +355,10 @@ impl Reader for Replay {
         {
             return Step::Continue;
         }
+        if envelope.kind == "replay.identity" {
+            self.run = member("replayed_run").and_then(|run| Some(run.as_str()?.to_owned()));
+            self.through = member("through").and_then(|through| through.as_u64());
+        }
         if envelope.kind == "replay.closed" && self.close.is_none() {
             self.close = Some(member("outcome"));
         }
@@ -372,19 +386,43 @@ fn parts(recorded: &[u64], replayed: &[u64]) -> Option<usize> {
 /// The replay held to the turn it is asked of, or why it is not that turn's.
 /// The record holds the run whole through the turn's close, which the caller
 /// has seen to.
-pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
+///
+/// **What the replay says of itself is asked first**, since its own name for
+/// the run and the turn is a word that a page can ask again with.
+pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, Refusal> {
     let open = replay
         .open
-        .ok_or("the first input is not a replay's record")?;
+        .ok_or_else(|| "the first input is not a replay's record".to_owned())?;
+    if let Some(named) = replay.run.as_ref().filter(|run| **run != recorded.run) {
+        let why = format!(
+            "this is a replay of run {named}, by its own record, and not of run {}",
+            recorded.run
+        );
+        return Err(Refusal::of(OTHER_RUN, why).with("replayed_run", named));
+    }
+    // A turn alone names nothing: each run has one of that number.
+    let through = replay.through.filter(|_| replay.run.is_some());
+    let through = through.map(|through| format!("t-{through}"));
+    if let Some(last) = through.as_ref().filter(|last| **last != recorded.turn) {
+        let why = format!(
+            "this is a replay of run {} up to turn {last}, by its own record, and not up to turn {}",
+            recorded.run, recorded.turn
+        );
+        return Err(Refusal::of(OTHER_TURN, why).with("replayed_turn", last));
+    }
     let outcome = match replay.close {
         Some(None) => {
-            return Err("the replay closed and its record states no outcome that reads".into());
+            return Err(
+                "the replay closed and its record states no outcome that reads"
+                    .to_owned()
+                    .into(),
+            );
         }
         Some(outcome) => outcome,
         None => None,
     };
     if let Some(why) = recorded.unread {
-        return Err(why);
+        return Err(why.into());
     }
     let replayed = replay.generations;
     let Recorded {
@@ -396,9 +434,9 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
         ..
     } = recorded;
     if recorded.last().is_none_or(|last| last.turn != turn) {
-        return Err(format!(
-            "turn {turn} asked the model for nothing, so no replay ends with it"
-        ));
+        return Err(
+            format!("turn {turn} asked the model for nothing, so no replay ends with it").into(),
+        );
     }
     let kind = outcome.as_ref().map(|outcome| outcome["kind"].as_str());
     let state = match kind {
@@ -410,6 +448,7 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
             return Err(
                 "the replay closed with an outcome that this version does not know: a newer one \
                  may read it"
+                    .to_owned()
                     .into(),
             );
         }
@@ -432,7 +471,8 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
              the run holds {} up to there",
             replayed.len(),
             recorded.len()
-        ));
+        )
+        .into());
     }
     let other = |at: usize, of: &str, what: &str| {
         format!(
@@ -467,7 +507,7 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
             ("the weights", was.weights == came.weights),
         ] {
             if !same {
-                return Err(other(within, &was.turn, what));
+                return Err(other(within, &was.turn, what).into());
             }
         }
         same = at + 1;
@@ -498,7 +538,7 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
                 break;
             }
             if !cut {
-                return Err(other(within, &was.turn, &format!("the {part}")));
+                return Err(other(within, &was.turn, &format!("the {part}")).into());
             }
         }
     }
@@ -509,6 +549,7 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
         return Err(
             "the replay closed as differing in a token, and every token it holds is the \
              record's: its record contradicts itself or lacks a part"
+                .to_owned()
                 .into(),
         );
     }
@@ -591,11 +632,12 @@ pub fn held(replay: Replay, recorded: Recorded) -> Result<Held, String> {
     Ok(Held {
         state,
         words: state.words(),
-        tied: if shown == 0 {
-            Tied::NotShown
-        } else {
-            Tied::ByContent
+        tied: match (through, shown) {
+            (Some(_), _) => Tied::ByName,
+            (None, 0) => Tied::NotShown,
+            (None, _) => Tied::ByContent,
         },
+        shown: shown > 0,
         replay_run: open.run,
         replay_session: open.session,
         reader_elected: open.reader_elected,

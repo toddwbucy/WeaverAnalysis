@@ -1711,7 +1711,7 @@ fn run_replay_result(rest: &[String]) -> std::process::ExitCode {
     }
     let held = match weaver_analysis::result::held(replay, recorded) {
         Ok(held) => held,
-        Err(why) => return refuse(why.into()),
+        Err(refused) => return refuse(refused),
     };
     inputs.entries.extend(read.inputs.entries);
     inputs.records.extend(read.inputs.records);
