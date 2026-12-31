@@ -190,6 +190,24 @@ fn a_capture_that_names_no_source_is_refused() {
     }
 }
 
+/// **A capture that holds no generation is not taken on its name alone**: it
+/// names the run and the cut, and nothing it holds shows that they are its own.
+///
+/// Perturbation: take a capture that is tied by its name, and this fails.
+#[test]
+fn a_name_alone_ties_no_capture() {
+    let (whole, source) = (capture(), source());
+    let mut bare = whole.clone();
+    bare.retain(|line| line["kind"] != "model.measurement" && line["kind"] != "replay.closed");
+    numbered(&mut bare);
+    let said = compare([&whole, &bare], &[&source]);
+    refused(&said, "source_differs", "the right capture");
+    assert!(
+        said.to_string().contains("no generation that shows"),
+        "{said}"
+    );
+}
+
 /// **The rule on the loop and the member stands, over the sources' loads**: two
 /// runs that differ in either are no pair, and a source that names neither
 /// refuses as a record older than the fact.

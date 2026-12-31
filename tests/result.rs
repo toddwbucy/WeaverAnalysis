@@ -61,8 +61,20 @@ fn ask(arguments: &[&str]) -> Result<Value, String> {
     }
     assert!(out.stdout.is_empty() && out.status.code() == Some(1));
     let said = String::from_utf8(out.stderr).unwrap();
-    let why: Value = serde_json::from_str(said.lines().next().unwrap()).unwrap();
-    Err(why["analysis_refusal"].as_str().unwrap().to_owned())
+    Err(said.lines().next().unwrap().to_owned())
+}
+
+/// The replay with what its record says of the run and the last turn.
+fn named(replay: &[Value], run: Value, through: Value) -> Vec<Value> {
+    let mut replay = replay.to_vec();
+    let identity = |line: &&mut Value| line["kind"] == "replay.identity";
+    let said = &mut replay.iter_mut().find(identity).unwrap()["payload"];
+    for (member, value) in [("replayed_run", run), ("through", through)] {
+        if !value.is_null() {
+            said[member] = value;
+        }
+    }
+    replay
 }
 
 /// The replay's measurement of a turn, to be changed.
@@ -806,4 +818,114 @@ fn every_turn_says_what_became_of_it() {
     let line = result(&refused, &record, "t-2").unwrap();
     assert_eq!(states(&line), ["t-1 not_reached", "t-2 not_reached"]);
     assert!(line.get("parted").is_none());
+}
+
+/// **A replay that says whose it is is taken at its word where it speaks
+/// against the ask, and held to its tokens all the same**: another run and
+/// another turn are refused by a word, with the name to ask again with. One
+/// that does not say both is read as before.
+///
+/// Perturbation: pass over either name, read a turn with no run, leave the
+/// member out, take the name in place of the tokens, or say `not_shown` of a
+/// replay that names its turn, and this fails.
+#[test]
+fn a_replay_that_says_whose_it_is_is_asked_first() {
+    let (replay, record) = pair();
+    let through_two = |run: &str| named(&replay, run.into(), 2.into());
+    let tied = |replay: &[Value]| result(replay, &record, "t-2").unwrap()["tied"].clone();
+    assert_eq!(tied(&through_two(RUN)), "by_name");
+    for bare in [
+        named(&replay, RUN.into(), Value::Null),
+        named(&replay, Value::Null, 2.into()),
+        // A turn of a run that is not named is no turn of this one.
+        named(&replay, Value::Null, 1.into()),
+    ] {
+        assert_eq!(tied(&bare), "by_content");
+    }
+
+    let refused = |replay: &[Value], turn: &str| -> Value {
+        serde_json::from_str(&result(replay, &record, turn).unwrap_err()).unwrap()
+    };
+    let other = refused(&through_two("r-other"), "t-2");
+    assert_eq!(
+        (&other["reason"], &other["replayed_run"]),
+        (&json!("other_run"), &json!("r-other"))
+    );
+    let other = refused(&named(&replay, "r-other".into(), Value::Null), "t-2");
+    assert_eq!(other["reason"], "other_run");
+    let earlier = refused(&through_two(RUN), "t-1");
+    assert_eq!(
+        (&earlier["reason"], &earlier["replayed_turn"]),
+        (&json!("other_turn"), &json!("t-2"))
+    );
+    assert!(earlier.get("replayed_run").is_none(), "{earlier}");
+    let short = named(&through(&replay, "t-1"), RUN.into(), 1.into());
+    let later = refused(&short, "t-2");
+    assert_eq!(
+        (&later["reason"], &later["replayed_turn"]),
+        (&json!("other_turn"), &json!("t-1"))
+    );
+    assert_eq!(result(&short, &record, "t-1").unwrap()["tied"], "by_name");
+
+    // The name does not stand in for the tokens.
+    let mut false_name = through_two(RUN);
+    measured(&mut false_name, "t-2")["output_tokens"] = json!([1, 2]);
+    let why = refused(&false_name, "t-2");
+    assert_eq!(why["reason"], "other");
+    assert!(
+        why["analysis_refusal"]
+            .as_str()
+            .unwrap()
+            .contains("they differ in the output")
+    );
+
+    // One that ended before its first answer shows nothing, and says it.
+    let begun = |replay: Vec<Value>| -> Vec<Value> {
+        let at = replay
+            .iter()
+            .position(|line| line["kind"] == "model.measurement");
+        replay[..at.unwrap()].to_vec()
+    };
+    assert_eq!(tied(&begun(replay.clone())), "not_shown");
+    assert_eq!(tied(&begun(through_two(RUN))), "by_name");
+}
+
+/// **What a replay's record says of itself is known, read or not**: the line on
+/// what was dropped names no part of it but a member that no agent has written.
+///
+/// Perturbation: leave `replay.identity` out of the known kinds, or one of its
+/// members, and this fails.
+#[test]
+fn what_a_replay_says_of_itself_is_not_dropped() {
+    let (replay, record) = pair();
+    let mut replay = named(&replay, RUN.into(), 2.into());
+    let identity = |line: &&mut Value| line["kind"] == "replay.identity";
+    let said = &mut replay.iter_mut().find(identity).unwrap()["payload"];
+    said["fed_sha256"] = "ab".repeat(32).into();
+    said["of_tomorrow"] = 1.into();
+    let dir = std::env::temp_dir().join(format!("weaver-result-known-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let write = |name: &str, lines: &[Value]| {
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        std::fs::write(dir.join(name), text).unwrap();
+    };
+    write("replay", &replay);
+    write("record", &record);
+    let out = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+        .current_dir(&dir)
+        .args([
+            "replay-result",
+            "replay",
+            "record",
+            "--run",
+            RUN,
+            "--turn",
+            "t-2",
+        ])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(said.contains("of_tomorrow"), "{said}");
+    assert_eq!(said.matches("replay.identity").count(), 1, "{said}");
 }

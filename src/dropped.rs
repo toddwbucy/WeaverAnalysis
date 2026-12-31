@@ -284,6 +284,20 @@ pub const KNOWN: &[(&str, &[&str])] = &[
         ],
     ),
     ("replay.opened", &["reader_elected"]),
+    // The model's file, its weights, the template and the digest of what was
+    // fed are unread: a replay's result holds each generation to the record's.
+    (
+        "replay.identity",
+        &[
+            "fed_sha256",
+            "model",
+            "replayed_run",
+            "replayed_session",
+            "template",
+            "through",
+            "weights_hash",
+        ],
+    ),
     ("replay.closed", &["outcome"]),
     (
         "replay.fed",

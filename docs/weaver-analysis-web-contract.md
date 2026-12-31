@@ -957,9 +957,17 @@ its `words`:
 | `stopped` | The replay stopped before its end. |
 | `not_ended` | The replay's record has no end. |
 
-A replay of another turn is refused, by what the two records hold. **`tied` is `not_shown`
-where nothing that the replay generated shows whose it is**, so that only the page's own note
-says it, and `by_content` otherwise. A page says so beside the first. `differed` holds the
+A replay of another turn is refused, by what the two records hold. **`tied` is `by_name` where
+the replay's own record names the run and the turn**, added 2026-12-31, as each agent's of
+today does. Where it does not, `tied` is `not_shown` where nothing that the replay generated
+shows whose it is, so that only the page's own note says it, and `by_content` otherwise. A page
+says so beside `not_shown` alone.
+
+**A replay that names another run or another turn is refused with that name**, added
+2026-12-31: `reason` is `other_run` with `replayed_run`, or `other_turn` with `replayed_turn`,
+each beside `analysis_refusal`. **A page can ask again with the name.** A replay of a later turn
+goes through the one asked for as well, so its answer holds that turn in `turns`. A refusal by
+the tokens alone keeps the `reason` `other`. `differed` holds the
 place: always the `turn`, `generation`, `part` and `token` where the words differed, and none
 of the four where a `layer` did. `recorded` or `recomputed` is absent where that side had ended.
 `reason` and `why` say why one stopped, and `turn_sha256` is the turn's, as its mark holds
@@ -1188,6 +1196,8 @@ closed as of this date:
 | `not_ended`, `not_whole` | on `mark` and `replay-result`, as `no_mark` on the turn |
 | `record_not_read` | a record cannot be opened or read, or holds no run. In `replay-result` it may be the replay's, which may hold a break |
 | `record_is_replay` | a record given as the conversation is a replay's, whose turns are another run's |
+| `other_run` | on `replay-result`, the replay names another run as the one it replayed, which stands beside the word as `replayed_run`. Added 2026-12-31 |
+| `other_turn` | on `replay-result`, the replay names another turn of the run as its last, which stands beside the word as `replayed_turn`. Added 2026-12-31 |
 | `plays_on_from_none` | on `branch`, the run is one of the agent's own and was cut from no other |
 | `other_session` | on `branch`, the run that was cut is given and is of another session than the one named |
 | `other` | any other ground, and the sentence says which |
@@ -1427,6 +1437,12 @@ or no loop file, or an emitter older than that date.**
 the `run` that the capture replayed and the turn it went `through`, where the caller gave the
 sources' records (`weaver-analysis-Spec` section 5). Absent, none was given or the emitter is
 older.
+
+**So are the word `by_name` of `tied` in `replay-result`, the reasons `other_run` and
+`other_turn`, and `replayed_run` and `replayed_turn` beside them, as of 2026-12-31** (section
+2.8). `by_content` and `not_shown` mean what they meant. A replay that was refused with `other`
+for its number of answers has now one of the two reasons where its record names the run and the
+turn. Absent, its record does not, or the emitter is older.
 
 **So is `laid_loop_files` on the same two verdict lines as `loop_file`, as of 2026-12-24**: a list, in
 name order, of the loops both sides' loads laid under one sha256 and kept at two paths,

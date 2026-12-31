@@ -6052,15 +6052,16 @@ and functions that "What the text does not say of a name" reads as a library's.
 **`compare-cells` reads two or more scoring files, each one cell of an experiment, and
 compares them task by task, as of 2026-12-24**, on the planning seat's request of that
 date. It is the reader side of the docs lookup experiment, whose tasks will be judged
-across cells: tools alone, a retry without docs hits, and a retry with them. It reads no
+across four cells: bare, tools, a retry without docs hits, and a retry with them. It reads no
 trace, and none of sections 2 to 8 binds it. **It judges nothing.** No bar is approved
 for an experiment's cells, so it writes the table, each pair's counts with the test's p
 and each cell's rate with its interval, and a reader decides.
 
-**The cells are the caller's, and so are their names.** Which cells the experiment has
-is the operator's ruling, asked on 2026-12-24 and not made (#124). So the verb fixes no cell's
-name, and no count but the least, two. The names follow the ruling when it is made, with
-no act here.
+**The cells are the caller's, and so are their names.** The operator approved the experiment's
+four cells with its design on 2026-12-24 (#124), and one planned pair: the retry with hits
+against the retry without hits, judged task by task with a sign test, which is the exact
+test below. The verb fixes no cell's name all the same, and no count but the least, two, so
+another experiment needs no act here.
 
 **Each cell is an operand, `<cell>=<scores>`**: the name before the first `=` and the
 file's path after it, so a path may hold an `=`. A name is not empty, holds no
@@ -6075,8 +6076,9 @@ each with a role.
 Without it every pair of two cells is tested, in the order the cells were given, the
 earlier cell first. A pair that names a cell not given, one cell twice, or a pair
 already named refuses, as does a pair named whose cells hold no task in common (below).
-**Each pair is its own test, and no p is corrected for the others.** Which pairs are
-planned is the ruling's, so a reader of several applies its own correction.
+**Each pair is its own test, and no p is corrected for the others.** The docs lookup has one
+planned pair and names it here, so nothing is to correct. A reader of several pairs applies
+its own correction.
 
 **A scoring line** is one JSON object for each task, in one of two shapes:
 - **a line of `statuses.jsonl`**, as WeaverTrain's failure-text step writes it:
@@ -7168,18 +7170,29 @@ to: analysis-a-lost-state-is-said
 marked turn came to**, as of 2026-12-29, in `src/result.rs`. It writes one line, whose
 `line` is `replay_result`, and holds neither record whole.
 
-**A replay's record names neither the run nor the turn it replayed**, and its session is a
-name that the caller gave. So the two are held together by what they hold. The replay's
+**The two are held together by what they hold**, since a replay's session is a name that the
+caller gave, and a record from before `replay.identity` had `replayed_run` and `through` names
+neither the run nor the turn. The replay's
 generations are the record's, from the run's first up to the turn's close and in order:
 the turn's name, the `model`, the `weights_hash`, and the tokens that went in and came out,
 each as `model.measurement` has them. **Where they are not, the verb refuses**, whatever
 the replay's close says. A replay that certified holds them all, so one cut at another turn
 is refused too.
 
+**What the replay's record says of itself is asked first**, as of 2026-12-31 (#155):
+`replay.identity` names the run, `replayed_run`, and the number of the last turn, `through`. A
+replay of another run is refused as `other_run`, with that run under `replayed_run`, and one of
+this run that goes through another turn, a later or an earlier one, as `other_turn`, with the
+turn under `replayed_turn`, so a caller can ask again with it. **The name refuses and
+proves nothing**: the tokens are held to the record's all the same. A `through` with no run
+beside it is passed over, since each run has a turn of that number. The session it names is
+not asked about.
+
 - **`state`** is `followed`, `differed`, `stopped` or `not_ended`, after the close's
   `certified`, `diverged`, `abandoned` and no close at all, and `words` is the sentence for a
   person. A close with another outcome is refused.
-- **`tied`** is `by_content` where a generation of the replay is the record's, and
+- **`tied`** is `by_name` where the replay's record names the run and the turn, as of
+  2026-12-31. Else it is `by_content` where a generation of the replay is the record's, and
   `not_shown` where none shows it: only the caller's own note of the session then says whose
   replay it is. A replay that refused the model after a generation, by `identity_refused`,
   may hold a last one that is not the record's, and that one shows nothing.
@@ -7274,8 +7287,8 @@ stands in a file of its own and nothing else reads it. `weaver-analysis-web-cont
 **Each form of a fact line stands in this table**, as of 2026-12-31, and the lines before the
 block on how to reply have these forms and no other. The rows stand in the order of a message.
 The driver writes them (`facts()` and `last_line()` of its `play.py`), this verb reads them, and
-the driver's check of a changed message can refuse by them an added line that has the words of a
-fact. **A test holds the verb to the table and the table to the driver's own messages**: it reads
+the driver's check of a changed message refuses an added line that has the form of any, in its next
+version (#137). **A test holds the verb to the table and the table to the driver's own messages**: it reads
 the two tables here, so a form is changed in both or the test fails.
 
 | Line | Form | How often | Read as |
