@@ -2012,6 +2012,33 @@ from: weaver-analysis
 to: analysis-captures-compare-exactly
 ```
 
+**`compare` gives no verdict over what is no capture, as of 2026-12-31**, since an identical
+one licenses the discard. The refusal is `incomparable`, names the left or the right capture,
+and stands before the loop, the member and every value:
+- **a replay that did not close certified**: one that closed abandoned or diverged, or with an
+  outcome that does not read, one that never closed, and one whose opening the record does not
+  hold. The refusal says which. Until that date `compare` read no close, against section 3,
+  by which a record is a capture only where its bracket closed certified, and against the
+  gate above;
+- **the columns of two runs.** A column is kept by its turn and position, so a second run's
+  took the place of the first's, and two files whose first runs differed were identical;
+- **two columns at one position of one turn**, for the same reason, in one run too.
+
+Where the capture's source is given, the tie is asked first (below), so an outcome that this
+program does not know is `source_differs` there. **A record that holds no part of a replay has
+no close to ask**, and is compared as before by its own `load`: an older record of columns, and
+none that a replay writes today.
+
+```graph
+node: analysis-only-a-capture-is-compared
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-only-a-capture-is-compared
+```
+
 **What composed a capture is read from the run it replayed, as of 2026-12-31**, in
 `src/source.rs`. A replay's record holds no `load` (`weaver-diagnostic-Spec` section 3.2), and
 the rule below asks one, so until that date `compare` refused every capture of a real agent as
@@ -2568,7 +2595,7 @@ first. Runs whose paired generations all agree and whose counts differ refuse, n
 both counts and the agreeing prefix. A
 generation measured with entropies on one side only refuses, as do runs that measured
 no entropy at all, and a run with a late or second `load`. A diagnostic record refuses: it
-compares under `compare`, which reads no bracket's close. `read` says that. `compare-runs` answers as `compare` does: identical on the standard
+compares under `compare`, where its replay closed certified. `read` says that. `compare-runs` answers as `compare` does: identical on the standard
 output with status 0, a divergence on the standard output with status 1, and a
 refusal on the standard error with status 1.
 
@@ -4346,6 +4373,10 @@ trace dependency, rather than through a new link from this crate.
   - a task twice in a file, and a `--json` naming an input by its path or by a hard
     link, refuse with status 2, and the input is not written over, watched to fail when
     the file's device and inode are not compared;
+  - a scored file with no line refuses, each of the three by itself and all together, and
+    so does a `task_id` that is no string, in a reply and in a scored line, as of
+    2026-12-31, watched to fail when one of the three is not asked, when a blank line
+    counts as one, and when a value is read by its spelling;
   - the exact p matches the table values 0.021484375, 0.0625 and 0.03125, and the tail
     computed exactly in integers to n = 120 within 1e-12, and stays finite at 1,116
     pairs, watched to fail when the tail is taken at the larger count and when the
@@ -4704,6 +4735,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-captures-compare-exactly` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-compare-refuses-across-loops-and-members` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-a-capture-is-tied-to-its-source` | perturbation: `src/source.rs`, `src/main.rs`, `tests/sources.rs` |
+| `analysis-only-a-capture-is-compared` | perturbation: `src/capture.rs`, `tests/sources.rs` |
 | `analysis-reading-drains-within-a-turn` | perturbation: `src/stream.rs`, `src/capture.rs`, `src/reading.rs`, `src/declare.rs`, `src/input.rs`, `tests/stream.rs`, `tests/drained.rs` |
 | `analysis-signals-keep-absence` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-residency` | perturbation: `src/signals.rs`, `tests/stream.rs` |
@@ -5519,6 +5551,13 @@ two of one name, or a member it does not know. It refuses a file it cannot read,
 that is no JSON object or names no `task_id`, a scored line with no `status`, and a task
 standing twice in one file.
 Each refusal names the file and the line.
+
+**Two more refuse as of 2026-12-31**, both as `compare-cells` refuses them (section 11):
+- **a scored file with no line**, ours or `s121`'s, which is what a scoring step that did
+  not run leaves. Until that date three such files made every task an excluded one, and
+  the bar held over nothing;
+- **a `task_id` that is no string.** Until that date it was read by its spelling, so a
+  `null` was paired with a task named `"null"`.
 
 **A reply** is one JSON line per task per pass, as the bare baseline's driver writes it
 (WeaverAgent `tools/bare-baseline/drive.py` at `daa11927`): `answer`, `budget`, `card`,

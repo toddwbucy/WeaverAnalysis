@@ -1,6 +1,7 @@
 //! conforms: analysis-member-not-read-refuses
 //! conforms: analysis-numbers-compare-exactly
 //! conforms: analysis-captures-compare-exactly
+//! conforms: analysis-only-a-capture-is-compared
 //! conforms: analysis-compare-refuses-across-loops-and-members
 //! conforms: analysis-loop-file-matches-by-its-sha256
 //! conforms: analysis-laid-loops-match-by-their-sha256
@@ -892,6 +893,24 @@ pub struct Capture<'a> {
     pub laid: Laid,
     /// Whether the record holds a `load` at all.
     pub loaded: bool,
+    /// The run its columns are of: the first that has one.
+    run: Option<String>,
+    /// The first column that is another run's, or that landed where one
+    /// stands, as the close of the refusal that names it.
+    mixed: Option<String>,
+    /// Each replay the record holds, by its run and what its close said.
+    replays: Vec<(String, Close)>,
+}
+
+/// What the record says of one replay's end.
+#[derive(Debug, Clone, PartialEq)]
+enum Close {
+    /// The record names or closes a replay that it does not open.
+    NotOpened,
+    None,
+    /// An outcome that is no string, or none.
+    NotRead,
+    Said(String),
 }
 
 impl<'a> Capture<'a> {
@@ -910,7 +929,39 @@ impl<'a> Capture<'a> {
             state_member: self.state_member,
             laid: self.laid.clone(),
             loaded: self.loaded,
+            run: self.run.clone(),
+            mixed: self.mixed.clone(),
+            replays: self.replays.clone(),
         }
+    }
+
+    /// Why nothing is compared of this capture, whatever its columns hold, as
+    /// the close of the refusal that names its side: **a column that took
+    /// another's place, or a replay that did not close certified**, per
+    /// `weaver-analysis-Spec` section 5 as of 2026-12-31. A record that holds
+    /// no part of a replay has no close to ask.
+    fn no_capture(&self) -> Option<String> {
+        if let Some(mixed) = &self.mixed {
+            return Some(mixed.clone());
+        }
+        let certified = |close: &Close| matches!(close, Close::Said(said) if said == "certified");
+        let own = |run: &String| self.run.as_ref().is_none_or(|own| own == run);
+        let (_, close) = self
+            .replays
+            .iter()
+            .find(|(run, close)| own(run) && !certified(close))?;
+        let says = match close {
+            Close::NotOpened => "holds no opening".to_owned(),
+            Close::None => "did not close".to_owned(),
+            Close::NotRead => "closed and states no outcome that reads".to_owned(),
+            Close::Said(said) if matches!(said.as_str(), "abandoned" | "diverged") => {
+                format!("closed {said}")
+            }
+            Close::Said(other) => format!("closed {}", spelled(&Json::String(other.clone()))),
+        };
+        Some(format!(
+            "capture's replay {says}, and only one that closed certified is a capture"
+        ))
     }
 
     /// The columns of a diagnostic record, paired by turn and by the
@@ -1037,18 +1088,63 @@ impl crate::stream::Reader for Gathering<'_> {
                     return Step::Continue;
                 };
                 let key = (turn.clone(), position);
+                // **A column is kept by its turn and position alone**, so one
+                // of another run, or a second at one place, stood where the
+                // first had, and a difference in the first was not seen.
+                let run = &event.envelope.run;
+                let own = self.capture.run.get_or_insert_with(|| run.clone());
+                if own != run {
+                    self.capture.mixed.get_or_insert_with(|| {
+                        format!(
+                            "capture holds the columns of run {own:?} and of run {run:?}, and a \
+                             capture is of one run"
+                        )
+                    });
+                }
+                let at = turn
+                    .as_ref()
+                    .map_or("no turn".into(), |t| format!("turn {t}"));
+                let twice = || {
+                    format!(
+                        "capture holds two columns at position {position} in {at}, so which of \
+                         them is the replay's is not known"
+                    )
+                };
                 self.pending.entry(turn).or_default().push(position);
                 if let Some((left, judged)) = &mut self.capture.judged {
                     let one = judge(&key, left.columns.get(&key), &values);
-                    judged.insert(key, one);
+                    if judged.insert(key, one).is_some() {
+                        self.capture.mixed.get_or_insert_with(twice);
+                    }
                     return Step::Continue;
                 }
                 self.held += size(&values);
                 if let Some(old) = self.capture.columns.insert(key, values) {
                     self.held -= size(&old);
+                    self.capture.mixed.get_or_insert_with(twice);
                 }
                 if let Some(past) = self.past() {
                     return Step::Refuse(past.why);
+                }
+            }
+            "replay.opened" => {
+                let run = event.envelope.run.clone();
+                self.capture.replays.push((run, Close::None));
+            }
+            "replay.identity" | "replay.closed" => {
+                let run = &event.envelope.run;
+                let replays = &mut self.capture.replays;
+                let at = replays.iter().rposition(|(of, _)| of == run);
+                let at = at.unwrap_or_else(|| {
+                    replays.push((run.clone(), Close::NotOpened));
+                    replays.len() - 1
+                });
+                // The first close is the replay's, as `lens` reads it.
+                if event.envelope.kind == "replay.closed" && replays[at].1 == Close::None {
+                    let kind = event.payload.as_deref();
+                    let kind = kind.and_then(|payload| value_at(payload, "outcome.kind"));
+                    let kind = kind.and_then(|kind| serde_json::from_str(kind.get()).ok());
+                    replays[at].1 = kind.map_or(Close::NotRead, Close::Said);
                 }
             }
             "model.measurement" => {
@@ -1147,6 +1243,13 @@ pub fn compare_from(left: &Capture, right: &Capture, loaded: [&Capture; 2]) -> C
         if let Some(close) = &capture.not_read {
             return Comparison::Incomparable {
                 detail: format!("the {side} record's {close}"),
+            };
+        }
+    }
+    for (side, capture) in [("left", left), ("right", right)] {
+        if let Some(why) = capture.no_capture() {
+            return Comparison::Incomparable {
+                detail: format!("the {side} {why}"),
             };
         }
     }
