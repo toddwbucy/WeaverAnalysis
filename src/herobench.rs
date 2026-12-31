@@ -1,4 +1,5 @@
 //! conforms: analysis-a-game-is-read-from-its-messages
+//! conforms: analysis-the-forms-of-a-fact-stand-in-one-table
 //!
 //! One game of HeroBench, read from the messages the agent was sent, per
 //! `weaver-analysis-Spec` section 18 as of 2026-12-30: the board as the agent
@@ -858,4 +859,370 @@ pub fn read(lines: Vec<chat::Line>, gathered: Gathered, run: &str) -> Result<Rea
         *waits = answered == Some(true);
     }
     Ok(Read { lines, runs })
+}
+
+/// The reader held to the table of `weaver-analysis-Spec` section 18. **The
+/// table is read from the Spec**, so what is tested is what the driver's side
+/// reads too.
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::*;
+
+    const SPEC: &str = include_str!("../docs/weaver-analysis-Spec.md");
+    const MESSAGES: &str = include_str!("../tests/fixtures/herobench-messages.ndjson");
+
+    /// The cells of a table's rows, by its first head cells.
+    fn rows(heads: &str) -> Vec<Vec<&'static str>> {
+        let (_, table) = SPEC.split_once(heads).expect("the table");
+        let lines = table.lines().skip(2).take_while(|row| row.starts_with('|'));
+        lines
+            .map(|row| {
+                let row = row.trim_matches('|');
+                row.split('|').map(str::trim).collect()
+            })
+            .collect()
+    }
+
+    /// The pieces of a cell that stand in backticks.
+    fn quoted(cell: &'static str) -> Vec<&'static str> {
+        cell.split('`').skip(1).step_by(2).collect()
+    }
+
+    /// One kind of line: its forms, how often it stands, what is read of it.
+    struct Kind {
+        name: &'static str,
+        forms: Vec<&'static str>,
+        often: &'static str,
+        read_as: Vec<&'static str>,
+    }
+
+    struct Piece {
+        one: Vec<&'static str>,
+        between: Option<&'static str>,
+        alone: Vec<&'static str>,
+    }
+
+    struct Table {
+        kinds: Vec<Kind>,
+        pieces: BTreeMap<&'static str, Piece>,
+    }
+
+    /// A form is words that stand as they are, and pieces.
+    enum Part<'a> {
+        Words(&'a str),
+        Piece(&'a str),
+    }
+
+    impl Table {
+        fn read() -> Self {
+            let mut kinds: Vec<Kind> = Vec::new();
+            for row in rows("| Line | Form | How often | Read as |") {
+                let [name, form, often, read_as] = row[..] else {
+                    panic!("a row of four cells: {row:?}");
+                };
+                let form = quoted(form)[0];
+                match kinds.last_mut().filter(|kind| kind.name == name) {
+                    Some(kind) => {
+                        assert_eq!((kind.often, &kind.read_as), (often, &quoted(read_as)));
+                        kind.forms.push(form);
+                    }
+                    None => kinds.push(Kind {
+                        name,
+                        forms: vec![form],
+                        often,
+                        read_as: quoted(read_as),
+                    }),
+                }
+            }
+            let mut pieces = BTreeMap::new();
+            for row in rows("| Piece | One of | Two of them | Or alone |") {
+                let one = quoted(row[1]);
+                let between = quoted(row[2]).first().map(|two| {
+                    let rest = two.strip_prefix(one[0]).unwrap();
+                    rest.strip_suffix(one[0]).unwrap()
+                });
+                let alone = quoted(row[3]);
+                let piece = Piece {
+                    one,
+                    between,
+                    alone,
+                };
+                assert!(pieces.insert(quoted(row[0])[0], piece).is_none());
+            }
+            assert!(kinds.len() > 1 && pieces.len() > 1);
+            Self { kinds, pieces }
+        }
+
+        fn parts<'a>(&self, form: &'a str) -> Vec<Part<'a>> {
+            let mut parts = Vec::new();
+            let mut rest = form;
+            while !rest.is_empty() {
+                let letter = |c: char| c.is_ascii_alphabetic();
+                let word = rest.starts_with(letter);
+                let len = rest.find(|c| letter(c) != word).unwrap_or(rest.len());
+                let (run, more) = rest.split_at(len);
+                let simple = ["CODE", "N", "ACTION", "WORDS"].contains(&run);
+                parts.push(if simple || self.pieces.contains_key(run) {
+                    Part::Piece(run)
+                } else {
+                    // A piece that no table tells of is no word of the game.
+                    let named = run.len() > 1 && run.bytes().all(|b| b.is_ascii_uppercase());
+                    assert!(!named, "{run} is told of nowhere");
+                    Part::Words(run)
+                });
+                rest = more;
+            }
+            parts
+        }
+
+        /// What may be left of a text behind a form at its start.
+        fn behind<'t>(&self, form: &str, text: &'t str) -> Vec<&'t str> {
+            let mut rests = vec![text];
+            for part in self.parts(form) {
+                rests = rests
+                    .into_iter()
+                    .flat_map(|rest| match part {
+                        Part::Words(words) => rest.strip_prefix(words).into_iter().collect(),
+                        Part::Piece(piece) => self.behind_piece(piece, rest),
+                    })
+                    .collect();
+            }
+            rests
+        }
+
+        fn behind_piece<'t>(&self, piece: &str, text: &'t str) -> Vec<&'t str> {
+            let small = |c: char| c.is_ascii_lowercase();
+            match piece {
+                "CODE" if text.starts_with(small) => {
+                    let of = |c: char| small(c) || c.is_ascii_digit() || c == '_';
+                    vec![text.trim_start_matches(of)]
+                }
+                "N" => {
+                    let digits = text.strip_prefix('-').unwrap_or(text);
+                    let rest = digits.trim_start_matches(|c: char| c.is_ascii_digit());
+                    let some = rest.len() < digits.len();
+                    some.then_some(rest).into_iter().collect()
+                }
+                "ACTION" => {
+                    let words = [
+                        "move", "gather", "craft", "buy", "equip", "unequip", "fight",
+                    ];
+                    let end = text.find(". ").filter(|end| {
+                        let first = text[..*end].split(' ').next();
+                        first.is_some_and(|word| words.contains(&word))
+                    });
+                    end.map(|end| &text[end..]).into_iter().collect()
+                }
+                "WORDS" => vec![""],
+                "CODE" => Vec::new(),
+                _ => {
+                    let piece = &self.pieces[piece];
+                    let one = |text: &'t str| -> Vec<&'t str> {
+                        let forms = piece.one.iter();
+                        forms.flat_map(|form| self.behind(form, text)).collect()
+                    };
+                    let alone = piece.alone.iter();
+                    let mut rests: Vec<_> = alone.filter_map(|of| text.strip_prefix(of)).collect();
+                    let mut last = one(text);
+                    while !last.is_empty() {
+                        rests.extend(&last);
+                        let between = piece.between;
+                        let next = |rest: &&'t str| rest.strip_prefix(between?);
+                        last = last.iter().filter_map(next).flat_map(one).collect();
+                    }
+                    rests
+                }
+            }
+        }
+
+        fn is(&self, kind: &Kind, line: &str) -> bool {
+            let mut forms = kind.forms.iter();
+            forms.any(|form| self.behind(form, line).contains(&""))
+        }
+
+        /// Whether these are the fact lines of a message, by the table alone.
+        fn takes(&self, lines: &[&str]) -> bool {
+            let mut lines = lines.iter().peekable();
+            for places in self.kinds.chunk_by(|a, b| a.often == b.often && mixed(a)) {
+                let is = |line: &&&str| places.iter().any(|kind| self.is(kind, line));
+                match places[0].often {
+                    "once" => {
+                        if lines.next_if(|line| is(line)).is_none() {
+                            return false;
+                        }
+                    }
+                    "at most once" => {
+                        lines.next_if(|line| is(line));
+                    }
+                    "any number" | "any number, mixed" => {
+                        while lines.next_if(|line| is(line)).is_some() {}
+                    }
+                    other => panic!("how often is {other}?"),
+                }
+            }
+            lines.next().is_none()
+        }
+
+        /// Texts of a form: each of its pieces in each of its ways.
+        fn texts(&self, form: &str) -> Vec<String> {
+            let mut texts = vec![String::new()];
+            for part in self.parts(form) {
+                let ways = match part {
+                    Part::Words(words) => vec![words.to_owned()],
+                    Part::Piece("CODE") => vec!["odd_ink2".to_owned()],
+                    Part::Piece("N") => vec!["-30".to_owned()],
+                    Part::Piece("ACTION") => vec!["fight".to_owned(), "move 3 0".to_owned()],
+                    Part::Piece("WORDS") => vec!["Not (3,0). Move on.".to_owned()],
+                    Part::Piece(piece) => {
+                        let piece = &self.pieces[piece];
+                        let one = piece.one.iter().flat_map(|form| self.texts(form));
+                        let mut ways: Vec<String> = one.collect();
+                        if let Some(between) = piece.between {
+                            if ways.len() > 1 {
+                                ways.push(ways.join(between));
+                            }
+                            ways.push([&*ways[0], &*ways[0]].join(between));
+                        }
+                        ways.extend(piece.alone.iter().map(|way| (*way).to_owned()));
+                        ways
+                    }
+                };
+                let with = |text: String| {
+                    let ways = ways.clone().into_iter();
+                    ways.map(move |way| format!("{text}{way}"))
+                };
+                texts = texts.into_iter().flat_map(with).collect();
+            }
+            texts
+        }
+    }
+
+    fn mixed(kind: &Kind) -> bool {
+        kind.often.ends_with("mixed")
+    }
+
+    /// Whether the verb reads a message of these fact lines.
+    fn reads(lines: &[&str]) -> Option<Message> {
+        let how = [&HOW[..2], &["Because.", "Action: done"], &HOW[2..]].concat();
+        message(&[lines, &how].concat().join("\n"))
+    }
+
+    /// The fact lines of the driver's messages, those that tell of a state.
+    fn driver() -> Vec<Vec<String>> {
+        let texts = MESSAGES.lines().map(|line| {
+            let line: serde_json::Value = serde_json::from_str(line).unwrap();
+            line["text"].as_str().unwrap().to_owned()
+        });
+        let facts = texts.filter_map(|text| {
+            let (facts, _) = text.split_once(HOW[0])?;
+            Some(facts.trim_end().split('\n').map(str::to_owned).collect())
+        });
+        facts.collect()
+    }
+
+    /// **The table has the driver's forms and no other**: each fact line that its
+    /// code wrote is of one kind, and each form has a line that it wrote.
+    ///
+    /// Perturbation: change a word in a row, take a row out, or add one, and this
+    /// fails.
+    #[test]
+    fn the_table_is_the_drivers() {
+        let table = Table::read();
+        let mut unused: BTreeSet<&str> = BTreeSet::new();
+        unused.extend(table.kinds.iter().flat_map(|kind| &kind.forms));
+        for lines in driver() {
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            assert!(table.takes(&lines), "{lines:?}");
+            for line in lines {
+                let of = table.kinds.iter().filter(|kind| table.is(kind, line));
+                assert_eq!(of.count(), 1, "{line}");
+                unused.retain(|form| !table.behind(form, line).contains(&""));
+            }
+        }
+        assert!(unused.is_empty(), "the driver wrote none of {unused:?}");
+    }
+
+    /// **The verb reads what the table takes and nothing else**: each form in each
+    /// way of its pieces, and each of those with a letter or a word lost or told
+    /// twice or a letter changed, and with a line lost, twice or out of its place.
+    ///
+    /// Perturbation: take a form out of the verb or loosen one, let a line that
+    /// stands once be left out or stand twice, or take a kind of line in another
+    /// place, and this fails.
+    #[test]
+    fn the_verb_reads_what_the_table_takes() {
+        let table = Table::read();
+        let texts = |kind: &Kind| -> Vec<String> {
+            kind.forms.iter().flat_map(|f| table.texts(f)).collect()
+        };
+        let texts: Vec<Vec<String>> = table.kinds.iter().map(texts).collect();
+        let whole: Vec<&str> = texts.iter().map(|of| of[0].as_str()).collect();
+        let (mut taken, mut left) = (0, 0);
+        let mut hold = |lines: &[&str]| {
+            let takes = table.takes(lines);
+            assert_eq!(reads(lines).is_some(), takes, "{lines:?}");
+            *(if takes { &mut taken } else { &mut left }) += 1;
+        };
+        for (at, texts) in texts.iter().enumerate() {
+            for text in texts {
+                let words: Vec<&str> = text.split(' ').collect();
+                let mut bent = Vec::new();
+                for word in 0..words.len() {
+                    let (before, after) = words.split_at(word);
+                    bent.push([before, &after[1..]].concat().join(" "));
+                    bent.push([before, &after[..1], after].concat().join(" "));
+                }
+                for letter in 0..text.len() {
+                    for other in ["", "X", "7"] {
+                        bent.push(format!("{}{other}{}", &text[..letter], &text[letter + 1..]));
+                    }
+                    bent.push(format!("{}{}", &text[..=letter], &text[letter..]));
+                }
+                let mut lines = whole.clone();
+                lines[at] = text;
+                assert!(table.takes(&lines), "{text}");
+                hold(&lines);
+                for bent in &bent {
+                    lines[at] = bent;
+                    hold(&lines);
+                }
+            }
+            let mut lost = whole.clone();
+            let line = lost.remove(at);
+            hold(&lost);
+            for place in 0..=lost.len() {
+                let mut moved = lost.clone();
+                moved.insert(place, line);
+                hold(&moved);
+                let mut twice = whole.clone();
+                twice.insert(place, line);
+                hold(&twice);
+            }
+        }
+        assert!(taken > 500 && left > 5000, "{taken} taken and {left} not");
+    }
+
+    /// **What the table says a line is read as is all that the verb gives.**
+    ///
+    /// Perturbation: read a thing more from a message, or name one in the table
+    /// that is not given, and this fails.
+    #[test]
+    fn the_table_names_each_thing_that_is_read() {
+        let table = Table::read();
+        let first = |kind: &Kind| table.texts(kind.forms[0])[0].clone();
+        let lines: Vec<String> = table.kinds.iter().map(first).collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let read = reads(&lines).unwrap();
+        let stands = serde_json::to_value(&read.stands).unwrap();
+        let task = serde_json::to_value(&read.task).unwrap();
+        // The tile it stands on and the places are given as `seen`.
+        let mut given = BTreeSet::from(["last", "seen"]);
+        for of in [&stands, &task] {
+            given.extend(of.as_object().unwrap().keys().map(String::as_str));
+        }
+        let named = table.kinds.iter().flat_map(|kind| kind.read_as.clone());
+        assert_eq!(named.collect::<BTreeSet<_>>(), given);
+    }
 }

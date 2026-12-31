@@ -90,11 +90,21 @@ diagnostic load, below.
     src/branch.rs     a run that plays on beside the run it was cut from, section 13
     src/herobench.rs  one game of a benchmark, read from its messages, section 18
 
-Forty-seven rows: `build.rs`, and one for each of the forty-six files of `src/`. These are
-`src/lib.rs` and the forty-four modules it declares beside itself, forty-five library files
-in all, and `src/main.rs` as the one bin target. The listing names existing files, per the convention
+One row for `build.rs`, and one for each file of `src/`: `src/lib.rs`, the modules it declares
+beside itself, and `src/main.rs` as the one bin target. **A test holds the listing to the
+tree** (`tests/layout.rs`), as of 2026-12-31. The listing names existing files, per the convention
 `weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
+
+```graph
+node: analysis-the-layout-names-each-file
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-the-layout-names-each-file
+```
 
 **The diagnostic half drives a diagnostic load.** Diagnostic mode is a mode of the same
 agent, chosen at load: the gate is shut, and the agent's only input is its previous
@@ -1515,7 +1525,9 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   landed over its save point, and the walk follows that. Where it names none, and the record
   does not show that it was cut where its save point stands, the turns between the two would be
   missing, and the rebuild refuses with `run_plays_on`. It is so for a run that went on from it
-  after a crash too. **No agent has written the member yet**, so every record of it here is
+  after a crash too. **An agent's own play-on was read on 2026-12-31**: its `load` holds the
+  member and `changes`, and the rebuild ended with the agent's own last run, named the play-on
+  under `runs_played_on`, and held nothing of its changed line. The records of the tests are
   made up.
 - **Two runs of one agent may stand open at once in one record**, as of 2026-12-31: the
   agent's own, and one that was cut from it while it goes on. Each is read by its own name, as
@@ -1614,7 +1626,10 @@ file from before it is asked for, but in the one case below. `src/over.rs` holds
 
 Read on 2026-12-30 on a real run that had been killed: through its last whole turn the
 stream held as many lines, and ended at the same sequence, as the next `load` says of the
-changes it landed. No agent plays on yet, and the records of the tests are made up.
+changes it landed. On 2026-12-31 the two streams were held against an agent's own play-on: the
+`from_sha256` of the report is the one that the run's `replay.changed` holds, and the stream
+held as many events, and ended at the same sequence, as its `load` says of the changes it
+landed. The records of the tests are made up.
 
 ```graph
 node: analysis-a-play-on-lands-over-its-save-point
@@ -3672,6 +3687,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
   2026-12-30, watched to fail when the cut's turn is not asked about, when any line of it is
   taken for an ask, when another turn's ask is taken for its own, and when a turn is refused by
   its close.
+- A context that the record does not tell is refused alike by `replay-plan`, `preload
+  --diagnostic` with and without a cut, and `chat`
+  (`a_context_that_is_not_told_is_refused_by_every_verb`, `tests/replay.rs`), as of 2026-12-31,
+  watched to fail when any of them leaves the check out, when a fork with no `flush` passes, and
+  when one is asked of a fork that kept the context or that had nothing to empty.
 - The summary reports the record's identity as spelled: a measurement carrying the
   sentinel crosses as the empty string and one carrying no member crosses absent,
   watched to fail when the reader folds the sentinel into absence, and an absent
@@ -4584,6 +4604,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-no-internal-dependency` | manifest: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-no-runtime-no-socket-crate` | manifest and source scan: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
+| `analysis-the-layout-names-each-file` | perturbation: `docs/weaver-analysis-Spec.md`, `tests/layout.rs` |
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/lineage.rs`, `src/selection.rs`, `src/field.rs`, `tests/driver.rs`, `tests/objects.rs` |
 | `analysis-a-line-not-read-is-said` | perturbation: `src/input.rs`, `src/record.rs`, `src/stream.rs`, `src/main.rs`, `tests/unread.rs`, `tests/dropped.rs`, `tests/objects.rs` |
@@ -4642,9 +4663,12 @@ others the claim's own section and the comments of its tests do.
 | `analysis-turn-digest-is-its-own-lines` | perturbation: `src/chat.rs`, `tests/chat.rs`, `tests/breaks.rs` |
 | `analysis-a-mark-is-tied-to-its-turn` | perturbation: `src/marks.rs`, `src/main.rs`, `tests/marks.rs`, `tests/a_page.rs` |
 | `analysis-a-replay-is-planned-before-it-is-run` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/main.rs`, `tests/replay.rs` |
+| `analysis-a-context-not-told-is-refused` | perturbation: `src/replay.rs`, `src/selection.rs`, `src/chat.rs`, `tests/replay.rs` |
+| `analysis-a-fork-is-shown-between-the-turns` | perturbation: `src/chat.rs`, `src/page.rs`, `src/dropped.rs`, `tests/two_open.rs` |
 | `analysis-a-lost-state-is-said` | perturbation: `src/lost.rs`, `src/chat.rs`, `src/page.rs`, `src/transcript.rs`, `src/inventory.rs`, `src/runs.rs`, `src/main.rs`, `tests/lost.rs` |
 | `analysis-a-replay-is-held-to-its-turn` | perturbation: `src/result.rs`, `src/main.rs`, `tests/result.rs` |
 | `analysis-a-game-is-read-from-its-messages` | perturbation: `src/herobench.rs`, `src/main.rs`, `tests/herobench.rs` |
+| `analysis-the-forms-of-a-fact-stand-in-one-table` | perturbation: `docs/weaver-analysis-Spec.md`, `src/herobench.rs` |
 | `analysis-one-turn-says-how-unsure` | perturbation: `src/unsure.rs`, `src/chat.rs`, `src/main.rs`, `tests/unsure.rs` |
 | `analysis-an-output-names-what-it-ran-on` | perturbation: `src/ran.rs`, `src/chat.rs`, `src/page.rs`, `tests/ran.rs` |
 | `analysis-a-refused-ask-says-its-word` | perturbation: `src/refusal.rs`, `src/main.rs`, `src/marks.rs`, `src/chat.rs`, `tests/a_page.rs` |
@@ -6473,10 +6497,29 @@ it, and gives a turn as one line. A line's `line` says which it is:
 - **`run`** opens each run: `run`, `session`, `wall_ms` of its first event, and `prompt`.
 - **`exchange`** is one turn, below.
 - **`between`** is a step that landed in no turn, under `step`. A run's `score` is one, with
-  `predicate`, `passed` and `ratio`, as of 2026-12-30.
+  `predicate`, `passed` and `ratio`, as of 2026-12-30. So are the two lines of a fork, below.
 - **`break`** is a break in a run's file at its place, one before the run's first event
   directly after the `run` line. The header's `feeds` alone says one of a file whose events
   named no run.
+
+**A side talk is told in both runs**, as of 2026-12-31. An agent may set its run aside, let a
+person talk on from one of its turns in a run of its own, and then go on (`weaver-trace-Spec`
+section 3). The run that waited holds `fork.opened`, with the side `run` and the `source` it
+was cut from, and `fork.closed`, with the side `run`, the `outcome` and how many lines of its
+record were `lost`. Each is a `between` line, its members spliced. The side run's `run` line has
+`beside`, its `load`'s own: the run that waited. `built_from` stands there as for any run that
+plays on. A `flush` between the two lines says that the fork emptied the model's context, and
+is shown as any other. No agent's record of it has been read yet, so the tests' are made up.
+
+```graph
+node: analysis-a-fork-is-shown-between-the-turns
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-fork-is-shown-between-the-turns
+```
 
 **An exchange carries** `run`, `turn`, `turn_kind` where it is not a loop's (section 5),
 the sequences of its `turn.started` and `turn.closed` as `started` and `closed`, their
@@ -6608,7 +6651,9 @@ the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 `model_asked` is `false`, as `not_asked`, and, as of 2026-12-30, on every turn of a run that
 plays on from another, as `run_plays_on` (section 4). As of 2026-12-31 it stands also on every
 turn of a run that began while another was open and does not say what it is, as `runs_overlap`
-(section 4). Each has the `words` for a person beside its reason. An absent `no_replay` is no
+(section 4). As of the same day it stands on each turn that the model was asked in, or that
+came later, after a context that the record does not tell, as `context_not_known` (section 15).
+Each has the `words` for a person beside its reason. An absent `no_replay` is no
 promise: section 15 judges a replay.
 
 **`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves
@@ -6663,7 +6708,8 @@ after it stand the lines that `chat` gives of the two, the first run's before th
   may answer otherwise, so a page has it to say.
 
 It does not say that the changed line did what follows: a model draws, and only the same line
-played again shows what chance does. No agent plays on yet, so the tests' records are made up.
+played again shows what chance does. An agent's own play-on was read beside its source on
+2026-12-31. The tests' records are made up.
 
 ```graph
 node: analysis-branch-calls-nothing-a-difference
@@ -6687,7 +6733,9 @@ it is not known where the gate died with it. An output that its limit of length 
 or a stop, is told so. A row of a change that the record does not hold is told as not
 held, and never as empty. A `reply_end` is told as the answer delivered, or not sent.
 A run with `built_from` is told as cut from another, and not as one after a crash, though
-its `load` names `changes` as well. It says that a person typed a line only of a turn that is a loop's: not of
+its `load` names `changes` as well, and one with `beside` as held while the other waited. A
+fork's two lines are told where they stand, one whose context was kept as a talk that could
+not be opened. It says that a person typed a line only of a turn that is a loop's: not of
 one the system ran for itself, nor of one the record does not settle (section 5).
 A search whose answer the record keeps by digest is not told as finding nothing. The
 rendered prompt with its template's marks is on the lines and not on the page. **Control
@@ -7008,6 +7056,35 @@ an answer past the bound are refused too. **So are needed inputs that hold more 
 preload reads** (section 4), as `record_past_bound`: the preload that the plan would name reads
 them whole, whatever its cut.
 
+**A context that the record does not tell is refused in one place**, as of 2026-12-31, by the
+word `context_not_known`: in what a replay is fed, so that `replay-plan` and
+`preload --diagnostic` give one answer, and beforehand in `chat`'s `no_replay` (section 13).
+Until that date the preload passed what the plan refused. A preload with no cut is refused
+where any run of the record is. It goes before the other grounds of this section that a
+record may hold too. There are two such cases:
+
+- **A flush met by a request with no recall between them**, as above.
+- **A fork that took the model's context and says no `flush`.** A replay would feed the turns
+  after it onto the context from before it, which is gone, and `transcript` would count the
+  context's tokens from the wrong place. WeaverAgent writes a `flush` between `fork.opened` and
+  `fork.closed` where the fork emptied it. So the refusal stands where a turn asks the model
+  after `fork.closed`, the run had asked before the fork, since its `load` or its last `flush`,
+  and no `flush` stands between the two lines. **It is not owed where the `outcome` is
+  `context_kept`**, a fork that failed before the context was dropped. A run that ends with the fork,
+  unloaded or dead, asks nothing after it, so nothing is refused. An `outcome` of a word this
+  crate does not know is taken for one that emptied the context. **A lost state excuses the
+  recall and not this.**
+
+```graph
+node: analysis-a-context-not-told-is-refused
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-context-not-told-is-refused
+```
+
 **The bound is on the one answer that feeds the replay**, 16 MiB, and it stands in
 `src/replay.rs` alone. It is WeaverAgent's number and this copy follows it. The size is
 counted from the distillates themselves, and a refusal names the last turn that asked the
@@ -7194,6 +7271,63 @@ stands in a file of its own and nothing else reads it. `weaver-analysis-web-cont
   is a closing message in the place of a state, which ends no game. A line of the fixed block
   that stands there a second time is a person's too.
 
+**Each form of a fact line stands in this table**, as of 2026-12-31, and the lines before the
+block on how to reply have these forms and no other. The rows stand in the order of a message.
+The driver writes them (`facts()` and `last_line()` of its `play.py`), this verb reads them, and
+the driver's check of a changed message can refuse by them an added line that has the words of a
+fact. **A test holds the verb to the table and the table to the driver's own messages**: it reads
+the two tables here, so a form is changed in both or the test fails.
+
+| Line | Form | How often | Read as |
+| --- | --- | --- | --- |
+| last action | `A new game. Nothing is done yet.` | once | `last` |
+| last action | `You did: ACTION. It worked.` | once | `last` |
+| last action | `You did: ACTION. The game refused it: WORDS` | once | `last` |
+| last action | `You did: ACTION. You lost the fight and stand at the start again.` | once | `last` |
+| last action | `Your last reply held no action after the word Action:, so nothing was done.` | once | `last` |
+| last action | `Your last reply held the word Action: with no action after it on its line, so nothing was done.` | once | `last` |
+| last action | `Your last reply held N actions, so nothing was done.` | once | `last` |
+| last action | `You asked for more than N at once, so nothing was done.` | once | `last` |
+| last action | `Your last reply was cut off, so nothing was done.` | once | `last` |
+| last action | `Your last turn ended without its reply, so nothing was done.` | once | `last` |
+| last action | `You gave no reply, so nothing was done.` | once | `last` |
+| where it stands | `You are at N,N. TILE. Health N. You hold: BAG.` | once | `at`, `seen`, `health`, `bag` |
+| what it wears | `You wear: WORN.` | at most once | `worn`, `empty` |
+| what it wears | `You wear: WORN. Empty: SLOTS.` | at most once | `worn`, `empty` |
+| how it fights | `You attack with NUMBERS. Your damage bonus in percent: NUMBERS. You resist in percent: NUMBERS.` | at most once | `attack`, `bonus`, `resist` |
+| the task | `Your task: craft 1 CODE.` | once | `goal` |
+| the task | `Your task: win a fight against 1 CODE.` | once | `goal` |
+| a monster | `CODE: health N, attacks with NUMBERS, resists in percent NUMBERS. If you win, it gives GIVES.` | any number | `monsters` |
+| a recipe | `1 CODE needs NEEDS, made at the CODE workshop, level N.` | any number, mixed | `recipes` |
+| what is gathered | `CODE is gathered, CODE level N.` | any number, mixed | `gathered` |
+| what is bought | `CODE is bought at the Grand Exchange.` | any number, mixed | `bought` |
+| what is worn or used | `CODE is a CODE from level N on, with COUNTS.` | any number, mixed | `items` |
+| the levels | `Your levels: COUNTS.` | at most once | `levels` |
+| the places | `Places: PLACES.` | once | `places`, `seen` |
+
+The four that are `mixed` stand in one place, in any order among themselves. A word in capitals is
+a piece that changes. Four of them are simple. `CODE` is a name of the game: a small letter, and
+then small letters, digits and `_`. `N` is a whole number, with a `-` before it where it is
+below 0. `ACTION` begins with one of the words `move`, `gather`, `craft`, `buy`, `equip`,
+`unequip` and `fight`, and ends at the first stop that has a space behind it. `WORDS` is all to
+the end of the line, in the game's own words. The others are made of these:
+
+| Piece | One of | Two of them | Or alone |
+| --- | --- | --- | --- |
+| `TILE` | `Nothing is on this tile`, `On this tile: CODE`, `On this tile: the CODE workshop`, `On this tile: the Grand Exchange` | | |
+| `BAG` | `CODE N` | `CODE N, CODE N` | `nothing` |
+| `WORN` | `CODE CODE` | `CODE CODE, CODE CODE` | `nothing` |
+| `SLOTS` | `CODE` | `CODE, CODE` | |
+| `NUMBERS` | `CODE N` | `CODE N, CODE N` | `none` |
+| `COUNTS` | `CODE N` | `CODE N, CODE N` | |
+| `GIVES` | `1 CODE` | `1 CODE, 1 CODE` | `nothing` |
+| `NEEDS` | `N CODE` | `N CODE and N CODE` | |
+| `PLACES` | `CODE at N,N`, `CODE workshop at N,N`, `Grand Exchange at N,N` | `CODE at N,N. CODE at N,N` | |
+
+Where two of a piece are shown, any number of them may follow each other so. The closing message
+is a line of the last action with ` The task is done.` or ` The task is not done.` behind it, and
+then ` The game is over, and no action is needed.`
+
 **What it cannot say.** Not that the driver wrote a message, since a person can type the same
 words: Weaver Web knows the sender. Not which build of the game it was. Not that a tile was
 never told where the copy lost lines, so it writes each `break` in its place. Not what an
@@ -7210,4 +7344,14 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-a-game-is-read-from-its-messages
+```
+
+```graph
+node: analysis-the-forms-of-a-fact-stand-in-one-table
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-the-forms-of-a-fact-stand-in-one-table
 ```

@@ -628,6 +628,30 @@ record are spliced as the record spelled them.
 - **A `flush` step is a cut of the model's working memory by the loop**, told here 2026-12-30,
   and the record gives no cause. `resident_before` and `resident_after` are the tokens that
   stood before and after, so a page says that it was cleared only where `resident_after` is 0.
+- **A side talk is told in both runs, added 2026-12-31.** An agent may set its run aside, let a
+  person talk on from one of its turns in a run of its own, and then go on.
+  - **On the side talk's `run` line stands `beside`**, the name of the run that waited, with
+    `built_from` as on any run that plays on. Absent, no run is said to have waited, or the
+    emitter is older than the member. A run with `built_from` and no `beside` was played on by itself.
+  - **In the run that waited stand two `between` lines.** The `step` of the first has the `kind`
+    `fork.opened`, with `run`, the side talk's, and `source`, the `session`, `run` and `through`
+    that it was cut from. The second has the `kind` `fork.closed`, with `run`, `outcome` and
+    `lost`. `through` is a number, and the turn it names is `t-` and that number.
+  - **`outcome` has a `kind`**: a word of `replay.fed`'s `outcome`, as `certified`, or
+    `stopped`, or `context_kept`, which means that the side talk could not be opened and that
+    the agent still had its context. A page shows a word it does not know as it stands.
+  - **`lost` is the number of lines of the side talk's record that were not kept.** Where it is
+    not 0, the page says so, since the side talk's own copy may then lack its end.
+  - A `flush` step between the two says that the agent's context was emptied for the side talk.
+  - `fork.opened` with no `fork.closed`: the agent's process ended while the talk stood, or it
+    still stands.
+
+  ```
+  {"line":"run","run":"<side>","built_from":{"parent":"<session>","run":"<own>","through":2},"beside":"<own>",...}
+  {"line":"between","run":"<own>","wall_ms":1797758101000,"step":{"kind":"fork.opened","sequence":"16","run":"<side>","source":{"session":"<session>","run":"<own>","through":2}}}
+  {"line":"between","run":"<own>","wall_ms":1797758102000,"step":{"kind":"flush","sequence":"17","resident_before":812,"resident_after":61}}
+  {"line":"between","run":"<own>","wall_ms":1797758163000,"step":{"kind":"fork.closed","sequence":"18","run":"<side>","outcome":{"kind":"certified"},"lost":0}}
+  ```
 - **`text_unmatched` in `answer`, added 2026-12-28, is `true` where the close holds words
   for a loop's reply that are not its digest's**, and absent otherwise. The words are not
   given: a page says so and shows none.
@@ -659,7 +683,7 @@ record are spliced as the record spelled them.
 - **`no_mark` and `no_replay` on an exchange, added 2026-12-29**, say why a turn takes no
   mark, and where the turn itself shows that it cannot be replayed. Each holds a `reason`
   (`not_ended`, `not_whole` or, for a replay alone, `run_plays_on`, `not_asked` or, as of
-  2026-12-31, `runs_overlap`) and the `words` for a person. `no_mark` stands exactly where
+  2026-12-31, `runs_overlap` or `context_not_known`) and the `words` for a person. `no_mark` stands exactly where
   `turn_sha256` does not. Both absent, nothing on the turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
   and for a list: with `--brief` an exchange carries no `steps` and no `ran_on`, and its
@@ -717,6 +741,10 @@ refused, with its lines written.
   before writes one that ends at an earlier turn and answers 0. A turn that was stopped while
   the model wrote is fed as any other. A play-on through such a turn is refused by this, its
   first stream. `--over-save-point` does not refuse it.
+- **It refuses a context that the record does not tell, as of 2026-12-31**, with the `reason`
+  `context_not_known`, as `replay-plan` does and by the same check (section 2.8). With no
+  `--through` one such turn in any run of the record refuses the whole. An emitter from before
+  writes the stream and answers 0.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
@@ -840,7 +868,8 @@ run's before the second's:
 **A page may not call an answer after the changed line a difference or a fault, nor say that
 the line caused it**: a model draws, and the same line played again shows what chance does.
 Two words of a refusal are this ask's, `plays_on_from_none` and `other_session` (below), and
-`run_not_held` stands where either run was not given. No agent plays on yet.
+`run_not_held` stands where either run was not given. An agent's own play-on was read by this
+ask on 2026-12-31.
 
 **`mark-kinds` says which marks there are**, in the order a page shows them. Each line's
 `line` is `mark_kind`:
@@ -876,6 +905,7 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `not_whole` | both | Part of this turn is missing from the record. |
 | `run_plays_on` | `no_replay` | This conversation was cut from another, and it is not yet possible to go back in it. |
 | `runs_overlap` | `no_replay` | This conversation began while another was still open, and the record does not say whether it was cut from it, so it is not possible to go back in it. |
+| `context_not_known` | `no_replay` | The agent's working memory was emptied, and the record does not say what the model was shown after that, so it is not possible to go back here. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
 **An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
@@ -988,7 +1018,7 @@ below for a refused mark, and else it is one of these:
 | `run_plays_on` | the run plays on from a turn of another, as in `no_replay`, added 2026-12-30: no further record mends it, and the run it was cut from can be replayed | |
 | `runs_overlap` | the run began while another was still open and its `load` does not say that it plays on, as in `no_replay`, added 2026-12-31: no further record mends it, and the other run can be replayed. A page that gives each run's file by itself never meets it | |
 | `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
-| `context_not_known` | the record does not say what the model was shown after its context was emptied | |
+| `context_not_known` | the record does not say what the model was shown after its context was emptied, as in `no_replay` as of 2026-12-31. A side talk that emptied it and left no `flush` is such a case as of the same date. No further record mends it, and a turn before the place can be replayed | |
 | `too_long` | a replay up to this turn is past the bound | `last_turn` |
 | `record_open` | a file that the replay needs has no `end` | |
 | `record_broken` | a file that the replay needs holds a break | |
@@ -1451,13 +1481,18 @@ of the whole stream it wrote to standard output.
 cut the named run at that turn and played on from there**, so the run is no part of the
 agent's own line of runs, and a page must show it apart. **Such a run's `load` holds `changes`
 too, with no crash behind them**, so a page that finds `built_from` says nothing of a crash.
-Its absence means a run of the agent's own. No agent writes it yet.
+Its absence means a run of the agent's own. An agent's own record of it was read on 2026-12-31.
 
 **So is `save_point` on the same line, as of 2026-12-30**: the digest of the save point that the
 run opened on, as its `load` spelled it. A play-on from the run needs that save point to be
 there still, so a page holds it against the `sha256` of the agent's save points before a person
 chooses the cut. Its absence means that the run opened on none, and then nothing can play on
 from it, or an emitter older than that date.
+
+**So is `beside` on the same line, as of 2026-12-31**, the run whose model a side talk used while
+that run waited, and two kinds of `step` on a `between` line, `fork.opened` and `fork.closed`
+(section 2.5). A reader that passes over a kind it does not know reads what it read. No agent's
+record of them has been read yet.
 
 **So are `reason` beside `analysis_refusal` and `runs_not_held` on `chat`'s `run` line, as of
 2026-12-30** (sections 2.8 and 2.5). `analysis_refusal` is the sentence that it was and stands

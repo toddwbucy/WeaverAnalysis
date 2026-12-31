@@ -1,4 +1,5 @@
 //! conforms: analysis-a-replay-is-planned-before-it-is-run
+//! conforms: analysis-a-context-not-told-is-refused
 //!
 //! What a replay of one run up to one turn is fed, and whether it can work,
 //! per `weaver-analysis-Spec` section 15. The replay itself is WeaverAgent's:
@@ -8,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
+use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
 use crate::lineage::can_go_back;
@@ -94,6 +96,7 @@ pub fn fed<'a>(events: &'a [Event], run: &str, turn: u64) -> Result<Vec<&'a Even
         .take_while(|event| event.envelope.turn.as_ref().is_none_or(|turn| *turn == key))
         .find(|event| is_loss(&event.envelope.kind, event.payload.as_deref()));
     fed.extend(follows);
+    context_known(&fed)?;
     Ok(fed)
 }
 
@@ -108,7 +111,174 @@ pub fn fed_whole<'a>(events: &'a [Event], run: &str) -> Result<Vec<&'a Event>, R
         .collect();
     let mut fed = prompt(events, &own, run)?;
     fed.extend(own);
+    context_known(&fed)?;
     Ok(fed)
+}
+
+/// The model's context was emptied, and the record does not say what it was
+/// shown after that.
+pub const CONTEXT_NOT_KNOWN: &str = "context_not_known";
+
+/// A fork that stands open in the run it was taken beside.
+#[derive(Debug, Default)]
+struct Fork {
+    sequence: String,
+    /// The run had asked the model before it, so its context held something.
+    asked: bool,
+    /// A `flush` stands behind its `fork.opened`.
+    flushed: bool,
+}
+
+/// **Whether a run's record says what its model was shown**, followed line by
+/// line, as of 2026-12-31 for `replay-plan`, `preload --diagnostic` and `chat`
+/// alike. Two things take it away:
+///
+/// - **a flush that no recall follows** before the next ask, where the run
+///   records recalls and is not `independent`;
+/// - **a fork that took the context and says no flush** (`weaver-trace-Spec`
+///   section 3). A replay feeds the turns after it onto the context from before
+///   it, which is gone. **None is owed** where the fork's `outcome` is
+///   `context_kept`, or where the run had asked nothing before it. A run that
+///   ended with its fork asks nothing after it, so nothing is judged of it.
+#[derive(Debug, Default)]
+pub struct Context {
+    independent: bool,
+    recalls: bool,
+    state_lost: bool,
+    /// The turn the record named last, one that asked the model nothing too.
+    named: Option<String>,
+    asked: bool,
+    /// A flush no recall has followed yet, and the first a request met.
+    flushed: Option<String>,
+    unrecalled: Option<(String, String)>,
+    fork: Option<Fork>,
+    /// The fork that emptied the context and said no flush, and the first turn
+    /// that asked after it.
+    emptied: Option<String>,
+    unsaid: Option<(String, String)>,
+}
+
+impl Context {
+    pub fn observe(
+        &mut self,
+        kind: &str,
+        turn: Option<&str>,
+        sequence: &str,
+        payload: Option<&RawValue>,
+    ) {
+        if let Some(turn) = turn {
+            self.named = Some(turn.to_owned());
+        }
+        let word = |path: &str| -> Option<String> {
+            serde_json::from_str(value_at(payload?, path)?.get()).ok()
+        };
+        match kind {
+            "load" => {
+                self.independent = word("turn_context").is_some_and(|word| word == "independent");
+            }
+            "model.request" => {
+                let turn = turn.unwrap_or_default();
+                if let Some(flush) = self.flushed.take() {
+                    self.unrecalled
+                        .get_or_insert_with(|| (flush, turn.to_owned()));
+                }
+                // One that asks inside an open fork was written by no agent we
+                // know, and says as little.
+                let open = self
+                    .fork
+                    .as_ref()
+                    .filter(|fork| fork.asked && !fork.flushed);
+                let open = open.map(|fork| fork.sequence.clone());
+                if let Some(fork) = self.emptied.clone().or(open) {
+                    self.unsaid.get_or_insert_with(|| (fork, turn.to_owned()));
+                }
+                self.asked = true;
+            }
+            "flush" => {
+                if !self.state_lost {
+                    self.flushed = Some(sequence.to_owned());
+                }
+                // A fork that follows with no turn between them has nothing to
+                // empty, and may say no flush.
+                self.asked = false;
+                if let Some(fork) = &mut self.fork {
+                    fork.flushed = true;
+                }
+            }
+            "recall" => {
+                self.recalls = true;
+                if word("ask.verb").is_some_and(|verb| verb == "recall") {
+                    self.flushed = None;
+                }
+            }
+            "fork.opened" => {
+                self.fork = Some(Fork {
+                    sequence: sequence.to_owned(),
+                    asked: self.asked,
+                    flushed: false,
+                });
+            }
+            "fork.closed" => {
+                let kept = word("outcome.kind").is_some_and(|word| word == "context_kept");
+                let fork = self.fork.take();
+                let owed = fork.map_or(self.asked, |fork| fork.asked && !fork.flushed);
+                if owed && !kept {
+                    self.emptied.get_or_insert_with(|| sequence.to_owned());
+                }
+            }
+            // **A state that was lost answers no recall**, so a flush owes none
+            // in the turn the fault follows, nor after it. One in an earlier
+            // turn still does, where the turn that met the loss asked nothing
+            // too. The replay reads which turn that was off the `turn.closed`
+            // that crosses for each.
+            "fault" if is_loss(kind, payload) => {
+                self.state_lost = true;
+                self.flushed = None;
+                let met = self.unrecalled.as_ref().map(|(_, turn)| turn);
+                if met == self.named.as_ref() {
+                    self.unrecalled = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The turn the record named last.
+    pub fn named(&self) -> Option<&str> {
+        self.named.as_deref()
+    }
+
+    /// Why what the model was shown up to here is not known, where it is not.
+    pub fn not_known(&self) -> Option<String> {
+        if let Some((fork, turn)) = &self.unsaid {
+            return Some(format!(
+                "the fork at sequence {fork} took the model's context and no flush says so, and \
+                 turn {turn} asked after it, so the record does not say what that turn was shown"
+            ));
+        }
+        let (flush, turn) = self.unrecalled.as_ref()?;
+        (self.recalls && !self.independent).then(|| {
+            format!(
+                "the context was emptied at sequence {flush} and turn {turn} asked with no \
+                 recall between them, so the record does not say what that turn was shown"
+            )
+        })
+    }
+}
+
+/// Refuses events of one run of which the record does not say what the model
+/// was shown.
+pub fn context_known(fed: &[&Event]) -> Result<(), Refused> {
+    let mut context = Context::default();
+    for event in fed {
+        let of = &event.envelope;
+        let turn = of.turn.as_deref();
+        context.observe(&of.kind, turn, &of.sequence, event.payload.as_deref());
+    }
+    match context.not_known() {
+        Some(why) => Err(Refused::of(CONTEXT_NOT_KNOWN, why)),
+        None => Ok(()),
+    }
 }
 
 fn member(event: &Event, path: &str) -> Option<Value> {
@@ -293,22 +463,13 @@ fn is_tokens(value: &Value) -> bool {
 fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, Refused> {
     let mut paired: BTreeMap<String, usize> = BTreeMap::new();
     let mut last: Option<&str> = None;
-    // The turn the record named last, one that asked the model nothing too.
-    let mut named: Option<&str> = None;
     // Every turn that asked, and those whose request has met no measurement
     // yet.
     let mut begun: BTreeSet<&str> = BTreeSet::new();
     let mut asked: BTreeSet<&str> = BTreeSet::new();
-    let mut independent = false;
-    let mut recalls = false;
-    // A flush no recall has followed yet, and the first a request met.
-    let mut flushed: Option<&str> = None;
-    let mut unrecalled: Option<(&str, &str)> = None;
-    let mut state_lost = false;
     for event in fed {
         let kind = event.envelope.kind.as_str();
         let turn = event.envelope.turn.as_deref();
-        named = turn.or(named);
         let needs = |paths: &[&str], fits: Reads| {
             let lacks = |path: &&&str| !member(event, path).is_some_and(|value| fits(&value));
             match paths.iter().find(lacks) {
@@ -336,9 +497,6 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, Refused> {
                 for (name, fits) in SAMPLING {
                     needs(&[&format!("sampling.{name}")], fits)?;
                 }
-                if let Some(flush) = flushed.take() {
-                    unrecalled.get_or_insert((flush, turn));
-                }
                 last = Some(turn);
                 begun.insert(turn);
                 asked.insert(turn);
@@ -363,33 +521,8 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, Refused> {
                     return Err(format!("a {kind} names a turn after another turn began").into());
                 }
                 needs(&["resident_before", "resident_after"], Value::is_u64)?;
-                if kind == "flush" && !state_lost {
-                    flushed = Some(&event.envelope.sequence);
-                }
                 if kind == "elision" {
                     needs(&["from", "to"], Value::is_u64)?;
-                }
-            }
-            "load" => {
-                independent =
-                    member(event, "turn_context").is_some_and(|value| value == "independent");
-            }
-            "recall" => {
-                recalls = true;
-                if member(event, "ask.verb").is_some_and(|verb| verb == "recall") {
-                    flushed = None;
-                }
-            }
-            // **A state that was lost answers no recall**, so a flush owes none
-            // in the turn the fault follows, nor after it. One in an earlier
-            // turn still does, where the turn that met the loss asked nothing
-            // too. The replay reads which turn that was off the `turn.closed`
-            // that crosses for each.
-            "fault" if is_loss(kind, event.payload.as_deref()) => {
-                state_lost = true;
-                flushed = None;
-                if unrecalled.is_some_and(|(_, turn)| Some(turn) == named) {
-                    unrecalled = None;
                 }
             }
             "fault"
@@ -407,16 +540,7 @@ fn pairs(fed: &[&Event]) -> Result<BTreeMap<String, usize>, Refused> {
     if let Some(turn) = asked.first() {
         return Err(format!("turn {turn} asks and was never measured").into());
     }
-    match unrecalled {
-        Some((flush, turn)) if recalls && !independent => Err(Refused::of(
-            "context_not_known",
-            format!(
-                "the context was emptied at sequence {flush} and turn {turn} asked with no \
-                 recall between them, so the record does not say what that turn was shown"
-            ),
-        )),
-        _ => Ok(paired),
-    }
+    Ok(paired)
 }
 
 /// The size of the answer, or the refusal of one past the bound, naming the

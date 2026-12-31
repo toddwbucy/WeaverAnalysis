@@ -1,3 +1,4 @@
+//! conforms: analysis-a-context-not-told-is-refused
 //! `replay-plan`, the cut of `derive` and what a diagnostic preload is fed,
 //! per `weaver-analysis-Spec` section 15. Every record here is made up.
 
@@ -446,6 +447,11 @@ fn a_silent_turn_that_met_the_loss_excuses_no_earlier_flush() {
 
         let whole = ["preload", &record, "-", "--diagnostic", "--as", "again"];
         let sent = verb(&whole);
+        assert_eq!(line["state"] == "ready", !refuses, "{line}");
+        if refuses {
+            assert!(refusal(&sent).contains(why), "{sent:?}");
+            continue;
+        }
         assert!(sent.status.success(), "{sent:?}");
         let stream = String::from_utf8(sent.stdout).unwrap();
         let frames: Vec<Value> = stream
@@ -463,7 +469,6 @@ fn a_silent_turn_that_met_the_loss_excuses_no_earlier_flush() {
         assert_eq!(named["envelope"]["turn"], "t-2", "{stream}");
         assert_eq!(named["envelope"]["kind"], "turn.closed", "{stream}");
         assert_eq!(named["pairs"], json!({}), "{stream}");
-        assert_eq!(line["state"] == "ready", !refuses, "{line}");
     }
 }
 
@@ -681,11 +686,10 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
         ),
         (
             "holds no resident_after",
-            Box::new(before_second(vec![(
-                "flush",
-                None,
-                json!({"resident_before": 9}),
-            )])),
+            Box::new(before_second(vec![
+                ("flush", None, json!({"resident_before": 9})),
+                recall("recall", json!([]), Value::Null),
+            ])),
         ),
         (
             "holds no from",
@@ -699,7 +703,8 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
             "falls inside a generation",
             Box::new(|events| {
                 let at = place(events, "model.output", Some("t-1"));
-                events.insert(at, flush());
+                let recalled = recall("recall", json!([]), Value::Null);
+                events.splice(at..at, [flush(), recalled]);
             }),
         ),
         (
@@ -809,11 +814,14 @@ fn a_replay_that_cannot_work_is_refused_with_its_reason() {
         ),
         (
             "holds no resident_before",
-            Box::new(before_second(vec![(
-                "flush",
-                None,
-                json!({"resident_before": -1, "resident_after": 3}),
-            )])),
+            Box::new(before_second(vec![
+                (
+                    "flush",
+                    None,
+                    json!({"resident_before": -1, "resident_after": 3}),
+                ),
+                recall("recall", json!([]), Value::Null),
+            ])),
         ),
         // The recall of the replay port accounts for no flush.
         (
@@ -1495,5 +1503,222 @@ fn a_plan_refuses_a_run_that_plays_on() {
         let state = if reason.is_null() { "ready" } else { "refused" };
         assert_eq!(lines[0]["state"], state, "{}", lines[0]);
         assert_eq!(lines[0]["reason"], reason, "{}", lines[0]);
+    }
+}
+
+/// The lines of a fork as they stand in the run it was taken beside, its
+/// `flush` between them where it has one.
+fn fork(outcome: &str, emptied: bool) -> Vec<Said> {
+    let source = json!({"session": "garden", "run": CHAT, "through": 1});
+    let closed = json!({"run": "r-side", "outcome": {"kind": outcome}, "lost": 0});
+    let mut said = vec![(
+        "fork.opened",
+        None,
+        json!({"run": "r-side", "source": source}),
+    )];
+    said.extend(emptied.then(flush));
+    said.push(("fork.closed", None, closed));
+    said
+}
+
+/// **A turn whose context the record does not tell is refused by all three that
+/// speak of a replay**, with one word: the plan, `preload --diagnostic` and
+/// `chat`. Two things take it away, a flush that no recall follows and a fork
+/// that took the context and says no flush, and it stays away for every later
+/// turn. A run given whole is refused where any turn of it is.
+///
+/// Perturbation: take the check from `fed`, from `fed_whole`, from the preload
+/// with no cut or from `chat`, take a fork with no `flush` for one that says it,
+/// ask one of `context_kept` or of a fork before the first ask, or forget that a
+/// `flush` emptied the context the next fork finds, and this fails.
+#[test]
+fn a_context_that_is_not_told_is_refused_by_every_verb() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    let recalled = || recall("recall", json!([]), Value::Null);
+    let at = |turn: &'static str, said: Vec<Said>| (turn, said);
+    let both = |mut one: Vec<Said>, two: Vec<Said>| {
+        one.extend(two);
+        one
+    };
+    let lost = || ("fault", None, json!({"case": "state_lost"}));
+    // What lands before the start of a turn, or at the end, and the first turn
+    // that is refused.
+    type Case = (&'static str, Vec<(&'static str, Vec<Said>)>, Option<usize>);
+    let cases: Vec<Case> = vec![
+        (
+            "a fork with no flush",
+            vec![at("t-3", fork("certified", false))],
+            Some(3),
+        ),
+        (
+            "one that was stopped",
+            vec![at("t-2", fork("stopped", false))],
+            Some(2),
+        ),
+        (
+            "one whose outcome is no word we know",
+            vec![at("t-2", fork("other", false))],
+            Some(2),
+        ),
+        (
+            "a flush and a recall",
+            vec![at("t-3", both(fork("certified", true), vec![recalled()]))],
+            None,
+        ),
+        (
+            "a flush and no recall",
+            vec![at("t-3", fork("certified", true))],
+            Some(3),
+        ),
+        (
+            "the context was kept",
+            vec![at("t-2", fork("context_kept", false))],
+            None,
+        ),
+        (
+            "nothing was asked yet",
+            vec![at("t-1", fork("certified", false))],
+            None,
+        ),
+        (
+            "the run ended with it",
+            vec![at("", fork("stopped", false))],
+            None,
+        ),
+        (
+            "a second fork at once, with nothing left to empty",
+            vec![at(
+                "t-3",
+                both(
+                    both(fork("certified", true), fork("certified", false)),
+                    vec![recalled()],
+                ),
+            )],
+            None,
+        ),
+        (
+            "a first fork with no flush, and a second with one",
+            vec![at(
+                "t-3",
+                both(
+                    both(fork("certified", false), fork("certified", true)),
+                    vec![recalled()],
+                ),
+            )],
+            Some(3),
+        ),
+        (
+            "a kept context, and then a fork that took it",
+            vec![at(
+                "t-3",
+                both(fork("context_kept", false), fork("certified", false)),
+            )],
+            Some(3),
+        ),
+        (
+            "a fork that never closed, and a turn after it",
+            vec![at("t-3", fork("certified", false)[..1].to_vec())],
+            Some(3),
+        ),
+        // A loss excuses the recall and not the flush.
+        (
+            "the state was lost before it",
+            vec![at("t-3", both(vec![lost()], fork("certified", false)))],
+            Some(3),
+        ),
+        (
+            "the state was lost, and a flush owes no recall",
+            vec![at("t-2", vec![lost()]), at("t-3", fork("certified", true))],
+            None,
+        ),
+        // The loss follows the turn's close, and excuses that turn too.
+        (
+            "a flush with no recall in the turn that met the loss",
+            vec![at("t-2", vec![flush()]), at("t-3", vec![lost()])],
+            None,
+        ),
+        (
+            "a loop's own flush with no recall",
+            vec![at("t-2", vec![flush()])],
+            Some(2),
+        ),
+    ];
+    for (name, landed, first) in cases {
+        let mut events = chat();
+        for (turn, said) in landed {
+            let to = match turn {
+                "" => events.len(),
+                turn => place(&events, "turn.started", Some(turn)),
+            };
+            events.splice(to..to, said);
+        }
+        let record = scratch.write("chat", &lines(CHAT, &events));
+        let out = verb(&["chat", &seed, &record]);
+        let told = String::from_utf8(out.stdout).unwrap();
+        let told: Vec<Value> = told
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        for (n, turn) in ["t-1", "t-2", "t-3"].into_iter().enumerate() {
+            let word = first.is_some_and(|first| n + 1 >= first);
+            let word = word.then_some("context_not_known");
+            let marks = scratch.write("marks", &marks(&[&record], &[(turn, "replay", "Robin")]));
+            let line = plan(&marks, &[&seed, &record]).0[0].clone();
+            assert_eq!(line["reason"].as_str(), word, "{name}, {turn}: {line}");
+            let state = if word.is_some() { "refused" } else { "ready" };
+            assert_eq!(line["state"], state, "{name}, {turn}: {line}");
+
+            let cut = format!("{CHAT}:{}", n + 1);
+            let sent = verb(&[
+                "preload",
+                &seed,
+                &record,
+                "-",
+                "--through",
+                &cut,
+                "--as",
+                "again",
+                "--diagnostic",
+            ]);
+            assert_eq!(
+                sent.status.success(),
+                word.is_none(),
+                "{name}, {turn}: {sent:?}"
+            );
+            if word.is_some() {
+                let said: Value = serde_json::from_str(&refusal(&sent)).unwrap();
+                assert_eq!(said["reason"].as_str(), word, "{name}, {turn}");
+                assert_eq!(said["analysis_refusal"], line["why"], "{name}, {turn}");
+            }
+
+            let held = told.iter().find(|line| line["turn"] == turn).unwrap();
+            let why = &held["no_replay"];
+            assert_eq!(why["reason"].as_str(), word, "{name}, {turn}: {held}");
+            assert!(held.get("no_mark").is_none(), "{name}, {turn}: {held}");
+        }
+        for run in [&[][..], &["--run", CHAT]] {
+            let all = [
+                "preload",
+                &seed,
+                &record,
+                "-",
+                "--as",
+                "again",
+                "--diagnostic",
+            ];
+            let sent = verb(&[&all[..], run].concat());
+            assert_eq!(
+                sent.status.success(),
+                first.is_none(),
+                "{name}, {run:?}: {sent:?}"
+            );
+            if first.is_some() {
+                assert!(
+                    refusal(&sent).contains("context_not_known"),
+                    "{name}, {run:?}"
+                );
+            }
+        }
     }
 }
