@@ -1954,6 +1954,15 @@ trajectory printed over an unestablished pairing is a picture of an
 unknown alignment. This is the no-reading-from-an-uncertified-replay rule
 one level down, and it is the crate's own bar rather than the record's.
 
+**The control passes only on scores that tell the tokens apart**, as of 2026-12-31:
+- **a tie counts against the drawn token.** It ranks behind each other token that scores as
+  it does. A final column of zeros scores all alike, and every token drawn was the first;
+- **a column that gives a score that is no finite number is not read.** The control refuses
+  and names the position, and a layer of it is under `skipped_layers`. Each comparison with
+  such a score is false, so there too every token was the first. A value of `1e30` is enough,
+  since its square is past an `f32`;
+- **`--min-top5` is a rate from 0 to 1.** `nan` was taken, and no rate is below it.
+
 ```graph
 node: analysis-control-gates-the-reading
 kind: assertion
@@ -4161,6 +4170,13 @@ trace dependency, rather than through a new link from this crate.
   accepting a source-named cut must fail the preservation check.
 - Diagnostic destination: missing, empty, or source-equal destinations refuse before
   the opener. Removing any of those checks must fail the refusal fixture.
+- The control tells the tokens apart (`tests/lens.rs`, section 5), as of 2026-12-31, watched
+  to fail when a tie is no rank, when the token counts itself, when a column's square or its
+  scores are not asked to be finite, when an infinite score passes, and when any number is a
+  bar.
+- The options that no test asked for until 2026-12-31: `lens --topk` and `--rms-epsilon`
+  (`tests/lens.rs`), and `derive --readout`, `--surprisal` and `--field-depth`
+  (`tests/driver.rs`). Each is watched to fail when it is read and not obeyed.
 - Declaration destination: `derive --as` writes the requested distinct destination
   while keeping source evidence unchanged. Dropping the rename or accepting an invalid
   destination must fail. A comparison of derive and preload destinations remains

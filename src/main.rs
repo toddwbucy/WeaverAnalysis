@@ -2762,8 +2762,8 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
                 None => return std::process::ExitCode::FAILURE,
             },
             "--min-top5" => match value("--min-top5").map(|v| v.parse()) {
-                Some(Ok(rate)) => min_top5 = rate,
-                Some(Err(_)) => return refused("--min-top5 is not a rate".to_string()),
+                Some(Ok(rate)) if (0.0..=1.0).contains(&rate) => min_top5 = rate,
+                Some(_) => return refused("--min-top5 is not a rate".to_string()),
                 None => return std::process::ExitCode::FAILURE,
             },
             "--rms-epsilon" => match value("--rms-epsilon") {
@@ -2896,7 +2896,13 @@ fn run_lens(rest: &[String]) -> std::process::ExitCode {
                         None => faults.push(format!("token {token} is outside the vocabulary")),
                     }
                 }
-                None => faults.push("a column is not the model's width".to_string()),
+                None if column.len() != unembedding.width() => {
+                    faults.push("a column is not the model's width".to_string());
+                }
+                None => faults.push(format!(
+                    "the final layer at position {} gives no finite score",
+                    key.1
+                )),
             }
         };
         let mut reader = weaver_analysis::capture::Streaming::new(
