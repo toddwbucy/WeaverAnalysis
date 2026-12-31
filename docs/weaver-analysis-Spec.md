@@ -90,11 +90,21 @@ diagnostic load, below.
     src/branch.rs     a run that plays on beside the run it was cut from, section 13
     src/herobench.rs  one game of a benchmark, read from its messages, section 18
 
-Forty-seven rows: `build.rs`, and one for each of the forty-six files of `src/`. These are
-`src/lib.rs` and the forty-four modules it declares beside itself, forty-five library files
-in all, and `src/main.rs` as the one bin target. The listing names existing files, per the convention
+One row for `build.rs`, and one for each file of `src/`: `src/lib.rs`, the modules it declares
+beside itself, and `src/main.rs` as the one bin target. **A test holds the listing to the
+tree** (`tests/layout.rs`), as of 2026-12-31. The listing names existing files, per the convention
 `weaver-coordinator-Spec` section 1 states. Sections 3 and 4 argue the selection and
 preflight, and section 5 argues the deposit reader.
+
+```graph
+node: analysis-the-layout-names-each-file
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-the-layout-names-each-file
+```
 
 **The diagnostic half drives a diagnostic load.** Diagnostic mode is a mode of the same
 agent, chosen at load: the gate is shut, and the agent's only input is its previous
@@ -4584,6 +4594,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-no-internal-dependency` | manifest: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-no-runtime-no-socket-crate` | manifest and source scan: `Cargo.toml`, `tests/manifest.rs` |
 | `analysis-no-crate-depends-on-it` | manifest: `Cargo.toml`, `tests/manifest.rs` |
+| `analysis-the-layout-names-each-file` | perturbation: `docs/weaver-analysis-Spec.md`, `tests/layout.rs` |
 | `analysis-binds-no-port` | source scan: `tests/manifest.rs`; review for the residue of section 1 |
 | `analysis-parse-skips-the-unknown` | perturbation: `src/record.rs`, `src/inventory.rs`, `src/transcript.rs`, `src/signals.rs`, `src/lineage.rs`, `src/selection.rs`, `src/field.rs`, `tests/driver.rs`, `tests/objects.rs` |
 | `analysis-a-line-not-read-is-said` | perturbation: `src/input.rs`, `src/record.rs`, `src/stream.rs`, `src/main.rs`, `tests/unread.rs`, `tests/dropped.rs`, `tests/objects.rs` |
