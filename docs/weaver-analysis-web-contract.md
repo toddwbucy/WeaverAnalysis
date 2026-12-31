@@ -38,10 +38,11 @@ nothing on this seam reaches the harness, the SPU, or the model.
 
 **This seam crosses a process boundary on the Weaver Web host**, on the Loop page
 design the operator ratified on 2026-12-02. Weaver Web starts the emitter as its own
-program on the Weaver Web host, **hands it its copies and invocations on standard
-input**, and **the emitter answers on standard output**. The emitter never touches the
+program on the Weaver Web host, **names the ask in its arguments and its copies by their
+paths, or gives one copy on standard input**, and **the emitter answers on standard output**. The emitter never touches the
 appliance. Earlier text had the emission leave over a socket the reader consumes, per
-`weaver-web-Spec` section 3; the seam record below keeps its `socket` tag, the graph
+`weaver-web-Spec` section 3; the seam record, in `weaver-analysis-PRD` section 1, keeps its
+`socket` tag, the graph
 vocabulary holding `socket` and `link` alone, until the graph is maintained again at
 release. It is the second of the reader's two seams, section 7.3's. What
 separates it from the gate is what crosses: the gate carries this crate's
@@ -192,11 +193,9 @@ emitter then writes is what this contract states, unchanged by anything the read
 sends. A mark is the one exception: a person's words go in with it and come back in its
 line (section 2.8).
 
-**It asks the emitter for what it does not do today**, named in section 3 and nowhere
-else in this document, each on the summary stream: the two counts per generation, the
-weights hash, the record's session and digest, and the seated prefix's length. Every
-other clause states what the signals reader already emits as of `main` at `20b9cdf`,
-per `weaver-analysis-Spec` section 5.
+**What it asked the emitter for when it was written has landed**, named in section 3, each on
+the summary stream: the two counts per generation, the weights hash, the record's session and
+digest, and the seated prefix's length.
 
 ## 2. The traffic
 
@@ -245,7 +244,8 @@ this clause.** The `runs` reading tells the last apart: an entry of a serving ru
 carries `loop_turns`, `wind_down_turns` and `unsettled_turns` beside `turns`, always all
 three, and they sum to it.
 The record carries the drawn tokens as identifiers and each generation's text whole, and
-no per-token text, so no reading derives one.
+this series gives no text of a token. Where the record holds each token's length,
+`output_token_bytes`, `chat --unsure` and `replay-result` cut the text by it (section 2.8).
 
 **A break in a run's file is a `transcript` line of its own, as of 2026-12-21.** It
 stands at the break's place, carrying `run` and `break`: the break as the header's
@@ -268,9 +268,9 @@ measurement carries**, the record's identity of the artifact per
 carries `turn_kind` too, on the terms of section 2.1's transcript line.
 
 **The weights hash is per generation on the wire and once per run in the
-reader's row.** A run admits one artifact, so its generations agree, and a
-run whose generations disagree is a defect the reader names rather than a
-run with two artifacts. **The sentinel crosses as the empty string it is**:
+reader's row.** A run admits one artifact, so its generations agree. **The emitter refuses
+the whole reading of a run whose generations disagree** on the weights hash, the session or
+the declared sampling, and names the run. **The sentinel crosses as the empty string it is**:
 a hash the SPU could not compute is a fact of the record, distinct from a
 measurement carrying no member, which crosses absent, and a reader that
 folded the two together could not tell a failed identity from an older
@@ -324,7 +324,8 @@ the open record and no event carries as a member, per `weaver-trace-PRD` section
 closing count less the drawn tokens, less the terminator, less the count of that
 generation's input identifiers, the input being the turn's delta with the prefix outside
 it per `weaver-spu-Spec` section 6, so what remains is the prefix and only the prefix.
-**It is present only where the drain began at or before the run's `load`**, because a
+**It is present only where the drain began at or before the run's `load` and the run's
+`unload` landed**, the first because a
 drain that opened later would take some later turn's floor for the prefix and name a
 wrong position with a right-looking number, and it is absent where the first generation
 carries no closing count or no measurement, each member absent on its own terms. A
@@ -393,9 +394,8 @@ the `load` event carrying them since 2026-09-06 for this reason, and that charte
 list moves with this act. **The record's runner rides beside them, as of 2026-12-21**:
 the `load` event's `runner`, `interpreter` and `tree_sha256`, crosses whole as the
 record spelled it, in the code identity as `runner`, present only where the record
-carries one. The member is the operator's approval of 2026-12-21. WeaverAgent writes it
-in #879, a draft into its runner act and not yet merged, and `weaver-trace-Spec` section
-3 does not carry it yet. Its absence means a run with no runner, or an emitter older
+carries one. The member is the operator's approval of 2026-12-21. WeaverAgent writes
+it, and `weaver-trace-Spec` section 3 carries it. Its absence means a run with no runner, or an emitter older
 than 2026-12-21. **A `load` that calls it `shell_con` crosses as `runner` too, as of
 2026-12-30**: the program's later name for the same two facts. An emitter from before that
 date leaves the member out for such a record
@@ -420,7 +420,27 @@ spelled it:
   without the tokenizer can show what the generation said (WeaverAnalysis#10). It is
   per generation and is not the turn's `message.assistant`. Its absence means the
   generation's `model.output` is not in the record, or the emitter predates
-  2026-12-02. No per-position text crosses: the record carries none.
+  2026-12-02. No text of a single position crosses on this stream.
+
+**The names on the wire**, written down on 2026-12-31. The line holds `positions`, how many
+points the series has, `with_entropy` and `with_surprisal`, how many of them carry each, and
+`generations`, the entries. Every entry holds `turn`, `output_count` and `run`. Each of the
+others is absent on its own terms:
+
+| Member of an entry | What it is |
+| --- | --- |
+| `turn_kind`, `perplexity`, `weights_hash`, `session`, `lineage` | as named above |
+| `resident` | the resident count at the generation's close |
+| `digest` | the record's digest, of a whole run |
+| `prefix_length` | the seated prefix's length |
+| `effective_sampling`, `field_depth` | the generation's sampling as its request spelled it, and the depth of the field |
+| `device_model` | the deposit's device model |
+| `code_identity` | `stack` and `runner` from the record, and `commit`, `toolchain`, `driver` and `engine_libraries` from the deposit |
+| `engine`, `device`, `emission`, `invalid_utf8` | as named above |
+| `verdict` | `predicate`, `passed`, and `ratio` with `measured` and `denominator` |
+
+A deposit is one JSON object with `device_model`, `commit`, `toolchain`, `driver` and
+`engine_libraries`, a digest for each library's name.
 
 **What the record does not hold is read from a deposit the caller names**, on the
 operator's ruling of 2026-09-09. The device model is the deposit's whole, and the code
@@ -741,9 +761,9 @@ refused, with its lines written.
 
 Added 2026-12-29, on the operator's word of that day that the front end may be thrown away
 without a change to this program. **The program holds every rule about a conversation, a mark
-and a plan. A page draws what it is told and holds none of them.** The program has no page,
-opens no connection, and writes no file: it is started once for each ask, as every reading
-is. An "ask" here is such a start, and section 1 stands.
+and a plan. A page draws what it is told and holds none of them.** The program has no page
+and opens no connection, and no ask of this section writes a file: it is started once for each
+ask, as every reading is. An "ask" here is such a start, and section 1 stands.
 
 **The asks.** `<record>...` is the copies of one agent's conversation, a run's file each.
 
@@ -1148,8 +1168,8 @@ through no shell. A `ready` plan's `derive` and `preload` are such lists too.
 
 Added 2026-12-30. **`herobench <record>... --run <run>` gives one game of HeroBench as the agent
 was told it**, one JSON line for each thing in the record's order, and data alone. It is an ask
-as in section 2.8, with that section's bounds, failures and `reason` words, and one word more:
-**`no_game`**, no message of the run is one that this program can read. For a run that plays on
+as in section 2.8, with that section's bounds, failures and `reason` words, and two words more:
+**`no_game`**, no message of the run is one that this program can read, and `run_plays_on`. For a run that plays on
 from a turn of another, the other run's record is given too. Without it the ask is refused by
 `run_not_held`, and by `run_plays_on` where the other plays on from a third.
 
@@ -1165,7 +1185,7 @@ Each line has `line`, `run`, and `turn` as `chat` spells it, absent on what land
 | `break` | the copy lost lines here, as `chat` says it in `break` |
 
 - **A name with a number is a pair**, `["copper_ore", 3]`, in `bag`, `needs`, `effects`,
-  `levels` and the four of a fight. `worn` holds `[slot, item]`, and `empty` the free slots.
+  `levels`, `attack`, `bonus` and `resist`. `worn` holds `[slot, item]`, and `empty` the free slots.
   What was 0 is left out by the message, so an empty list says that each is 0.
 - **`goal`** is `{"do": "craft", "what": ...}` or `fight` in its place. A place is
   `[x, y, what]`. `what` is a code of the game, `<skill> workshop` or `Grand Exchange`.
