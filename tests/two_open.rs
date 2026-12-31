@@ -548,3 +548,245 @@ fn a_run_that_does_not_say_what_it_is_is_not_replayed() {
         assert!(!reasons.contains(&json!("runs_overlap")), "{reasons:?}");
     }
 }
+
+/// A run as a file of the store: each line in its place in the chain, and the
+/// `end` behind them.
+fn stored(lines: &[String]) -> Vec<String> {
+    let run = r#""run":{"started":"2026-12-31T12:00:00Z","on_full":"hold","buffer":1024}"#;
+    let events = lines
+        .iter()
+        .map(|line| format!(r#""event":{}"#, line.trim_end()));
+    let end = r#""end":{"reason":"closed"}"#;
+    let mut prev = "0".repeat(64);
+    std::iter::once(run.to_owned())
+        .chain(events)
+        .chain([end.to_owned()])
+        .enumerate()
+        .map(|(at, body)| {
+            let line = format!(r#"{{"n":{},"prev":"{prev}",{body}}}"#, at + 1);
+            prev = format!("{:x}", Sha256::digest(&line));
+            line + "\n"
+        })
+        .collect()
+}
+
+/// The answer with the words on what was passed over apart, as `kind path`.
+fn ask_apart(
+    verb: &str,
+    records: &[&str],
+    more: &[&str],
+) -> ((bool, Vec<Value>, Vec<Value>), String) {
+    let (success, mut stdout, mut stderr) = answer(verb, records, more);
+    let mut names = String::new();
+    for line in &mut stderr {
+        for one in line["dropped"].take().as_array().into_iter().flatten() {
+            let of = |name: &str| one[name].as_str().unwrap().to_owned();
+            names += &format!("{} {}\n", of("kind"), of("path"));
+        }
+    }
+    stderr.retain(|line| line["dropped"].is_null() && line.as_object().unwrap().len() > 1);
+    // `runs` gives the digest of a run's own lines, and `mark` when it was made.
+    for line in stdout.iter_mut().filter_map(Value::as_object_mut) {
+        line.remove("digest");
+        line.remove("at_wall_ms");
+    }
+    ((success, stdout, stderr), names)
+}
+
+/// The agent's own run with a fork between its second turn and its third: the
+/// two lines of WeaverAgent's text of 2026-12-31, and, where the fork took the
+/// model's context, a `flush`, as for any context that was emptied.
+fn forked(own: &[String], emptied: bool) -> Vec<String> {
+    let closing = place(own, "turn.closed", "t-2") + 1;
+    let asking = place(own, "message.user", "t-3");
+    let source = json!({"session": "s", "run": OWN, "through": 1});
+    let mut events: Vec<Value> = own
+        .iter()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let event = |kind: &str, turn: Value, payload: Value| {
+        json!({"session": "s", "run": OWN, "turn": turn, "sequence": "",
+            "kind": kind, "wall_ms": 1_797_758_101_000_u64, "payload": payload})
+    };
+    if emptied {
+        let recall = json!({"ask": {"verb": "recall"}, "returned": []});
+        events.insert(asking, event("recall", json!("t-3"), recall));
+    }
+    let closed = json!({"run": SIDE, "outcome": {"kind": "certified"}, "lost": 2});
+    let mut fork = vec![
+        event(
+            "fork.opened",
+            Value::Null,
+            json!({"run": SIDE, "source": source}),
+        ),
+        event("fork.closed", Value::Null, closed),
+    ];
+    if emptied {
+        let counts = json!({"keep": 0, "resident_before": 9, "resident_after": 3, "scale": null});
+        fork.insert(1, event("flush", Value::Null, counts));
+    }
+    events.splice(closing..closing, fork);
+    let numbered = |(at, mut event): (usize, Value)| {
+        event["sequence"] = json!(at.to_string());
+        format!("{event}\n")
+    };
+    events.into_iter().enumerate().map(numbered).collect()
+}
+
+/// **A fork's two lines change nothing of the run they stand in.** Each verb
+/// says what it says without them, and names them as passed over. A rebuild
+/// alone carries them, as it carries every line. That the context was emptied is
+/// the `flush`'s to say, and a replay carries that.
+///
+/// Perturbation: read `fork.closed` as a flush or as the end of the run, or leave
+/// out a flush that stands under no turn, and this fails.
+#[test]
+fn a_fork_leaves_the_run_it_stands_in_as_it_was() {
+    let [seed, own, _] = made();
+    let scratch = Scratch::new("forked");
+    let seed = scratch.write("seed", &seed);
+    for emptied in [true, false] {
+        let with = forked(&own, emptied);
+        let is_fork = |line: &&String| line.contains(r#""kind":"fork."#);
+        assert_eq!(with.iter().filter(is_fork).count(), 2);
+        let without: Vec<String> = with.iter().filter(|l| !is_fork(l)).cloned().collect();
+        // The one record or the other in the same file, whose name is answered.
+        let own_file = scratch.write("own", &with);
+        let marked = [
+            "--run", OWN, "--turn", "t-4", "--as", "replay", "--by", "ann",
+        ];
+        let (mark, _) = ask("mark", &[&seed, &own_file], &marked);
+        let marks = scratch.write("marks", &[format!("{}\n", mark[0])]);
+        let run = ["--run", OWN];
+        let turn = ["--run", OWN, "--turn", "t-3", "--unsure"];
+        let replay = ["-", "--through", "own:4", "--as", "x", "--diagnostic"];
+        let over = ["-", "--through", "own:3", "--over-save-point"];
+        let plan = ["--as", "x", "--devices", "0"];
+        let asks: [(&str, &[&str]); 12] = [
+            ("chat", &[]),
+            ("chat", &turn),
+            ("runs", &[]),
+            ("stages", &[]),
+            ("transcript", &run),
+            ("acts", &[]),
+            ("mark", &marked),
+            ("replay-plan", &plan),
+            ("herobench", &run),
+            ("preload", &replay),
+            ("preload", &["-"]),
+            ("preload", &over),
+        ];
+        for (verb, more) in asks {
+            let read = |record: &[String]| {
+                let record = scratch.write("own", record);
+                let records = [&*marks, &*seed, &*record];
+                let skipped = usize::from(verb != "replay-plan");
+                ask_apart(verb, &records[skipped..], more)
+            };
+            let ((mut said, named), (due, unnamed)) = (read(&with), read(&without));
+            assert_eq!(due.0, verb != "herobench", "{verb} {more:?}: {due:?}");
+            assert!(!unnamed.contains("fork."));
+            for kind in ["fork.opened ", "fork.closed "] {
+                assert_eq!(named.contains(kind), due.0, "{verb} {more:?}: {named}");
+            }
+            if verb == "preload" && !more.contains(&"--diagnostic") {
+                let before = said.1.len();
+                said.1.retain(|line| {
+                    let kind = line["envelope"]["kind"].as_str().unwrap_or_default();
+                    !kind.starts_with("fork.")
+                });
+                assert_eq!(said.1.len() + 2, before);
+                assert_eq!(said.1, due.1, "{more:?}");
+                continue;
+            }
+            assert_eq!(said, due, "{verb} {more:?}");
+            if verb == "preload" {
+                let flush = |line: &&Value| line["envelope"]["kind"] == "flush";
+                let flushes: Vec<&Value> = said.1.iter().filter(flush).collect();
+                assert_eq!(flushes.len(), usize::from(emptied));
+                assert!(
+                    flushes
+                        .iter()
+                        .all(|line| line["pairs"]["resident_after"] == 3)
+                );
+            }
+        }
+    }
+}
+
+/// **A side run is read as a play-on of today**: its `load` says `beside`, and
+/// where its last lines were lost its file has an `end` and no `unload`. Then
+/// it is not whole, and each turn that ended is read, marked and refused as one
+/// of a run that was unloaded. A turn whose end was lost has not ended.
+///
+/// Perturbation: ask for the `unload` before a turn is marked or a rebuild goes
+/// by the run, take the run for one that a crash ended, or let a side run be
+/// replayed, and this fails.
+#[test]
+fn a_side_run_with_no_unload_is_read_as_far_as_it_goes() {
+    let [seed, own, side] = made();
+    let scratch = Scratch::new("side");
+    let seed = scratch.write("seed", &stored(&seed));
+    let own = scratch.write("own", &stored(&own));
+    let beside = |lines: &[String]| -> Vec<String> {
+        let mut lines = lines.to_vec();
+        let mut load: Value = serde_json::from_str(&lines[0]).unwrap();
+        load["payload"]["beside"] = json!(OWN);
+        lines[0] = format!("{load}\n");
+        stored(&lines)
+    };
+    let last = place(&side, "turn.closed", "t-4");
+    let today = scratch.write("today", &stored(&side));
+    let whole = scratch.write("whole", &beside(&side));
+    let lost = scratch.write("lost", &beside(&side[..side.len() - 1]));
+    let torn = scratch.write("torn", &beside(&side[..last]));
+
+    let run = ["--run", SIDE];
+    let marked = [
+        "--run", SIDE, "--turn", "t-3", "--as", "replay", "--by", "ann",
+    ];
+    let through = ["-", "--through", "own-play-on:3", "--as", "x"];
+    let replay = [&through[..], &["--diagnostic"]].concat();
+    let over = ["-", "--through", "own-play-on:3", "--over-save-point"];
+    let asks: [(&str, &[&str]); 9] = [
+        ("chat", &[]),
+        ("chat", &["--run", SIDE, "--turn", "t-4", "--unsure"]),
+        ("branch", &run),
+        ("transcript", &run),
+        ("mark", &marked),
+        ("preload", &["-"]),
+        ("preload", &through),
+        ("preload", &replay),
+        ("preload", &over),
+    ];
+    for (verb, more) in asks {
+        let read = |record: &str| ask_apart(verb, &[&seed, &own, record], more);
+        let (due, unnamed) = read(&today);
+        for record in [&whole, &lost] {
+            let (said, named) = read(record);
+            assert_eq!(said, due, "{verb} {more:?}");
+            let more = "load payload.beside\n";
+            assert_eq!(named.replace(more, ""), unnamed, "{verb}");
+            assert_eq!(named.contains(more), due.0, "{verb}");
+        }
+        let refused = more == replay.as_slice() || more == over.as_slice();
+        assert_eq!(due.0, !refused, "{verb} {more:?}: {due:?}");
+        if refused {
+            assert_eq!(due.2[0]["reason"], "run_plays_on");
+        }
+    }
+
+    let entry = |record: &str| ask("runs", &[record], &[]).0.pop().unwrap();
+    assert_eq!(entry(&whole)["whole"], true);
+    let said = entry(&lost);
+    assert_eq!(
+        (&said["unloaded"], &said["whole"]),
+        (&json!(false), &json!(false))
+    );
+    assert_eq!(said["turns"], 2);
+    let last = [
+        "--run", SIDE, "--turn", "t-4", "--as", "replay", "--by", "ann",
+    ];
+    let ((marked, _, why), _) = ask_apart("mark", &[&seed, &own, &torn], &last);
+    assert_eq!((marked, &why[0]["reason"]), (false, &json!("not_ended")));
+}
