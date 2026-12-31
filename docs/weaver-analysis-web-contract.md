@@ -658,9 +658,9 @@ record are spliced as the record spelled them.
 
 - **`no_mark` and `no_replay` on an exchange, added 2026-12-29**, say why a turn takes no
   mark, and where the turn itself shows that it cannot be replayed. Each holds a `reason`
-  (`not_ended`, `not_whole` or, for a replay alone, `run_plays_on` or `not_asked`) and the `words` for a
-  person. `no_mark` stands exactly where `turn_sha256` does not. Both absent, nothing on the
-  turn speaks against either, or the emitter is older than the members.
+  (`not_ended`, `not_whole` or, for a replay alone, `run_plays_on`, `not_asked` or, as of
+  2026-12-31, `runs_overlap`) and the `words` for a person. `no_mark` stands exactly where
+  `turn_sha256` does not. Both absent, nothing on the turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
   and for a list: with `--brief` an exchange carries no `steps` and no `ran_on`, and its
   `answer` no `text`.
@@ -732,11 +732,12 @@ refused, with its lines written.
   with no `end` for its run is `not_ended`, a line lost in a file is `other`, and a cut or an option
   that this program does not know is `ask_not_known`. Until that date these three gave the
   sentence alone, and the clause above did not say so.
-- **`runs_overlap` is a new `reason` of `preload`, added 2026-12-31**, for a rebuild and for
-  `--over-save-point`. A run began while another was still open, and its `load` does not say in
+- **`runs_overlap` is a new `reason` of `preload`, added 2026-12-31**, for a rebuild, for
+  `--over-save-point` and for `--diagnostic`, and `replay-plan` and `no_replay` have it too
+  (section 2.8). A run began while another was still open, and its `load` does not say in
   `lineage.built_from` that it plays on from one. Until that date the rebuild took it for the
   agent's own next run, and could answer 0 with the wrong state. With no cut, one such run in the
-  record refuses. With a cut, only a rebuild that stands on it does, so the other run can still
+  record refuses. With a cut, only an ask that stands on it does, so the other run can still
   be asked for by `--run` or `--through`. **It is seen only where one record holds the lines of
   both, in the order they came. From two separate files, which is how a page gives them, it
   cannot be seen**, and nothing is said. There `lineage.built_from` in the side run's `load` is the
@@ -874,6 +875,7 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `not_ended` | both | This turn has not ended. |
 | `not_whole` | both | Part of this turn is missing from the record. |
 | `run_plays_on` | `no_replay` | This conversation was cut from another, and it is not yet possible to go back in it. |
+| `runs_overlap` | `no_replay` | This conversation began while another was still open, and the record does not say whether it was cut from it, so it is not possible to go back in it. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
 **An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
@@ -984,6 +986,7 @@ below for a refused mark, and else it is one of these:
 | `prompt_run_not_held` | the run opened under a prompt that stands in a run which was not given: the page asks again with it | `runs_not_held` |
 | `prompt_not_known` | the record does not show which prompt the run opened under | |
 | `run_plays_on` | the run plays on from a turn of another, as in `no_replay`, added 2026-12-30: no further record mends it, and the run it was cut from can be replayed | |
+| `runs_overlap` | the run began while another was still open and its `load` does not say that it plays on, as in `no_replay`, added 2026-12-31: no further record mends it, and the other run can be replayed. A page that gives each run's file by itself never meets it | |
 | `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
 | `context_not_known` | the record does not say what the model was shown after its context was emptied | |
 | `too_long` | a replay up to this turn is past the bound | `last_turn` |

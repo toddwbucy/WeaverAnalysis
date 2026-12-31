@@ -31,10 +31,10 @@
 //! ends with the agent's own last run.
 //!
 //! **A run that began while another was open and does not say what it is** is
-//! refused, as of 2026-12-31 (`does_not_say`).
+//! refused, as of 2026-12-31 (`does_not_say`), for a replay too.
 //!
-//! **A diagnostic preload does not come here.** It is the replay's input, and
-//! the replay reads the record as recorded.
+//! **A diagnostic preload follows no chain.** It is the replay's input, and the
+//! replay reads the record as recorded.
 
 use std::collections::HashMap;
 
@@ -105,11 +105,12 @@ pub const RUN_PLAYS_ON: &str = "run_plays_on";
 /// **No run that plays on from another is gone back into**, neither to replay
 /// it nor to play on from a turn of it, as of 2026-12-30. Its record holds only
 /// the turns after its cut, so what is made of it lacks the ones it was fed.
-/// Every ask that goes back stands on this one check.
-pub fn not_played_on(events: &[Event], run: &str) -> Result<(), Refusal> {
+/// Every ask that goes back stands on this one check, **and so on a run that
+/// may play on and does not say so** ([`does_not_say`]), as of 2026-12-31.
+pub fn can_go_back(events: &[Event], run: &str) -> Result<(), Refusal> {
     let load = |event: &&Event| event.envelope.run == run && plays_on(event);
     if !events.iter().any(|event| load(&event)) {
-        return Ok(());
+        return does_not_say(events, |on| on == run);
     }
     Err(Refusal::of(
         RUN_PLAYS_ON,
@@ -169,11 +170,12 @@ pub fn played_on(events: &[Event]) -> Vec<&str> {
 pub const RUNS_OVERLAP: &str = "runs_overlap";
 
 /// **A run that began while another was open, and does not say that it plays on
-/// from one, is not rebuilt through**, as of 2026-12-31. It may be a side run
-/// whose `load` lacks `lineage.built_from`, and read as the agent's own next
-/// run it would put its state in the place of the agent's, in silence. `on`
-/// tells which runs the rebuild stands on: with no cut it is all of them, since
-/// which is the agent's last is then this program's to find.
+/// from one, is neither rebuilt through nor replayed**, as of 2026-12-31. It may
+/// be a side run whose `load` lacks `lineage.built_from`. Read as the agent's own
+/// next run it would put its state in the place of the agent's, and a replay of
+/// it would lack the turns it was fed, both in silence. `on` tells which runs the
+/// ask stands on: with no cut it is all of them, since which is the agent's last
+/// is then this program's to find.
 ///
 /// **It is seen by the order of the lines alone**: the run's first stands
 /// between two of the other. Two records given one after the other show nothing
@@ -181,34 +183,62 @@ pub const RUNS_OVERLAP: &str = "runs_overlap";
 /// that began beside it is meant.
 pub fn does_not_say(events: &[Event], on: impl Fn(&str) -> bool) -> Result<(), Refusal> {
     let apart = played_on(events);
-    let mut runs: Vec<(&str, usize)> = Vec::new();
-    let mut last: HashMap<&str, usize> = HashMap::new();
-    for (index, event) in events.iter().enumerate() {
+    let mut spans: Vec<Span> = Vec::new();
+    let mut held: HashMap<&str, usize> = HashMap::new();
+    for (at, event) in events.iter().enumerate() {
         let run = event.envelope.run.as_str();
-        if last.insert(run, index).is_none() && !apart.contains(&run) {
-            runs.push((run, index));
+        let place = *held.entry(run).or_insert_with(|| {
+            spans.push(Span {
+                run,
+                session: Some(&event.envelope.session),
+                first: at,
+                last: at,
+                says: apart.contains(&run),
+            });
+            spans.len() - 1
+        });
+        spans[place].last = at;
+    }
+    let Some((run, other)) = overlapping(&spans).into_iter().find(|(run, _)| on(run)) else {
+        return Ok(());
+    };
+    Err(Refusal::of(
+        RUNS_OVERLAP,
+        format!(
+            "run {run:?} began while run {other:?} was still open, and its load does not say in \
+             `lineage.built_from` whether it plays on from another run, so nothing tells whose \
+             state it held"
+        ),
+    ))
+}
+
+/// Where a run's lines stand in the record, its first and its last.
+pub(crate) struct Span<'a> {
+    pub(crate) run: &'a str,
+    pub(crate) session: Option<&'a str>,
+    pub(crate) first: usize,
+    pub(crate) last: usize,
+    /// Its `load` says that it plays on from another.
+    pub(crate) says: bool,
+}
+
+/// Each run that began while another of its session was open, with that other,
+/// where neither says that it plays on. The spans stand in the order the runs
+/// began. **`chat` asks it here too**, so that it and a refusal say the same.
+pub(crate) fn overlapping<'a>(spans: &[Span<'a>]) -> Vec<(&'a str, &'a str)> {
+    // Of each session's runs begun so far, the one written to the longest.
+    let mut open: HashMap<Option<&str>, &Span<'a>> = HashMap::new();
+    let mut found = Vec::new();
+    for span in spans.iter().filter(|span| !span.says) {
+        let longest = open.entry(span.session).or_insert(span);
+        if longest.last > span.first && longest.run != span.run {
+            found.push((span.run, longest.run));
+        }
+        if span.last > longest.last {
+            *longest = span;
         }
     }
-    // Of the runs begun so far, the one that is written to the longest.
-    let mut open: Option<&str> = None;
-    for (run, first) in runs {
-        if let Some(other) = open.filter(|other| last[other] > first)
-            && on(run)
-        {
-            return Err(Refusal::of(
-                RUNS_OVERLAP,
-                format!(
-                    "run {run:?} began while run {other:?} was still open, and its load does not \
-                     say in `lineage.built_from` whether it plays on from another run, so a \
-                     rebuild cannot tell whose state it holds"
-                ),
-            ));
-        }
-        if open.is_none_or(|other| last[run] > last[other]) {
-            open = Some(run);
-        }
-    }
-    Ok(())
+    found
 }
 
 /// The record through the last event of the agent's own runs, or whole where it

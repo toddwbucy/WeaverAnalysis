@@ -1535,7 +1535,10 @@ number of the last. It stands beside the `lineage`, or alone where no save point
     own next run where it began while such a side run was still open.
   - **From two separate files it cannot be seen**, and the rebuild answers as before. The member
     in the `load` is the guard, and WeaverAgent's to write.
-  - A diagnostic preload is no rebuild, and does not ask this.
+  - **A replay of such a run is refused too**, by the same word and the same check: in
+    `preload --diagnostic`, of every run where it has no cut, in `replay-plan`, and beforehand
+    in `chat`'s `no_replay` (section 13). The run's record would lack the turns it was fed.
+  - Only runs of one session are held against each other.
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -1605,7 +1608,8 @@ file from before it is asked for, but in the one case below. `src/over.rs` holds
   play on from it: its record lacks the turns it was fed. The word is `run_plays_on`. **One
   check says it** (`src/lineage.rs`), for this stream and each run on its way back, for a
   diagnostic preload with a cut or without one, and for `replay-plan`, so that it opens in one
-  place. `chat` says it beforehand under `no_replay` (section 13).
+  place. `chat` says it beforehand under `no_replay` (section 13). The same check refuses a run
+  that may play on and does not say so, by `runs_overlap`.
 
 Read on 2026-12-30 on a real run that had been killed: through its last whole turn the
 stream held as many lines, and ended at the same sequence, as the next `load` says of the
@@ -4588,7 +4592,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
 | `analysis-a-side-run-ends-no-run` | perturbation: `src/lineage.rs`, `tests/two_open.rs` |
-| `analysis-a-run-that-does-not-say-is-refused` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/over.rs`, `tests/two_open.rs` |
+| `analysis-a-run-that-does-not-say-is-refused` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/over.rs`, `src/replay.rs`, `src/chat.rs`, `tests/two_open.rs` |
 | `analysis-branch-calls-nothing-a-difference` | perturbation: `src/branch.rs`, `src/runs.rs`, `src/main.rs`, `tests/branch.rs` |
 | `analysis-a-play-on-lands-over-its-save-point` | perturbation: `src/over.rs`, `src/main.rs`, `tests/landed.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
@@ -6601,8 +6605,10 @@ copy's last line is taken again before it is relied on.
 replayed**, as of 2026-12-29. `no_mark` stands exactly where `turn_sha256` does not, with
 the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 `model_asked` is `false`, as `not_asked`, and, as of 2026-12-30, on every turn of a run that
-plays on from another, as `run_plays_on` (section 4). Each has the `words` for a person beside its
-reason. An absent `no_replay` is no promise: section 15 judges a replay.
+plays on from another, as `run_plays_on` (section 4). As of 2026-12-31 it stands also on every
+turn of a run that began while another was open and does not say what it is, as `runs_overlap`
+(section 4). Each has the `words` for a person beside its reason. An absent `no_replay` is no
+promise: section 15 judges a replay.
 
 **`--run` and `--turn` keep the answer to one run or one turn of it, and `--brief` leaves
 out what a list does not show**, as of 2026-12-29: an exchange's `steps`, its `ran_on` and its
