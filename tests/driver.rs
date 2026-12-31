@@ -205,8 +205,8 @@ fn no_kind_crosses_past_the_election() {
     }
     assert_eq!(
         project(&parse_record(SOURCE)).len(),
-        12,
-        "one load, the prefix, two turns' messages, requests, outputs and measurements"
+        14,
+        "one load, the prefix, two turns' messages, requests, outputs, measurements and closes"
     );
     // Of an answer the size of its context crosses, and none of its text.
     let output = project(&parse_record(SOURCE))
@@ -311,11 +311,13 @@ fn distillates_leave_in_landing_order() {
             "model.output",
             "model.measurement",
             "message.assistant",
+            "turn.closed",
             "message.user",
             "model.request",
             "model.output",
             "model.measurement",
             "message.assistant",
+            "turn.closed",
         ],
         "the record's own interleaving"
     );
@@ -340,7 +342,7 @@ fn the_seal_is_an_empty_object_on_its_own_line() {
     }
     let text = String::from_utf8(wire).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 14, "opener, twelve distillates, the seal");
+    assert_eq!(lines.len(), 16, "opener, fourteen distillates, the seal");
     assert_eq!(*lines.last().unwrap(), "{}", "the seal's one spelling");
     let opener: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(opener["session"], "s-karl-1", "the election opens the flow");
@@ -830,7 +832,7 @@ fn effective_rules_ignore_only_irrelevant_order_and_the_cut_bounds_evidence() {
         &format!("{first}{changed}"),
         &["--diagnostic", "--as", "diagnostic"],
     );
-    assert_eq!(report["preloaded"], 6);
+    assert_eq!(report["preloaded"], 8);
 }
 
 /// **A record past the bound is refused with a word**, and one that does not
@@ -901,7 +903,8 @@ fn the_report_names_the_selection_that_crossed() {
         {"kind":"flush","paths":["resident_before","resident_after"]},
         {"kind":"elision","paths":["from","to","resident_before","resident_after"]},
         {"kind":"fault","paths":["case"]},
-        {"kind":"recall","paths":["ask","returned","count","seated"]}
+        {"kind":"recall","paths":["ask","returned","count","seated"]},
+        {"kind":"turn.closed","paths":[]}
     ]});
     for (args, mode, destination, election, count) in [
         (vec![], "recorded", "source", recorded.clone(), 2),
@@ -911,7 +914,7 @@ fn the_report_names_the_selection_that_crossed() {
             "diagnostic",
             "diagnostic",
             diagnostic,
-            3,
+            4,
         ),
     ] {
         let (wire, report) = Door::loaded(&selection_record(RAW_RULE, "r-one"), &args);
