@@ -525,9 +525,10 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
         return refused(why);
     }
     let mut events = gathered.events;
-    // **A run that plays on from another is not declared for a replay**, as of
-    // 2026-12-31, by the check and the word of `preload --diagnostic`, which
-    // refuses to feed it. With no cut it is asked of the one run: a record of
+    // **A run that no replay goes back into is not declared for one**, as of
+    // 2026-12-31, by the one check and the words of `preload --diagnostic`, which
+    // refuses to feed it: a run that plays on from another, and one that may and
+    // does not say so. With no cut it is asked of the one run: a record of
     // several refuses below, by what they do not share.
     let asked = match &cut {
         Some((run, _)) => Some(run.clone()),
@@ -535,7 +536,7 @@ fn run_derive(rest: &[String]) -> std::process::ExitCode {
     };
     let alone = |run: &String| events.iter().all(|event| event.envelope.run == *run);
     if let Some(run) = asked.filter(|run| cut.is_some() || alone(run))
-        && let Err(why) = weaver_analysis::lineage::is_the_agents_own(&events, &run)
+        && let Err(why) = weaver_analysis::lineage::can_go_back(&events, &run)
     {
         return refuse(why);
     }
