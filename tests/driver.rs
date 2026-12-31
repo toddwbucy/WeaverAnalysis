@@ -1531,6 +1531,44 @@ fn derive_requires_and_renders_a_distinct_destination() {
     }
 }
 
+/// **Each election of the analyst's crosses into the declaration as it was
+/// asked**, by the option of `derive` that names it, and no other moves with it.
+///
+/// Perturbation: read any of the three options and leave its election as it was,
+/// and this fails.
+#[test]
+fn each_election_asked_of_derive_is_in_the_declaration() {
+    let door = Door::new();
+    let record = door.dir.join("record");
+    std::fs::write(&record, SOURCE).unwrap();
+    let elected = |more: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
+            .arg("derive")
+            .arg(&record)
+            .args(["--as", "s", "--devices", "0"])
+            .args(more)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let table = declared(&String::from_utf8(out.stdout).unwrap());
+        let decoder = at(&table, "spu-instruction.decoder").as_table().unwrap();
+        let on = |name: &str| decoder[name].as_bool().unwrap();
+        (
+            on("residual-readout-election"),
+            on("surprisal-election"),
+            decoder
+                .get("field-election")
+                .and_then(|field| field["depth"].as_integer()),
+        )
+    };
+    assert_eq!(elected(&[]), (false, false, None));
+    assert_eq!(elected(&["--readout"]), (true, false, None));
+    assert_eq!(elected(&["--surprisal"]), (false, true, None));
+    assert_eq!(elected(&["--field-depth", "7"]), (false, false, Some(7)));
+    let all = ["--field-depth", "3", "--surprisal", "--readout"];
+    assert_eq!(elected(&all), (true, true, Some(3)));
+}
+
 /// **A retired sink argument refuses by name, wherever it stands, and writes
 /// nothing.** The declaration carries no `trace-sink` table any more
 /// (WeaverAgent act S), so a caller still naming a sink is told so rather

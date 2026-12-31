@@ -4156,6 +4156,13 @@ trace dependency, rather than through a new link from this crate.
   accepting a source-named cut must fail the preservation check.
 - Diagnostic destination: missing, empty, or source-equal destinations refuse before
   the opener. Removing any of those checks must fail the refusal fixture.
+- The control tells the tokens apart (`tests/lens.rs`, section 5), as of 2026-12-31, watched
+  to fail when a tie is no rank, when the token counts itself, when a column's square or its
+  scores are not asked to be finite, when an infinite score passes, and when any number is a
+  bar.
+- The options that no test asked for until 2026-12-31: `lens --topk` and `--rms-epsilon`
+  (`tests/lens.rs`), and `derive --readout`, `--surprisal` and `--field-depth`
+  (`tests/driver.rs`). Each is watched to fail when it is read and not obeyed.
 - Declaration destination: `derive --as` writes the requested distinct destination
   while keeping source evidence unchanged. Dropping the rename or accepting an invalid
   destination must fail. A comparison of derive and preload destinations remains

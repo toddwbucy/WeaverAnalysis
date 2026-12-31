@@ -3231,3 +3231,41 @@ fn the_control_s_bar_is_a_rate() {
         assert!(out.status.success(), "{bar}: {out:?}");
     }
 }
+
+/// **`--topk` is how many tokens of each layer are told**, and 5 where it is not
+/// given.
+///
+/// Perturbation: read the option and keep 5, and this fails.
+#[test]
+fn topk_is_how_many_tokens_are_told() {
+    for (more, told) in [
+        (&["--topk", "1"][..], serde_json::json!([2])),
+        (&["--topk", "2"], serde_json::json!([2, 0])),
+        (&[], serde_json::json!([2, 0, 1])),
+    ] {
+        let scratch = Scratch::new(&format!("topk-{}", more.len() + told.to_string().len()));
+        let out = control_over(&scratch, ["[2.0,1.0]", "[1.0,2.0]"], 2, more);
+        let said = String::from_utf8_lossy(&out.stdout);
+        let line = said.lines().nth(1).unwrap_or_else(|| panic!("{out:?}"));
+        let line: serde_json::Value = serde_json::from_str(line).expect("a line");
+        assert_eq!(line["trajectory"]["0"], told, "{more:?}");
+    }
+}
+
+/// **`--rms-epsilon` stands under the norm's root.** It scales every score of a
+/// column alike, so it moves no rank of an ordinary one. Under a large one the
+/// scores of a small column are all 0, and none is the first.
+///
+/// Perturbation: read the option and keep `1e-6`, and this fails.
+#[test]
+fn the_epsilon_given_is_the_norm_s() {
+    for (name, more, top1) in [
+        ("default", &["--min-top5", "0"][..], 1),
+        ("given", &["--min-top5", "0", "--rms-epsilon", "1e38"], 0),
+    ] {
+        let scratch = Scratch::new(&format!("epsilon-{name}"));
+        let out = control_over(&scratch, ["[2.0,1.0]", "[1e-30,2e-30]"], 2, more);
+        let (control, stderr) = control_said(&out);
+        assert_eq!(control["top1"], top1, "{name}: {stderr}");
+    }
+}
