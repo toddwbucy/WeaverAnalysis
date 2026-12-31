@@ -10,7 +10,7 @@
 use crate::capture::{Capture, Gathering};
 use crate::record::{Event, value_at};
 use crate::refusal::Refusal;
-use crate::result::{Recorded, Replay, Tied, held};
+use crate::result::{Recorded, Replay, held};
 use crate::stream::{Reader, Step};
 
 /// A capture holds no `load`, and no record of its source was given.
@@ -143,9 +143,9 @@ impl Source {
             return Err(other(&why));
         }
         match held(capture.replay, self.recorded) {
-            Ok(held) if held.tied == Tied::ByContent => Ok(self.load.capture()),
+            Ok(held) if held.shown => Ok(self.load.capture()),
             Ok(_) => Err(other("it holds no generation that shows whose it is")),
-            Err(why) => Err(other(&why)),
+            Err(refused) => Err(other(&refused.why)),
         }
     }
 }

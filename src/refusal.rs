@@ -17,6 +17,10 @@ pub const RECORD_NOT_READ: &str = "record_not_read";
 pub const RECORD_PAST_BOUND: &str = "record_past_bound";
 /// A record given as the conversation is a replay's.
 pub const RECORD_IS_REPLAY: &str = "record_is_replay";
+/// A replay's record names another run than the one asked for.
+pub const OTHER_RUN: &str = "other_run";
+/// A replay's record names another turn of the run as the last it goes through.
+pub const OTHER_TURN: &str = "other_turn";
 /// Any ground that has no word of its own.
 pub const OTHER: &str = "other";
 
@@ -24,6 +28,8 @@ pub const OTHER: &str = "other";
 pub struct Refusal {
     pub reason: &'static str,
     pub why: String,
+    /// What a page can ask again with, by the name of its member.
+    pub beside: Option<(&'static str, String)>,
 }
 
 impl Refusal {
@@ -31,6 +37,15 @@ impl Refusal {
         Self {
             reason,
             why: why.into(),
+            beside: None,
+        }
+    }
+
+    /// The same with a member beside its word.
+    pub fn with(self, name: &'static str, value: impl Into<String>) -> Self {
+        Self {
+            beside: Some((name, value.into())),
+            ..self
         }
     }
 
@@ -44,7 +59,11 @@ impl Refusal {
 
     /// The one line on standard error.
     pub fn line(&self) -> String {
-        serde_json::json!({"analysis_refusal": self.why, "reason": self.reason}).to_string()
+        let mut line = serde_json::json!({"analysis_refusal": self.why, "reason": self.reason});
+        if let Some((name, value)) = &self.beside {
+            line[name] = value.as_str().into();
+        }
+        line.to_string()
     }
 }
 
