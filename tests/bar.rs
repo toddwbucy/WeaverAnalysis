@@ -687,6 +687,58 @@ fn what_it_cannot_read_refuses() {
     assert_eq!(std::fs::read(dir.join("1-pass1.jsonl")).unwrap(), before);
 }
 
+/// **A scored file with no line refuses**, each of the three by itself and all
+/// of them together, as `compare-cells` refuses an empty cell: it is what a
+/// scoring step that did not run leaves. With all three empty every task stood
+/// as the scorer's exclusion, and the bar held over nothing.
+///
+/// Perturbations: ask it of our two files alone, of `s121`'s alone, or only
+/// where all are empty; count a blank line as a line. Each fails here.
+#[test]
+fn a_scored_file_with_no_line_refuses() {
+    let dir = dir("unscored");
+    let files = ["1-scored1.jsonl", "1-scored2.jsonl", "1-s121.jsonl"];
+    let each = files.iter().map(std::slice::from_ref);
+    for (emptied, held) in each.chain([&files[..]]).zip(["", "\n", "", " \n\n"]) {
+        let configuration = clean(&dir, "1");
+        for file in emptied {
+            std::fs::write(dir.join(file), held).unwrap();
+        }
+        let (out, text, json) = judge(&dir, &[configuration]);
+        assert_eq!(out.status.code(), Some(2), "{emptied:?}: {text}");
+        assert!(json.is_none() && text.is_empty(), "{emptied:?}: {text}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let why = format!("{}: the file holds no scored task", emptied[0]);
+        assert!(stderr.contains(&why), "{emptied:?}: {stderr}");
+    }
+}
+
+/// **A `task_id` that is no string names no task**, in a reply and in a scored
+/// line, as `compare-cells` reads it. A `null` was read as the word "null" and a
+/// number as its digits, so either paired with a task of that name.
+///
+/// Perturbations: take a value that is no string by its spelling, and a `null`
+/// alone as no name. Each fails here.
+#[test]
+fn a_task_id_that_is_no_string_refuses() {
+    let dir = dir("no-name");
+    for (wrong, spelled) in [(json!(null), "null"), (json!(5), "5"), (json!([]), "[]")] {
+        for file in ["pass1", "scored2", "s121"] {
+            let configuration = clean(&dir, "1");
+            let path = dir.join(format!("1-{file}.jsonl"));
+            let mut held = std::fs::read_to_string(&path).unwrap();
+            held.push_str(&json!({"task_id": wrong, "status": "pass"}).to_string());
+            std::fs::write(&path, held).unwrap();
+            let (out, text, json) = judge(&dir, &[configuration]);
+            assert_eq!(out.status.code(), Some(2), "{file} {wrong}: {text}");
+            assert!(json.is_none(), "{file} {wrong}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let why = format!("1-{file}.jsonl line 164: `task_id` is no string: {spelled}");
+            assert!(stderr.contains(&why), "{file} {wrong}: {stderr}");
+        }
+    }
+}
+
 /// **The exact McNemar p is the table's.** Each case is checked against the
 /// two-sided binomial tail computed exactly in integers, which holds to
 /// n = 120, and against the table values 0.021484375 (1 and 9), 0.0625 (0
