@@ -77,6 +77,7 @@ pub mod runs;
 pub mod selection;
 pub mod shown;
 pub mod signals;
+pub mod source;
 pub mod stages;
 pub mod stream;
 pub mod transcript;

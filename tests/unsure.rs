@@ -476,3 +476,26 @@ fn no_word_is_named_where_the_lengths_do_not_fit() {
     let said = String::from_utf8(out.stderr).unwrap();
     assert!(!said.contains("output_token_bytes"), "{said}");
 }
+
+/// **An output that drew no token left nothing unmeasured**, so the words do
+/// not say that a part was not measured.
+///
+/// Perturbation: ask at least one token of a measured generation, and the
+/// words say it.
+#[test]
+fn an_output_with_no_token_is_measured() {
+    let none = r#"{"output_tokens":[],"entropies":[],"output_token_bytes":[]}"#;
+    let record = two(FIRST, none).replacen(OUTPUT, r#"{"emission":"","finish":"stop"}"#, 2);
+    let line = unsure(&record);
+    let read = &line["unsure"];
+    let words = read["words"].as_str().unwrap();
+    assert!(words.starts_with("At 2 of the 3 pieces"), "{words}");
+    assert!(!words.contains("not measured"), "{words}");
+    assert_eq!(read["generations"][1]["pieces"], 0);
+    assert_eq!(read["generations"][1]["unsure"], 0);
+    assert_eq!(read["generations"][1]["written"], json!([]));
+
+    // Alone it says nothing of the model, as before.
+    let line = unsure(&two(none, none));
+    assert!(line["unsure"].is_null(), "{line}");
+}

@@ -109,12 +109,12 @@ impl Drawn {
     /// that this output holds.
     pub fn of(payload: Option<&RawValue>, output: Option<String>, text: Option<&str>) -> Self {
         let member = |name| payload.and_then(|payload| value_at(payload, name));
-        let pieces = member("output_tokens")
+        let drew = member("output_tokens")
             .and_then(|tokens| serde_json::from_str::<Vec<IgnoredAny>>(tokens.get()).ok())
-            .map_or(0, |tokens| tokens.len());
+            .map(|tokens| tokens.len());
         let read = member("entropies").and_then(|bits| {
             let each: Vec<f64> = serde_json::from_str(bits.get()).ok()?;
-            (each.len() == pieces && pieces > 0).then(|| (each, bits.to_owned()))
+            (Some(each.len()) == drew).then(|| (each, bits.to_owned()))
         });
         let (each, bits) = read.unzip();
         let named = each.as_ref().map(|each| {
@@ -131,7 +131,7 @@ impl Drawn {
         };
         Self {
             output,
-            pieces,
+            pieces: drew.unwrap_or(0),
             unsure: each.map(|each| each.iter().filter(|bits| is_unsure(**bits)).count()),
             bits,
             written,
