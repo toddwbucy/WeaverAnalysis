@@ -1503,6 +1503,13 @@ number of the last. It stands beside the `lineage`, or alone where no save point
   missing, and the rebuild refuses with `run_plays_on`. It is so for a run that went on from it
   after a crash too. **No agent has written the member yet**, so every record of it here is
   made up.
+- **Two runs of one agent may stand open at once in one record**, as of 2026-12-31: the
+  agent's own, and one that was cut from it while it goes on. Each is read by its own name, as
+  if the other were not there, and the side run's `load` ends no run (`tests/two_open.rs`). No
+  agent writes such a record yet. **It rests on two things that this crate cannot see to.**
+  The side run's `load` says `built_from`. Without it that run is read as the agent's own next
+  one, a rebuild with no cut ends with it, and nothing says so. And each run has a file of its
+  own, since a run's file holds one run (section 5).
 
 **A real record that holds `changes` was read on 2026-12-29**, of a trial with a stand-in for
 the model. Every test of it reads a made-up one.
@@ -1515,6 +1522,16 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-rebuild-follows-the-lineage
+```
+
+```graph
+node: analysis-a-side-run-ends-no-run
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-a-side-run-ends-no-run
 ```
 
 **`--over-save-point` gives what a run landed over the save point it opened on**, as of
@@ -4481,6 +4498,7 @@ watch. The instrument descriptions above state that scope and the remaining gaps
 | `analysis-derives-no-absent-member` | perturbation: `src/record.rs`, `tests/driver.rs` |
 | `analysis-reconstruction-follows-recorded-election` | perturbation: `src/selection.rs`, `src/project.rs`, `tests/driver.rs` |
 | `analysis-rebuild-follows-the-lineage` | perturbation: `src/lineage.rs`, `src/selection.rs`, `src/main.rs`, `tests/driver.rs`, `tests/landed.rs` |
+| `analysis-a-side-run-ends-no-run` | perturbation: `src/lineage.rs`, `tests/two_open.rs` |
 | `analysis-branch-calls-nothing-a-difference` | perturbation: `src/branch.rs`, `src/runs.rs`, `src/main.rs`, `tests/branch.rs` |
 | `analysis-a-play-on-lands-over-its-save-point` | perturbation: `src/over.rs`, `src/main.rs`, `tests/landed.rs` |
 | `analysis-admin-acts-are-read` | perturbation: `src/acts.rs`, `src/main.rs`, `tests/acts.rs` |
