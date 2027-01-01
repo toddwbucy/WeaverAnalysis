@@ -299,8 +299,8 @@ const CONTEXT_NOT_KNOWN: Why = Why {
 };
 const FURTHER_MODEL: Why = Why {
     reason: crate::replay::FURTHER_MODEL,
-    words: "The agent asked a second model by this point, and it is not yet possible to go back \
-            in such a conversation from there.",
+    words: "The agent asked a second model, and it is not yet possible to go back in the \
+            conversation of an agent that has one.",
 };
 const NOT_MEASURED: Why = Why {
     reason: "not_measured",

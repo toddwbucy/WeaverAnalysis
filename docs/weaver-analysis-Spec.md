@@ -7259,7 +7259,9 @@ record may hold too. There are two such cases:
 **A run that asked a further model is refused as `further_model`**, as of 2027-01-01, by the
 same check: in `replay-plan`, in `preload --diagnostic` and in `no_replay`, from the turn
 that holds its first `consult.request` or `consult.output` on. WeaverAgent replays no agent
-that has a further model, and refuses a stream that holds either line. The election of
+that has a further model, and refuses a stream that holds either line. **It refuses by the
+agent's declaration and for any turn**, so an earlier turn without the word is not promised a
+replay: what this check says is what the record holds. The election of
 section 3 names neither, so the stream never holds one, and its refusal could not be met. It
 goes before `context_not_known`.
 
