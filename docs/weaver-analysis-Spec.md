@@ -6726,7 +6726,9 @@ crossed, with its `ask`, `bytes` and `bound`. **A `refusal` carries its `name`, 
 `detail`** where its seam has them, beside its `seam`, `asked`, `refusal` and `case`. The
 numbers that name its place in the agent (`assembly_id`, `input_id`, `source_id`) say nothing
 of what went wrong and do not cross. `--text` has each of them under its sentence, and tells
-`state_answer_past_bound` and `state_lost` in words. `weaver-analysis-web-contract` section 2.5
+`state_answer_past_bound` and `state_lost` in words. **A sentence of its own hides no member**:
+what it does not tell stands below it by its name and its value, such as the `memory` that
+WeaverAgent adds where the state ended for want of it. `weaver-analysis-web-contract` section 2.5
 says which may hold a path of the operator's machine.
 
 **What was added is told from what was typed by place.** On a `message.user` step of a
@@ -7244,7 +7246,8 @@ record may hold too. There are two such cases:
   as of 2027-01-01 on this repository's issue #178: a loop that asked for none put nothing
   back, so the record says what the model was shown. Section 3 said so and elects `loop.ask`
   for it, WeaverAgent's replay reads it so, and this check did not. A record with no
-  `loop.ask` is read as before.
+  `loop.ask` is read as before. **An ask that got no recall stands past a second flush**, since
+  WeaverAgent's replay forgets it at the `recall` alone and would refuse what was offered here.
 - **A fork that took the model's context and says no `flush`.** A replay would feed the turns
   after it onto the context from before it, which is gone, and `transcript` would count the
   context's tokens from the wrong place. WeaverAgent writes a `flush` between `fork.opened` and

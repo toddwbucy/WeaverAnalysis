@@ -140,7 +140,8 @@ struct Fork {
 ///   records recalls and is not `independent`. **Where the record holds the
 ///   loop's asks, a flush owes a recall only if the loop asked for one after
 ///   it**, as of 2027-01-01 and as WeaverAgent's replay reads it: one that
-///   asked for none put nothing back;
+///   asked for none put nothing back. An ask stands till its recall, past a
+///   second flush too, as there;
 /// - **a fork that took the context and says no flush** (`weaver-trace-Spec`
 ///   section 3). A replay feeds the turns after it onto the context from before
 ///   it, which is gone. **None is owed** where the fork's `outcome` is

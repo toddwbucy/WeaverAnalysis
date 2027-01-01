@@ -2739,6 +2739,66 @@ fn an_answer_past_its_bound_is_told_with_its_ask_and_sizes() {
     assert_eq!(page.matches(said).count(), 2, "{page}");
 }
 
+/// **A fault with a sentence of its own hides no member of its account**: one
+/// that the sentence does not tell stands below it by its name and its value, and
+/// one that it tells does not stand there again. So does a member whose value the
+/// sentence cannot tell, and a refused line's `detail`.
+///
+/// Perturbations: give any of the three sentences alone and this fails; take a
+/// size or the organ as told whatever its value is and it does; show the members
+/// that the sentence tells and it does.
+#[test]
+fn a_fault_with_its_own_sentence_hides_no_member() {
+    let told = |kind: &'static str, payload: Value| {
+        let middle = [(kind, payload)];
+        page(&turn(
+            "q",
+            &middle,
+            json!({"close": "clean", "reply": null}),
+        ))
+    };
+    let lost = |account: Value| told("fault", json!({"case": "state_lost", "account": account}));
+    let sentence = "The agent's memory lost some of what this record holds, and from where on is \
+                    not known. It may have been short in any exchange above.";
+    let known = json!({"organ": "state", "lost": "seam", "first_missing": null});
+    let said = lost(known.clone());
+    assert!(said.contains(&format!("{sentence}\n")), "{said}");
+    assert!(!said.contains("The record says of it"), "{said}");
+    let mut more = known;
+    more["memory"] = json!("the box had none left");
+    more["name"] = json!("state-2");
+    let said = lost(more);
+    let rest = " The record says of it:\n    memory: the box had none left\n    name: state-2\n";
+    assert!(said.contains(&format!("{sentence}{rest}")), "{said}");
+    let odd = lost(json!({"organ": "other", "lost": "half", "first_missing": 7}));
+    for member in ["organ: other", "lost: half", "first_missing: 7"] {
+        assert!(odd.contains(&format!("    {member}\n")), "{odd}");
+    }
+    let bare = lost(json!("a text"));
+    assert!(bare.contains("    account: a text\n"), "{bare}");
+
+    let past = |account: Value| {
+        let case = "state_answer_past_bound";
+        told("fault", json!({"case": case, "account": account}))
+    };
+    let said = past(
+        json!({"organ": "state", "ask": "shape", "bytes": 9, "bound": 8,
+        "name": "state-2"}),
+    );
+    let rest = "to the ask shape. It was 9 bytes long, and 8 is the most that fits. The record \
+                says of it:\n    name: state-2\n";
+    assert!(said.contains(rest), "{said}");
+    let said = past(json!({"organ": "state", "ask": "shape", "bytes": 9}));
+    let rest = "to the ask shape. The record says of it:\n    bytes: 9\n";
+    assert!(said.contains(rest), "{said}");
+
+    let line = json!({"seam": "world", "case": "unreadable", "detail": "no such word"});
+    let said = told("refusal", line);
+    let rest = "A message was refused here (unreadable). The record says of it:\n    detail: no \
+                such word\n";
+    assert!(said.contains(rest), "{said}");
+}
+
 /// **What the record says went wrong crosses as it was recorded**: the whole
 /// `account` of a fault, and of a refusal its `name`, `code` and `detail`, in a
 /// turn and in none. The text has each of them, and the turn's digest is of the

@@ -1701,6 +1701,23 @@ fn a_context_that_is_not_told_is_refused_by_every_verb() {
             ],
             None,
         ),
+        // WeaverAgent's replay forgets the ask at its `recall` and not at a
+        // second flush, so it refuses this, and a replay that it refuses is not
+        // offered. Its own agent says after the turn that the state was lost,
+        // and that excuses the flush there too.
+        (
+            "a recall with no answer, and a second flush that asked for none",
+            vec![at("t-2", vec![flush(), ask("recall"), flush()])],
+            Some(2),
+        ),
+        (
+            "a recall with no answer, a second flush, and the loss of state after the turn",
+            vec![
+                at("t-2", vec![flush(), ask("recall"), flush()]),
+                at("t-3", vec![lost()]),
+            ],
+            None,
+        ),
         (
             "the loss of state, in the turn that asked for a recall",
             vec![
