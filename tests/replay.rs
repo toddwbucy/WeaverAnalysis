@@ -137,6 +137,11 @@ fn flush() -> Said {
     )
 }
 
+/// What the loop asked for, by name.
+fn ask(what: &str) -> Said {
+    ("loop.ask", None, json!({"ask": what}))
+}
+
 fn recall(verb: &str, returned: Value, seated: Value) -> Said {
     let mut payload = json!({"ask": {"verb": verb}, "returned": returned});
     if !seated.is_null() {
@@ -1536,7 +1541,9 @@ fn fork(outcome: &str, emptied: bool) -> Vec<Said> {
 /// Perturbation: take the check from `fed`, from `fed_whole`, from the preload
 /// with no cut or from `chat`, take a fork with no `flush` for one that says it,
 /// ask one of `context_kept` or of a fork before the first ask, or forget that a
-/// `flush` emptied the context the next fork finds, and this fails.
+/// `flush` emptied the context the next fork finds, and this fails. So it does
+/// where the loop's asks are not read, where any ask is taken for one for a
+/// recall, or where one from before the flush is taken for one after it.
 #[test]
 fn a_context_that_is_not_told_is_refused_by_every_verb() {
     let scratch = Scratch::new();
@@ -1649,6 +1656,67 @@ fn a_context_that_is_not_told_is_refused_by_every_verb() {
             vec![at("t-2", vec![flush()])],
             Some(2),
         ),
+        // Where the record holds the loop's asks, they say what a flush owes.
+        (
+            "a loop that asked for no recall",
+            vec![at("t-2", vec![flush(), ask("shape")])],
+            None,
+        ),
+        (
+            "a loop that asked for a recall, and none was recorded",
+            vec![at("t-2", vec![flush(), ask("recall")])],
+            Some(2),
+        ),
+        (
+            "a loop that asked for a recall, and it was recorded",
+            vec![at("t-2", vec![flush(), ask("recall"), recalled()])],
+            None,
+        ),
+        (
+            "a recall that was asked for before the flush",
+            vec![at(
+                "t-2",
+                vec![ask("recall"), recalled(), flush(), ask("shape")],
+            )],
+            None,
+        ),
+        (
+            "an unanswered ask for a recall, from before the flush",
+            vec![at("t-2", vec![ask("recall"), flush(), ask("shape")])],
+            None,
+        ),
+        (
+            "a first flush that owes none, and a second that owes one",
+            vec![
+                at("t-2", vec![flush(), ask("shape")]),
+                at("t-3", vec![flush(), ask("recall")]),
+            ],
+            Some(3),
+        ),
+        (
+            "a recall that one flush was given, and a second flush that asked for none",
+            vec![
+                at("t-2", vec![flush(), ask("recall"), recalled()]),
+                at("t-3", vec![flush(), ask("shape")]),
+            ],
+            None,
+        ),
+        (
+            "the loss of state, in the turn that asked for a recall",
+            vec![
+                at("t-2", vec![flush(), ask("recall")]),
+                at("t-3", vec![lost()]),
+            ],
+            None,
+        ),
+        (
+            "the loss of state, a turn after the one that asked for a recall",
+            vec![
+                at("t-2", vec![flush(), ask("recall")]),
+                at("", vec![lost()]),
+            ],
+            Some(2),
+        ),
     ];
     for (name, landed, first) in cases {
         let mut events = chat();
@@ -1726,5 +1794,61 @@ fn a_context_that_is_not_told_is_refused_by_every_verb() {
                 );
             }
         }
+    }
+}
+
+/// **A turn that a further model was asked in, and each after it, is refused by
+/// all three that speak of a replay**, since WeaverAgent replays no agent that
+/// has one. What a replay is fed leaves those lines out, so nothing behind it
+/// could tell. A turn before the first such line is replayed.
+///
+/// Perturbation: take either kind from the check, let the word of an untold
+/// context go before it, or forget it at the next turn, and this fails.
+#[test]
+fn a_further_model_is_refused_by_every_verb() {
+    let scratch = Scratch::new();
+    let seed = scratch.write("seed", &seeding());
+    for kind in ["consult.request", "consult.output"] {
+        let mut events = chat();
+        let to = place(&events, "model.request", Some("t-2"));
+        let said = [flush(), (kind, Some("t-2"), json!({"name": "second"}))];
+        events.splice(to..to, said);
+        let record = scratch.write("chat", &lines(CHAT, &events));
+        let told = String::from_utf8(verb(&["chat", &seed, &record]).stdout).unwrap();
+        for (turn, refused) in [("t-1", false), ("t-2", true), ("t-3", true)] {
+            let word = refused.then_some("further_model");
+            let marks = scratch.write("marks", &marks(&[&record], &[(turn, "replay", "Robin")]));
+            let line = plan(&marks, &[&seed, &record]).0[0].clone();
+            assert_eq!(line["reason"].as_str(), word, "{kind}, {turn}: {line}");
+            let cut = format!("{CHAT}:{}", &turn[2..]);
+            let ask = ["preload", &seed, &record, "-", "--as", "again"];
+            let sent = verb(&[&ask[..], &["--diagnostic", "--through", &cut]].concat());
+            assert_eq!(sent.status.success(), !refused, "{kind}, {turn}: {sent:?}");
+            if refused {
+                let said: Value = serde_json::from_str(&refusal(&sent)).unwrap();
+                assert_eq!(said["reason"].as_str(), word, "{kind}, {turn}");
+                assert_eq!(said["analysis_refusal"], line["why"], "{kind}, {turn}");
+            }
+            let held = told.lines().find(|line| {
+                line.contains(r#""line":"exchange""#)
+                    && line.contains(&format!(r#""turn":"{turn}""#))
+            });
+            let held: Value = serde_json::from_str(held.unwrap()).unwrap();
+            let why = &held["no_replay"]["reason"];
+            assert_eq!(why.as_str(), word, "{kind}, {turn}: {held}");
+        }
+        let whole = verb(&[
+            "preload",
+            &seed,
+            &record,
+            "-",
+            "--as",
+            "again",
+            "--diagnostic",
+        ]);
+        assert!(
+            refusal(&whole).contains("further_model"),
+            "{kind}: {whole:?}"
+        );
     }
 }
