@@ -1055,7 +1055,9 @@ fn a_preload_that_never_reached_the_cut_says_its_word() {
     let nameless = scratch.write("nameless", &record.replace(r#""session":"#, r#""was":"#));
     let cut = ["--through", "c:1", "--over-save-point"];
     for (file, more, reason) in [
-        (&open, &cut[..], "not_ended"),
+        // A file with no `end`, and not a turn with none, whose word is another.
+        (&open, &cut[..], "record_open"),
+        (&open, &["--diagnostic", "--as", "d"][..], "record_open"),
         (&lost, &cut[..], "other"),
         (&nameless, &[][..], "record_not_read"),
         (&whole, &["--through", "c"][..], "ask_not_known"),

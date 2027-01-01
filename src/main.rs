@@ -16,7 +16,7 @@
 //! The signals summary carries recorded run conditions and an explicitly
 //! named deposit, with absent members omitted and raw values spliced.
 
-use weaver_analysis::refusal::{RECORD_IS_REPLAY, Refusal};
+use weaver_analysis::refusal::{RECORD_IS_REPLAY, RECORD_OPEN, Refusal};
 use weaver_analysis::{AnalystInputs, Gated};
 
 /// The one line of a refused ask, and its status.
@@ -738,7 +738,7 @@ fn run_preload(rest: &[String]) -> std::process::ExitCode {
                  say so, given between the two"
             );
         }
-        return refuse(Refusal::of("not_ended", why));
+        return refuse(Refusal::of(RECORD_OPEN, why));
     }
     let inputs = wholes_read(&wholes);
     // **A record whose events hold no `session` is refused for that**, per
@@ -2193,7 +2193,7 @@ impl Records {
             let entry = &self.wholes[*at].entry;
             let reason = match entry.flaw(true) {
                 Some(Flaw::Break(_)) => "record_broken",
-                Some(Flaw::NoEnd) => "record_open",
+                Some(Flaw::NoEnd) => RECORD_OPEN,
                 None => continue,
             };
             let why = entry.refusal("a replay", true).unwrap_or_default();

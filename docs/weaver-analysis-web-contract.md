@@ -766,7 +766,7 @@ refused, with its lines written.
   point, asked for by `run_not_held`. The report's `over` names the save point:
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
   `tables_carried`, `run_plays_on`, `runs_overlap`, `run_not_held`, `turn_not_held`,
-  `not_ended`, `ask_not_known`, or `other`.
+  `not_ended`, `record_open`, `ask_not_known`, or `other`.
 - **`tables_carried` is said by an older emitter alone, as of 2026-12-31.** It refused each
   play-on of an agent whose schema has rules that copy lines into tables. What those rules
   read is in the stream now, and in an ordinary rebuild's too, which had left it out without
@@ -780,9 +780,14 @@ refused, with its lines written.
   line, and a page that wants the run's name asks there. A run or a turn that no file given
   holds is `not_replayable` too, and not `run_not_held`.
 - **Every refusal of `preload` has a `reason`, as of 2026-12-31.** Beside the words above, a file
-  with no `end` for its run is `not_ended`, a line lost in a file is `other`, and a cut or an option
+  with no `end` for its run is `record_open`, a line lost in a file is `other`, and a cut or an option
   that this program does not know is `ask_not_known`. Until that date these three gave the
   sentence alone, and the clause above did not say so.
+- **`record_open` is a new `reason` of `preload`, added 2027-01-01**: "A trace that was given has no
+  end, so its run may still be going on." `replay-plan` has the word already, for the same cause
+  (section 2.8). Until that date `preload` said `not_ended` for it, which is now the turn of the
+  cut alone: "The turn to go back to has no end in the trace." The two are mended in different
+  ways. The first wants the whole file of a run that is over, and the second an earlier turn.
 - **`runs_overlap` is a new `reason` of `preload`, added 2026-12-31**, for a rebuild, for
   `--over-save-point` and for `--diagnostic`, and `replay-plan` and `no_replay` have it too
   (section 2.8). A run began while another was still open, and its `load` does not say in
@@ -959,6 +964,7 @@ shows an `end` that it does not know as not known.
 | `load_refused` | The agent's load was refused and was being undone. |
 | `no_model` | The run had no model. |
 | `no_loop` | The run had no loop to take the request. |
+| `other_run` | The line was meant for another run than the one that serves. Added to this table 2027-01-01. |
 | `prompt_hole` | The agent's prompt had a hole, which the fault beside this names. |
 | `report_other_run` | A report named a reply of another run. |
 | `report_unknown` | A report named no reply that its sender may report now. |
