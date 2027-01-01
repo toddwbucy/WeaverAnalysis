@@ -327,15 +327,15 @@ fn a_rule_brings_its_kind_across_under_every_election() {
     );
 }
 
-/// **What the tee holds back stays back**: a `save_point` and an `admin.act`
-/// never cross, a `turn.path` and a `match` cross as their envelopes only, and
+/// **What the tee holds back stays back**: a `save_point`, an `admin.act` and a
+/// `tool.files` never cross, a `turn.path` and a `match` cross as their envelopes only, and
 /// a kind that crosses whole says nothing twice.
 ///
 /// Perturbation: ask the rules before the kinds that never cross, or give an
 /// envelope what a rule reads, and this fails.
 #[test]
 fn a_rule_widens_no_kind_that_is_held_back() {
-    for kind in ["save_point", "admin.act"] {
+    for kind in ["save_point", "admin.act", "tool.files"] {
         let rule = rule(true, json!([]), kind, &["a"]);
         assert_eq!(crossed(&rule, kind, r#"{"a":1}"#, "d"), None, "{kind}");
     }

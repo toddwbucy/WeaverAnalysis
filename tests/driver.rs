@@ -1193,6 +1193,38 @@ fn an_admin_act_never_crosses() {
     }
 }
 
+/// **What a tool did to the files never crosses**, whatever the election, as
+/// the tee never sends a `tool.files` to state
+/// (`weaver-trace-Spec` section 11, `weaver-analysis-Spec` section 3). Until
+/// 2027-01-01 its envelope crossed under both elections below, so a rebuilt
+/// state held a line that a live one never does.
+///
+/// Perturbation: let `tool.files` through `distill` and each case carries it.
+#[test]
+fn a_tool_files_line_never_crosses() {
+    let files = r#"{"name":"shell","call":"1","changed":[]}"#;
+    for rule in [
+        EVERY_KIND,
+        r#"{"all_kinds":false,"keys":[{"kind":"tool.files","paths":["name"]}]}"#,
+    ] {
+        let record = [
+            line("r-one", 0, "load", None, &load_with(rule, None)),
+            line("r-one", 1, "message.system", None, r#"{"content":"x"}"#),
+            line("r-one", 2, "tool.files", Some("t-1"), files),
+            line("r-one", 3, "turn.closed", Some("t-1"), "{}"),
+            line("r-one", 4, "unload", None, "{}"),
+        ]
+        .concat();
+        let (wire, _) = Door::loaded(&record, &[]);
+        let kinds: Vec<String> = crossed(&wire).into_iter().map(|(_, _, k)| k).collect();
+        assert!(kinds.contains(&"message.system".to_string()), "{kinds:?}");
+        assert!(
+            !kinds.contains(&"tool.files".to_string()),
+            "{rule}: {kinds:?}"
+        );
+    }
+}
+
 /// **A named restore after a seed rebuilds what the restore holds**, per
 /// `weaver-analysis-Spec` section 4 and `weaver-state-Spec` section 3 as of
 /// WeaverAgent #758. Run A writes `x=1`, takes save point SA at sequence 3,

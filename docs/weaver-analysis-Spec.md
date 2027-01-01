@@ -1090,7 +1090,10 @@ any election in either mode, because it is provenance about holdings, authored a
 them, and a rebuild that landed it would hold what no restore holds. **An `admin.act`
 never crosses either**, under any election in either mode, by the same refusal, as of
 WeaverAgent #771 (merged 2026-12-12): it is admin's record of the agent, which the
-agent's loop must never read back through a holding. Until 2026-12-12 an ordinary
+agent's loop must never read back through a holding. **Nor does a `tool.files`**, as of
+2027-01-01 on this repository's issue #179: the list of the files a call changed is for the
+trace alone (`weaver-trace-Spec` section 3), and WeaverAgent's tee sends it to no state. Until
+that date its envelope crossed with no members. Until 2026-12-12 an ordinary
 preload landed it under `all_kinds`, which WeaverAgent's real records elect. Before
 2026-12-11 an election naming no `state.write` preloaded none (a report of
 `"preloaded":0` for a record holding one write), and WeaverAgent's real two-load record
@@ -1120,7 +1123,7 @@ makes from the `[[rule]]` sections of its laid schema. Until that date an ordina
 left it out and said nothing, and one over a save point refused.
 
 - **A line of a carried kind crosses whatever `all_kinds` and `keys` say.** What section 3
-  holds back stays back: a `save_point` and an `admin.act` never cross, and a `turn.path` and
+  holds back stays back: a `save_point`, an `admin.act` and a `tool.files` never cross, and a `turn.path` and
   a `match` cross as envelopes only.
 - **`carried` stands after `pairs`**, with each path that the payload holds and `pairs` does
   not, as the record spells the value and in the byte order of the paths. A path that the
@@ -4123,12 +4126,13 @@ trace dependency, rather than through a new link from this crate.
   Restoring the fixed default, dropping unknown material, suppressing the system
   exception, or merging or sorting duplicates before selection must fail.
 - The tee's floors (`a_state_write_crosses_whole_under_every_election`,
-  `a_save_point_never_crosses`, `an_admin_act_never_crosses`): a `state.write` crosses with both pairs, spelled as
+  `a_save_point_never_crosses`, `an_admin_act_never_crosses`,
+  `a_tool_files_line_never_crosses`): a `state.write` crosses with both pairs, spelled as
   recorded, under an election naming nothing, one naming the kind with one path, and
   `all_kinds`, and none crosses a diagnostic preload. A `save_point` crosses under
   neither `all_kinds` nor an election naming it, nor from the real two-load record, and
-  an `admin.act` crosses under neither `all_kinds` nor an election naming it. Removing
-  the write floor, or letting the save point or the admin act through, must fail.
+  an `admin.act` and a `tool.files` cross under neither `all_kinds` nor an election naming
+  them. Removing the write floor, or letting any of the three through, must fail.
 - The lineage rebuild (`a_named_restore_after_a_seed_rebuilds_the_restored_holdings`,
   `a_refused_seed_lands_nothing`, `the_rebuild_refuses_a_lineage_the_record_does_not_hold`):
   a restore by name after a seed lands the named run through its sequence and the
