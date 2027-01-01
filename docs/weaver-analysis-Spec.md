@@ -597,7 +597,7 @@ the start's `name` and `arguments`, and the completion's `outcome`, `content`, `
 **A member in a shape that is not the one known is named `(shape)`, as of 2026-12-24.**
 The crate knows every payload as an object, and knows some members only by a path
 beneath them: the three of a load's `composer`, `stop.max_tokens` of a
-`model.request`, the three of a `fault`'s `account`, and `adapter.scale` and the two
+`model.request`, the six of a `fault`'s `account`, and `adapter.scale` and the two
 `timings` of a `model.measurement`. A payload that is no object, or such a member that is
 no object, holds none of what the crate reads there, so the value was passed over
 whole. Until that date the walk named nothing of it. It is named by its own path as
@@ -1174,7 +1174,8 @@ because `diagnostic-replay-loop` section 2's walk reproduces each where it fell 
 holds the reproduction to them. `fault` is elected with its `case`, because the identity
 step refuses a source whose open recorded `identity_prefix_unrecorded`. `recall` is
 elected with `ask`, `returned`, `count` and, as of 2026-12-28, `seated`, the digests of
-the prompt the run opened under, bounded to identities, so the destination
+the prompt the run opened under, and, as of 2027-01-01, `omitted`, the count of the older turns
+that did not fit in the answer, bounded to identities and counts, so the destination
 carries what the source's post-flush input was drawn from and the identity step can
 require a recall between each flush and the next request. **`load` is elected with
 `turn_context` beside `tee`**, as of 2026-12-10 on this repository's issue #16, because
@@ -6699,6 +6700,14 @@ reply has at most one, and the first is taken. One whose turn the record does no
 passed over. **Absent, the record does not say**, and that is not that the reply failed: no
 agent wrote the event before 2026-12-29. **A `refusal` carries its `case`** too, which at the
 seam `world` says why a line that came in opened no turn.
+
+**A `recall` carries `omitted` where the record has it**, as of 2027-01-01
+(`weaver-trace-Spec` section 3): the older turns that did not fit in the answer, and their
+events, as counts. `--text` tells such a recall, and how many turns were left out, and no
+other, and one with a `count` of 0 as a newest turn too large. **A `fault` of the case
+`state_answer_past_bound` carries an `account`** of the `ask`, its `bytes` and the `bound`
+(`weaver-types-Spec` section 4), each as the record spelled it, and the page tells all three.
+No other fault's `account` is shown, since it may hold any text.
 
 **What was added is told from what was typed by place.** On a `message.user` step of a
 turn that says its `request`, `around` lists the places in `content` of the blocks that

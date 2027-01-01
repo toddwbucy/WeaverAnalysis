@@ -587,6 +587,16 @@ record are spliced as the record spelled them.
   2026-12-31. `returned` names the run that wrote each line and its `sequence` there. The `value` of
   the `loop.ask` holds what the loop was given, and in a run that plays on it has the new run's
   name beside the source's `sequence`, so that pair names no line, or another one.
+- **`omitted` on a `recall` step, added 2027-01-01, says that the loop was not given all of the
+  conversation**: `{"turns":n,"events":n}`, the older turns that did not fit and their events.
+  `count` and `returned` tell of what came. A `count` of 0 with `omitted` beside it is a newest
+  turn too large and not an empty conversation. **Absent, the record names nothing left out**,
+  or the emitter is older than the member. A page that shows what the loop was given says so,
+  since a cut history otherwise looks like a short one.
+- **A `fault` step of the `case` `state_answer_past_bound` has an `account`, added 2027-01-01**:
+  `ask`, what the agent's state was asked for, `bytes`, the size of the answer, and `bound`, the
+  most that fits. That ask had no answer, and the fault is not that state was lost. Each
+  is absent where the record does not hold it. No other fault's `account` crosses.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
@@ -735,7 +745,8 @@ they stand, and the `session` that both name. One that is `refused` carries `rea
 refused, with its lines written.
 
 - **`preload --diagnostic --through` now carries one run**, the cut's, and the prompt it
-  opened under from an earlier run. Its election names `recall`'s `seated` too.
+  opened under from an earlier run. Its election names `recall`'s `seated` too,
+  and, as of 2027-01-01, its `omitted`.
 - **It refuses a turn that asked the model for nothing, as of 2026-12-30**, with the `reason`
   `not_asked`, the word that `replay-plan` has for it, and writes no stream. An emitter from
   before writes one that ends at an earlier turn and answers 0. A turn that was stopped while

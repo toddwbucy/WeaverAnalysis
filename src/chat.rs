@@ -56,7 +56,8 @@ const SHOWN: &[(&str, &[&str])] = &[
             "outcome", "content", "reason", "detail", "partial", "by", "exchange",
         ],
     ),
-    ("recall", &["ask", "returned", "count", "seated"]),
+    // `omitted` counts the older turns that did not fit in the answer.
+    ("recall", &["ask", "returned", "count", "omitted", "seated"]),
     ("flush", &["resident_before", "resident_after"]),
     (
         "elision",
@@ -560,6 +561,25 @@ fn text_at(payload: &RawValue, path: &str) -> Option<String> {
     serde_json::from_str(value_at(payload, path)?.get()).ok()
 }
 
+/// What a `state_answer_past_bound` says of the answer that did not fit: the
+/// ask, its size and the most that fits, each as the record spelled it. No
+/// other fault's `account` is shown.
+fn past_bound(payload: &RawValue) -> Option<Box<RawValue>> {
+    let case = value_at(payload, "case")?;
+    if !is_word(case, "state_answer_past_bound") {
+        return None;
+    }
+    let account = value_at(payload, "account")?;
+    let held: BTreeMap<&str, &RawValue> = ["ask", "bytes", "bound"]
+        .into_iter()
+        .filter_map(|name| Some((name, value_at(account, name)?)))
+        .collect();
+    if held.is_empty() {
+        return None;
+    }
+    serde_json::value::to_raw_value(&held).ok()
+}
+
 /// The runs that a recall of the prompt names, each once. Of an entry its
 /// `run` alone is read, so nothing else in it can hide the run.
 fn prompt_runs(returned: Option<&RawValue>) -> Vec<String> {
@@ -821,6 +841,9 @@ impl Run {
                 }
             }
         };
+        let past_bound = payload
+            .filter(|_| line.kind == "fault")
+            .and_then(past_bound);
         let mut step = Step {
             kind: line.kind,
             sequence: line.sequence,
@@ -828,6 +851,7 @@ impl Run {
             members: members
                 .iter()
                 .filter_map(|name| Some((*name, spliced(name)?)))
+                .chain(past_bound.map(|account| ("account", account)))
                 .collect(),
             added: Vec::new(),
             around: Vec::new(),

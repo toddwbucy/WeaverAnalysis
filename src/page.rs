@@ -745,6 +745,48 @@ impl Told {
                     ),
                 );
             }
+            // **A recall is told only where it was cut**: a history with no word
+            // of it would read as a short one.
+            "recall" if step["omitted"].is_object() => {
+                let what = if step["count"].as_u64() == Some(0) {
+                    "and was given none of it, since its newest turn alone was too large."
+                } else {
+                    "and was not given all of it, since the whole was too large. The oldest \
+                     turns were left out."
+                };
+                let turns = match &step["omitted"]["turns"] {
+                    Value::Null => String::new(),
+                    turns => format!(" Turns left out: {}.", words(turns)),
+                };
+                say(
+                    page,
+                    &format!(
+                        "The agent's program asked the agent's memory here for the \
+                         conversation so far, {what}{turns}"
+                    ),
+                );
+            }
+            "fault" if step["case"] == "state_answer_past_bound" => {
+                let account = &step["account"];
+                let sizes = match [&account["bytes"], &account["bound"]].map(Value::as_u64) {
+                    [Some(bytes), Some(bound)] => {
+                        format!(" It was {bytes} bytes long, and {bound} is the most that fits.")
+                    }
+                    _ => String::new(),
+                };
+                say(
+                    page,
+                    &format!(
+                        "Something went wrong here{}. The agent's memory had an answer too \
+                         large to give{}.{sizes}",
+                        aside(&step["case"]),
+                        match &account["ask"] {
+                            Value::Null => String::new(),
+                            ask => format!(", to the ask {}", words(ask)),
+                        }
+                    ),
+                );
+            }
             "fault" => say(
                 page,
                 &format!("Something went wrong here{}.", aside(&step["case"])),

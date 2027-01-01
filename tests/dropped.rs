@@ -1521,3 +1521,33 @@ fn a_record_with_no_session_refuses_by_what_it_holds() {
         assert_eq!(line[typed], refusal.as_str(), "{arguments:?}");
     }
 }
+
+/// **What a cut recall and an answer past its bound say is known**, by every
+/// verb, and a diagnostic preload carries the recall's `omitted`.
+///
+/// Perturbations: take `omitted` or one of the account's three from the known
+/// members and this fails; take `omitted` from the election and it does.
+#[test]
+fn a_cut_recall_and_an_answer_past_its_bound_are_known() {
+    let scratch = Scratch::new("omitted");
+    let recall = r#"{"ask":"recall","returned":[],"count":0,"omitted":{"turns":4,"events":8}}"#;
+    let fault = r#"{"case":"state_answer_past_bound","account":{"organ":"state","ask":"shape","bytes":9,"bound":8}}"#;
+    let text = lines(&[
+        ("", "load", &load_electing(true, &[])),
+        ("t-1", "turn.started", r#"{"request":"q"}"#),
+        ("t-1", "recall", recall),
+        ("t-1", "fault", fault),
+        ("t-1", "turn.closed", r#"{"close":"clean"}"#),
+        ("", "unload", "{}"),
+    ]);
+    let path = scratch.write("record.ndjson", &text);
+    let out = verb(&["chat", &path]);
+    assert!(out.status.success(), "{:?}", said(&out));
+    assert_eq!(said(&out), Vec::<String>::new());
+    let (stream, named) = preloaded(&scratch, &text, &["--diagnostic", "--as", "d"]);
+    assert!(
+        stream.contains(r#""omitted":{"turns":4,"events":8}"#),
+        "{stream}"
+    );
+    assert_eq!(named, Vec::<String>::new());
+}
