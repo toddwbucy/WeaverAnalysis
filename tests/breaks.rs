@@ -721,7 +721,8 @@ fn transcript_reads_on_past_a_hold_that_lost_a_line() {
 /// break, with a break where the events' numbers have no hole, and where the loss
 /// stands before the turn began or after the hold's own fault.
 ///
-/// Perturbations: read on over every break, over every hole, over a hole after an
+/// Perturbations: read on over every break, over every hole, over a number that
+/// is not the next one and leaves no hole, over a hole after an
 /// earlier break, over a hold of a turn that began after the loss, or over any
 /// number of ends. Each fails here.
 #[test]
@@ -774,6 +775,36 @@ fn a_hold_with_no_partner_refuses_where_nothing_was_lost_there() {
         ("turn.path", Some("t-1"), RELEASED),
     ]);
     refused(&without(&ends, &[2], true), "a second end of the hold");
+    // A number that is no number, one that stands already and one that goes back
+    // are no hole, and neither is the next number after one of them.
+    let end = |sequence: &str| {
+        events[3].replace(r#""sequence":"3""#, &format!(r#""sequence":"{sequence}""#))
+    };
+    let fault = |sequence: &str| {
+        format!(
+            r#"{{"session":"s","run":"r","sequence":"{sequence}","kind":"fault","payload":{{}}}}"#
+        )
+    };
+    for (before, sequence) in [
+        (None, "bad"),
+        (None, "1"),
+        (None, "0"),
+        (None, "18446744073709551616"),
+        (Some("bad"), "3"),
+        (Some("0"), "2"),
+    ] {
+        let (before, end) = (before.map(&fault), end(sequence));
+        let mut puts = vec![Put::Body("run", RUN_LINE)];
+        puts.extend(
+            events[..2]
+                .iter()
+                .chain(&before)
+                .map(|event| Put::Event(event)),
+        );
+        puts.extend([Put::Body("gap", GAP), Put::Event(&end)]);
+        puts.push(Put::Body("end", r#"{"reason":"closed"}"#));
+        refused(&file(&puts), no_held);
+    }
     // A bare record has no line for a break, so it refuses over its hole.
     let bare: String = [0, 1, 3, 4].map(|at| events[at].clone() + "\n").concat();
     refused(&bare, no_held);

@@ -346,8 +346,9 @@ pub struct Transcript {
     holds: HashMap<String, Hold>,
     /// The turn and sequence of the run's `held` with no end yet.
     open_hold: Option<(String, String)>,
-    /// The sequence of the run's event before, and whether a break stood since.
-    last: Option<u64>,
+    /// The number that the run's next event has where none is lost, and nothing
+    /// after one that is no number; and whether a break stood since the last.
+    next: Option<u64>,
     broke: bool,
     /// The turns that began after an event of the run was lost, where one was.
     began: Option<HashSet<String>>,
@@ -377,7 +378,7 @@ impl Transcript {
             seen: false,
             holds: HashMap::new(),
             open_hold: None,
-            last: None,
+            next: Some(0),
             broke: false,
             began: None,
             landings: HashMap::new(),
@@ -793,11 +794,14 @@ impl Transcript {
     /// there, and the numbers of the events have a hole there**. The agent
     /// numbers them with none (`weaver-trace-Spec` section 5), so a break with no
     /// hole took something else, and a hole with no break is the record's own.
+    /// **A hole is a number past the next one.** A number that is no number, that
+    /// stands already or that goes back leaves none, and the record is at fault.
     fn lost(&mut self, envelope: &Envelope) -> bool {
         let here = envelope.sequence.parse::<u64>().ok();
-        let next = self.last.map_or(Some(0), |last| last.checked_add(1));
-        self.last = here;
-        std::mem::take(&mut self.broke) && here != next
+        let hole = matches!((here, self.next), (Some(here), Some(next)) if here > next);
+        let after = here.and_then(|here| here.checked_add(1));
+        self.next = after.map(|after| self.next.map_or(after, |next| after.max(next)));
+        std::mem::take(&mut self.broke) && hole
     }
 
     /// The hold's state table, per Spec section 8.1 and

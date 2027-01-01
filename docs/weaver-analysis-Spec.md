@@ -4961,6 +4961,7 @@ record spelled it. **Everywhere else the record itself is at fault, and it is re
 above:**
 - a break with no hole beside it took no event of the run;
 - a hole with no break is the record's own;
+- a `sequence` that is no number, that stands already or that goes back is no hole;
 - a turn that began after the loss has its whole hold in the file;
 - a bare record has no line for a break, so it is refused over a hole too.
 
