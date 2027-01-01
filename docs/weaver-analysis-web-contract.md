@@ -590,13 +590,33 @@ record are spliced as the record spelled them.
 - **`omitted` on a `recall` step, added 2027-01-01, says that the loop was not given all of the
   conversation**: `{"turns":n,"events":n}`, the older turns that did not fit and their events.
   `count` and `returned` tell of what came. A `count` of 0 with `omitted` beside it is a newest
-  turn too large and not an empty conversation. **Absent, the record names nothing left out**,
-  or the emitter is older than the member. A page that shows what the loop was given says so,
+  turn too large and not an empty conversation. **Absent, nothing was left out**: an agent
+  from before the member gave the whole answer or none. A page that shows what the loop was given says so,
   since a cut history otherwise looks like a short one.
-- **A `fault` step of the `case` `state_answer_past_bound` has an `account`, added 2027-01-01**:
-  `ask`, what the agent's state was asked for, `bytes`, the size of the answer, and `bound`, the
-  most that fits. That ask had no answer, and the fault is not that state was lost. Each
-  is absent where the record does not hold it. No other fault's `account` crosses.
+- **A `fault` step has the `account` that the record holds, whole, added 2027-01-01.** It is
+  what the part of the agent that met the fault said of it. Its members differ by `case` and by
+  agent, so a page shows one that it does not know by its name and its value. The ones to look
+  for, each absent where the record does not hold it:
+
+  | Member | What it says |
+  | --- | --- |
+  | `organ`, `name` | the part that failed, and which one where there are several |
+  | `reason`, `why`, `death`, `service-ended`, `failure`, `detail` | what went wrong, in the agent's words |
+  | `last_word` | the last line that a part wrote before it ended: a text, or an object |
+  | `ask`, `bytes`, `bound` | on `state_answer_past_bound`: what the agent's state was asked for, the size of the answer and the most that fits. That ask had no answer, and the fault is not that state was lost |
+  | `lost`, `first_missing` | on `state_lost`, as `state_lost` on the `run` line |
+
+- **A `refusal` step has `name`, `code` and `detail` too, added 2027-01-01**: `name` is the
+  further model that refused, on the seam `consult`; `code` is the word of a refused
+  `placement`; `detail` is the agent's sentence on the seams `placement`, `input`,
+  `recall_request`, `protocol_repair` and `instruction`. On the other seams the reason is in
+  `refusal`, which a page reads as it did.
+- **Which of them can hold a path of the operator's machine.** On a fault, any text in `account`
+  can, and `last_word` and `reason` are the likely ones, since a program that broke often names
+  its own file. The `account` of `state_answer_past_bound` and of `state_lost` cannot. On a
+  refusal, `detail` can, and so can a text inside `refusal` on the seam `lifecycle`. `case`,
+  `seam`, `code` and `name` cannot. The program takes no path out. A page that others than the
+  operator read hides these texts from them.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
@@ -693,7 +713,7 @@ record are spliced as the record spelled them.
 - **`no_mark` and `no_replay` on an exchange, added 2026-12-29**, say why a turn takes no
   mark, and where the turn itself shows that it cannot be replayed. Each holds a `reason`
   (`not_ended`, `not_whole` or, for a replay alone, `run_plays_on`, `not_asked` or, as of
-  2026-12-31, `runs_overlap` or `context_not_known`) and the `words` for a person. `no_mark` stands exactly where
+  2026-12-31, `runs_overlap` or `context_not_known`, or, as of 2027-01-01, `further_model`) and the `words` for a person. `no_mark` stands exactly where
   `turn_sha256` does not. Both absent, nothing on the turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
   and for a list: with `--brief` an exchange carries no `steps` and no `ran_on`, and its
@@ -755,7 +775,8 @@ refused, with its lines written.
 - **It refuses a context that the record does not tell, as of 2026-12-31**, with the `reason`
   `context_not_known`, as `replay-plan` does and by the same check (section 2.8). With no
   `--through` one such turn in any run of the record refuses the whole. An emitter from before
-  writes the stream and answers 0.
+  writes the stream and answers 0. **So it does a run that asked a further model, as of
+  2027-01-01**, with the `reason` `further_model`.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
@@ -766,7 +787,7 @@ refused, with its lines written.
   point, asked for by `run_not_held`. The report's `over` names the save point:
   `save_point`, `run`, `sequence`. A refusal has a `reason`: `no_save_point`, `state_lost`,
   `tables_carried`, `run_plays_on`, `runs_overlap`, `run_not_held`, `turn_not_held`,
-  `not_ended`, `ask_not_known`, or `other`.
+  `not_ended`, `record_open`, `ask_not_known`, or `other`.
 - **`tables_carried` is said by an older emitter alone, as of 2026-12-31.** It refused each
   play-on of an agent whose schema has rules that copy lines into tables. What those rules
   read is in the stream now, and in an ordinary rebuild's too, which had left it out without
@@ -780,9 +801,14 @@ refused, with its lines written.
   line, and a page that wants the run's name asks there. A run or a turn that no file given
   holds is `not_replayable` too, and not `run_not_held`.
 - **Every refusal of `preload` has a `reason`, as of 2026-12-31.** Beside the words above, a file
-  with no `end` for its run is `not_ended`, a line lost in a file is `other`, and a cut or an option
+  with no `end` for its run is `record_open`, a line lost in a file is `other`, and a cut or an option
   that this program does not know is `ask_not_known`. Until that date these three gave the
   sentence alone, and the clause above did not say so.
+- **`record_open` is a new `reason` of `preload`, added 2027-01-01**: "A trace that was given has no
+  end, so its run may still be going on." `replay-plan` has the word already, for the same cause
+  (section 2.8). Until that date `preload` said `not_ended` for it, which is now the turn of the
+  cut alone: "The turn to go back to has no end in the trace." The two are mended in different
+  ways. The first wants the whole file of a run that is over, and the second an earlier turn.
 - **`runs_overlap` is a new `reason` of `preload`, added 2026-12-31**, for a rebuild, for
   `--over-save-point` and for `--diagnostic`, and `replay-plan` and `no_replay` have it too
   (section 2.8). A run began while another was still open, and its `load` does not say in
@@ -930,6 +956,7 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `run_plays_on` | `no_replay` | This conversation was cut from another, and it is not yet possible to go back in it. |
 | `runs_overlap` | `no_replay` | This conversation began while another was still open, and the record does not say whether it was cut from it, so it is not possible to go back in it. |
 | `context_not_known` | `no_replay` | The agent's working memory was emptied, and the record does not say what the model was shown after that, so it is not possible to go back here. |
+| `further_model` | `no_replay` | The agent asked a second model, and it is not yet possible to go back in the conversation of an agent that has one. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
 **An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
@@ -959,6 +986,7 @@ shows an `end` that it does not know as not known.
 | `load_refused` | The agent's load was refused and was being undone. |
 | `no_model` | The run had no model. |
 | `no_loop` | The run had no loop to take the request. |
+| `other_run` | The line was meant for another run than the one that serves. Added to this table 2027-01-01. |
 | `prompt_hole` | The agent's prompt had a hole, which the fault beside this names. |
 | `report_other_run` | A report named a reply of another run. |
 | `report_unknown` | A report named no reply that its sender may report now. |
@@ -1050,7 +1078,8 @@ below for a refused mark, and else it is one of these:
 | `run_plays_on` | the run plays on from a turn of another, as in `no_replay`, added 2026-12-30: no further record mends it, and the run it was cut from can be replayed | |
 | `runs_overlap` | the run began while another was still open and its `load` does not say that it plays on, as in `no_replay`, added 2026-12-31: no further record mends it, and the other run can be replayed. A page that gives each run's file by itself never meets it | |
 | `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
-| `context_not_known` | the record does not say what the model was shown after its context was emptied, as in `no_replay` as of 2026-12-31. A side talk that emptied it and left no `flush` is such a case as of the same date. No further record mends it, and a turn before the place can be replayed | |
+| `context_not_known` | the record does not say what the model was shown after its context was emptied, as in `no_replay` as of 2026-12-31. A side talk that emptied it and left no `flush` is such a case as of the same date. No further record mends it, and a turn before the place can be replayed. As of 2027-01-01 a loop that emptied the context and asked for no recall is no such case, where the record holds the loop's asks | |
+| `further_model` | the agent asked a further model in this turn or before it, as in `no_replay`, added 2027-01-01. No further record mends it. **A turn before the first such ask does not have this word, and that is no promise**: the record alone does not stand in the way there, and WeaverAgent refuses every replay, of any turn, as long as the agent's declaration names a further model (`weaver-admin-operator-contract`, `ConfigInvalid` naming `spu-instruction.consults`) | |
 | `too_long` | a replay up to this turn is past the bound | `last_turn` |
 | `record_open` | a file that the replay needs has no `end` | |
 | `record_broken` | a file that the replay needs holds a break | |

@@ -134,6 +134,44 @@ fn say(page: &mut String, sentence: &str) {
     page.push_str("\n\n");
 }
 
+/// A sentence, and under it what the record says of it, a line for each
+/// member, or the sentence alone where it says nothing.
+fn recorded<'a>(
+    page: &mut String,
+    said: &str,
+    members: impl IntoIterator<Item = (&'a String, &'a Value)>,
+) {
+    let line = |(name, value): (&String, &Value)| format!("{name}: {}", words(value));
+    let lines: Vec<String> = members.into_iter().map(line).collect();
+    if lines.is_empty() {
+        say(page, said);
+    } else {
+        let heading = format!("{said} The record says of it:");
+        under(page, &heading, PLAIN, &lines.join("\n"));
+    }
+}
+
+/// A sentence on a fault, and below it each member of the `account` that the
+/// sentence does not tell.
+fn faulted(page: &mut String, said: &str, account: &Value, told: impl Fn(&str, &Value) -> bool) {
+    match account {
+        Value::Null => say(page, said),
+        Value::Object(account) => {
+            let rest = account.iter().filter(|(name, value)| !told(name, value));
+            recorded(page, said, rest);
+        }
+        other => recorded(page, said, [(&"account".to_owned(), other)]),
+    }
+}
+
+/// The members of a refusal that stand below its sentence.
+fn refused<'a>(page: &mut String, said: &str, step: &'a Value) {
+    let members = step.as_object().into_iter().flatten();
+    let told =
+        |(name, _): &(&'a String, &'a Value)| ["name", "code", "detail"].contains(&name.as_str());
+    recorded(page, said, members.filter(told));
+}
+
 const PLAIN: &str = "    ";
 const SHOWN: &str = "  | ";
 
@@ -471,8 +509,6 @@ struct Told {
     tool: Option<String>,
     /// Whether the agent's state was short in this turn, as its line says.
     short: Option<String>,
-    /// The run lost state, and the record says from where on.
-    since: bool,
     /// The sequences of the changes told so far.
     changes: Vec<String>,
     /// Whether the model was asked anything after the step at hand.
@@ -714,16 +750,23 @@ impl Told {
                     under(page, &format!("{heading}:"), SHOWN, &said.join("\n"));
                 }
             }
-            "fault" if step["case"] == "state_lost" => say(
-                page,
-                if self.since {
-                    "The agent's program found here that the agent's memory had stopped taking \
-                     in what this record holds."
-                } else {
+            "fault" if step["case"] == "state_lost" => {
+                let account = &step["account"];
+                // The place is the record's to say, so its account picks the
+                // sentence, and no sentence says what was lost, or the place.
+                let said = if account["first_missing"].is_null() {
                     "The agent's memory lost some of what this record holds, and from where on \
                      is not known. It may have been short in any exchange above."
-                },
-            ),
+                } else {
+                    "The agent's program found here that the agent's memory had stopped taking \
+                     in what this record holds."
+                };
+                faulted(page, said, account, |name, value| match name {
+                    "organ" => value == "state",
+                    "first_missing" => value.is_null(),
+                    _ => false,
+                });
+            }
             "score" => {
                 let passed = match step["passed"].as_bool() {
                     Some(true) => "passed",
@@ -774,7 +817,8 @@ impl Told {
                     }
                     _ => String::new(),
                 };
-                say(
+                let sized = !sizes.is_empty();
+                faulted(
                     page,
                     &format!(
                         "Something went wrong here{}. The agent's memory had an answer too \
@@ -785,12 +829,19 @@ impl Told {
                             ask => format!(", to the ask {}", words(ask)),
                         }
                     ),
+                    account,
+                    |name, value| match name {
+                        "organ" => value == "state",
+                        "ask" => !value.is_null(),
+                        "bytes" | "bound" => sized,
+                        _ => false,
+                    },
                 );
             }
-            "fault" => say(
-                page,
-                &format!("Something went wrong here{}.", aside(&step["case"])),
-            ),
+            "fault" => {
+                let said = format!("Something went wrong here{}.", aside(&step["case"]));
+                faulted(page, &said, &step["account"], |_, _| false);
+            }
             // Of a line that came in and opened no turn, so no step.
             // **A report of a reply is no message**, and past the record's
             // bound nothing says which of the two a line was.
@@ -800,24 +851,22 @@ impl Told {
                     Some("more") => "More than the record keeps",
                     _ => "A message",
                 };
-                say(
-                    page,
-                    &format!("{what} was refused here{}.", aside(&step["case"])),
-                );
+                let said = format!("{what} was refused here{}.", aside(&step["case"]));
+                refused(page, &said, step);
             }
-            "refusal" => say(
-                page,
-                &format!(
+            "refusal" => {
+                let said = format!(
                     "A step was refused here{}.",
                     aside(step.get("refusal").unwrap_or(&step["seam"]))
-                ),
-            ),
+                );
+                refused(page, &said, step);
+            }
             _ => {}
         }
     }
 }
 
-fn exchange(page: &mut String, line: &Value, since: bool) {
+fn exchange(page: &mut String, line: &Value) {
     let steps = line["steps"].as_array().map_or(&[][..], Vec::as_slice);
     page.push_str(RULE);
     page.push('\n');
@@ -842,7 +891,6 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
         typed: request.is_some(),
         answer: answer["output"].as_str().map(str::to_owned),
         short: line["state_short"].as_str().map(str::to_owned),
-        since,
         ..Told::default()
     };
     // A line past the close is none of the turn's asks.
@@ -961,8 +1009,8 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
     let mut runs = 0;
     // The prompt texts the conversation's heading has given.
     let mut given: Vec<String> = Vec::new();
-    // The run's loss of state, and whether the page has said that it began.
-    let (mut since, mut said) = (false, false);
+    // Whether the page has said that the run's state was short from here on.
+    let mut said = false;
     for line in lines {
         let line = serde_json::to_string(line).expect("a line serializes");
         let line = lenient(&line, DEPTH).unwrap_or_default();
@@ -1018,7 +1066,6 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     );
                 }
                 given.clear();
-                since = line["state_lost"]["first_missing"].is_string();
                 said = false;
                 for prompt in line["prompt"].as_array().into_iter().flatten() {
                     given.extend(prompt["text"].as_str().map(str::to_owned));
@@ -1045,7 +1092,7 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                          It may not have found things that are written above.",
                     );
                 }
-                exchange(&mut page, &line, since);
+                exchange(&mut page, &line);
             }
             "between" => {
                 let held = &line["step"];
@@ -1055,10 +1102,7 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     given.contains(&text)
                 };
                 if !prompt {
-                    let mut told = Told {
-                        since,
-                        ..Told::default()
-                    };
+                    let mut told = Told::default();
                     told.step(&mut page, held);
                     told.settle(&mut page);
                 }

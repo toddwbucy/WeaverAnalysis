@@ -69,8 +69,13 @@ const SHOWN: &[(&str, &[&str])] = &[
     ),
     ("state.change", ROW),
     ("state.remove", ROW),
-    ("fault", &["case"]),
-    ("refusal", &["seam", "asked", "refusal", "case"]),
+    // The error as it was recorded, as of 2027-01-01: the whole `account`,
+    // which is the reporting part's own words and may gain a member.
+    ("fault", &["case", "account"]),
+    (
+        "refusal",
+        &["seam", "asked", "refusal", "case", "name", "code", "detail"],
+    ),
     ("score", &["predicate", "passed", "ratio"]),
     ("fork.opened", &["run", "source"]),
     ("fork.closed", &["run", "outcome", "lost"]),
@@ -292,6 +297,11 @@ const CONTEXT_NOT_KNOWN: Why = Why {
     words: "The agent's working memory was emptied, and the record does not say what the model \
             was shown after that, so it is not possible to go back here.",
 };
+const FURTHER_MODEL: Why = Why {
+    reason: crate::replay::FURTHER_MODEL,
+    words: "The agent asked a second model, and it is not yet possible to go back in the \
+            conversation of an agent that has one.",
+};
 const NOT_MEASURED: Why = Why {
     reason: "not_measured",
     words: "The record does not say how unsure the model was here.",
@@ -341,7 +351,7 @@ pub struct Exchange {
     no_way_back: Option<Why>,
     /// Up to its close the record does not say what the model was shown.
     #[serde(skip)]
-    context_lost: bool,
+    context_lost: Option<Why>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Box<RawValue>>,
     #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
@@ -561,25 +571,6 @@ fn text_at(payload: &RawValue, path: &str) -> Option<String> {
     serde_json::from_str(value_at(payload, path)?.get()).ok()
 }
 
-/// What a `state_answer_past_bound` says of the answer that did not fit: the
-/// ask, its size and the most that fits, each as the record spelled it. No
-/// other fault's `account` is shown.
-fn past_bound(payload: &RawValue) -> Option<Box<RawValue>> {
-    let case = value_at(payload, "case")?;
-    if !is_word(case, "state_answer_past_bound") {
-        return None;
-    }
-    let account = value_at(payload, "account")?;
-    let held: BTreeMap<&str, &RawValue> = ["ask", "bytes", "bound"]
-        .into_iter()
-        .filter_map(|name| Some((name, value_at(account, name)?)))
-        .collect();
-    if held.is_empty() {
-        return None;
-    }
-    serde_json::value::to_raw_value(&held).ok()
-}
-
 /// The runs that a recall of the prompt names, each once. Of an entry its
 /// `run` alone is read, so nothing else in it can hide the run.
 fn prompt_runs(returned: Option<&RawValue>) -> Vec<String> {
@@ -686,7 +677,7 @@ impl Run {
                         no_mark: None,
                         no_replay: None,
                         no_way_back: None,
-                        context_lost: false,
+                        context_lost: None,
                         source: None,
                         loop_name: None,
                         conversation: None,
@@ -727,7 +718,10 @@ impl Run {
             .observe(&line.kind, turn, &line.sequence, payload);
         // What a replay up to a turn is fed ends at its close, but for the loss
         // that follows it (`replay::fed`).
-        let unknown = self.context.not_known().is_some();
+        let unknown = self.context.refused().map(|(reason, _)| match reason {
+            crate::replay::FURTHER_MODEL => FURTHER_MODEL,
+            _ => CONTEXT_NOT_KNOWN,
+        });
         if let Some(at) = lost {
             self.exchange(at).context_lost = unknown;
         } else if let Some(held) = at.map(|at| self.exchange(at))
@@ -841,9 +835,6 @@ impl Run {
                 }
             }
         };
-        let past_bound = payload
-            .filter(|_| line.kind == "fault")
-            .and_then(past_bound);
         let mut step = Step {
             kind: line.kind,
             sequence: line.sequence,
@@ -851,7 +842,6 @@ impl Run {
             members: members
                 .iter()
                 .filter_map(|name| Some((*name, spliced(name)?)))
-                .chain(past_bound.map(|account| ("account", account)))
                 .collect(),
             added: Vec::new(),
             around: Vec::new(),
@@ -1023,9 +1013,8 @@ impl Exchange {
             (None, false) => Some(NOT_WHOLE),
         };
         let unasked = (self.model_asked == Some(false)).then_some(NOT_ASKED);
-        let context = self.context_lost.then_some(CONTEXT_NOT_KNOWN);
         let ground = self.no_mark.or(self.no_way_back);
-        self.no_replay = ground.or(context).or(unasked);
+        self.no_replay = ground.or(self.context_lost).or(unasked);
     }
 
     /// What the close says the reply was, with its text where the turn holds

@@ -1090,7 +1090,10 @@ any election in either mode, because it is provenance about holdings, authored a
 them, and a rebuild that landed it would hold what no restore holds. **An `admin.act`
 never crosses either**, under any election in either mode, by the same refusal, as of
 WeaverAgent #771 (merged 2026-12-12): it is admin's record of the agent, which the
-agent's loop must never read back through a holding. Until 2026-12-12 an ordinary
+agent's loop must never read back through a holding. **Nor does a `tool.files`**, as of
+2027-01-01 on this repository's issue #179: the list of the files a call changed is for the
+trace alone (`weaver-trace-Spec` section 3), and WeaverAgent's tee sends it to no state. Until
+that date its envelope crossed with no members. Until 2026-12-12 an ordinary
 preload landed it under `all_kinds`, which WeaverAgent's real records elect. Before
 2026-12-11 an election naming no `state.write` preloaded none (a report of
 `"preloaded":0` for a record holding one write), and WeaverAgent's real two-load record
@@ -1120,7 +1123,7 @@ makes from the `[[rule]]` sections of its laid schema. Until that date an ordina
 left it out and said nothing, and one over a save point refused.
 
 - **A line of a carried kind crosses whatever `all_kinds` and `keys` say.** What section 3
-  holds back stays back: a `save_point` and an `admin.act` never cross, and a `turn.path` and
+  holds back stays back: a `save_point`, an `admin.act` and a `tool.files` never cross, and a `turn.path` and
   a `match` cross as envelopes only.
 - **`carried` stands after `pairs`**, with each path that the payload holds and `pairs` does
   not, as the record spells the value and in the byte order of the paths. A path that the
@@ -3547,7 +3550,9 @@ in its `reset`**, whose `prior_run` names the run that ended with no clean unloa
 the files nor their `started` is taken for proof, since a run still being written looks the
 same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
 keeps on its own drive, so no clock decides it. Where the next run's file is not among the
-inputs, the open file is refused. **The refusal then names the run that is missing**, as of
+inputs, the open file is refused, with the `reason` `record_open` as of 2027-01-01 on this
+repository's issue #180, the word that `replay-plan` has for it. It was `not_ended`, which is
+the cut's turn with no close. **The refusal then names the run that is missing**, as of
 2026-12-30, where a `load` after the open run names in its `reset` a run that no input
 holds, the first such `load` being read: ". The `load` of run {run} names run {prior} in its
 `reset`, and no input holds that run: where this input's run is over, the file of run
@@ -3773,7 +3778,13 @@ crate depending on this one, read from cargo's declared dependencies of every me
   --diagnostic` with and without a cut, and `chat`
   (`a_context_that_is_not_told_is_refused_by_every_verb`, `tests/replay.rs`), as of 2026-12-31,
   watched to fail when any of them leaves the check out, when a fork with no `flush` passes, and
-  when one is asked of a fork that kept the context or that had nothing to empty.
+  when one is asked of a fork that kept the context or that had nothing to empty. As of
+  2027-01-01 it holds what the loop's asks say of a flush too, watched to fail when they are not
+  read, and when an ask from before the flush is taken for one after it.
+- A turn that a further model was asked in, and each after it, is refused as `further_model` by
+  the same three (`a_further_model_is_refused_by_every_verb`, `tests/replay.rs`), as of
+  2027-01-01, watched to fail when either kind is left out and when `context_not_known` goes
+  before it.
 - The summary reports the record's identity as spelled: a measurement carrying the
   sentinel crosses as the empty string and one carrying no member crosses absent,
   watched to fail when the reader folds the sentinel into absence, and an absent
@@ -4123,12 +4134,13 @@ trace dependency, rather than through a new link from this crate.
   Restoring the fixed default, dropping unknown material, suppressing the system
   exception, or merging or sorting duplicates before selection must fail.
 - The tee's floors (`a_state_write_crosses_whole_under_every_election`,
-  `a_save_point_never_crosses`, `an_admin_act_never_crosses`): a `state.write` crosses with both pairs, spelled as
+  `a_save_point_never_crosses`, `an_admin_act_never_crosses`,
+  `a_tool_files_line_never_crosses`): a `state.write` crosses with both pairs, spelled as
   recorded, under an election naming nothing, one naming the kind with one path, and
   `all_kinds`, and none crosses a diagnostic preload. A `save_point` crosses under
   neither `all_kinds` nor an election naming it, nor from the real two-load record, and
-  an `admin.act` crosses under neither `all_kinds` nor an election naming it. Removing
-  the write floor, or letting the save point or the admin act through, must fail.
+  an `admin.act` and a `tool.files` cross under neither `all_kinds` nor an election naming
+  them. Removing the write floor, or letting any of the three through, must fail.
 - The lineage rebuild (`a_named_restore_after_a_seed_rebuilds_the_restored_holdings`,
   `a_refused_seed_lands_nothing`, `the_rebuild_refuses_a_lineage_the_record_does_not_hold`):
   a restore by name after a seed lands the named run through its sequence and the
@@ -6704,10 +6716,20 @@ seam `world` says why a line that came in opened no turn.
 **A `recall` carries `omitted` where the record has it**, as of 2027-01-01
 (`weaver-trace-Spec` section 3): the older turns that did not fit in the answer, and their
 events, as counts. `--text` tells such a recall, and how many turns were left out, and no
-other, and one with a `count` of 0 as a newest turn too large. **A `fault` of the case
-`state_answer_past_bound` carries an `account`** of the `ask`, its `bytes` and the `bound`
-(`weaver-types-Spec` section 4), each as the record spelled it, and the page tells all three.
-No other fault's `account` is shown, since it may hold any text.
+other, and one with a `count` of 0 as a newest turn too large.
+
+**What went wrong crosses as it was recorded**, as of 2027-01-01 on this repository's issue
+#185, since a page shows the recorded error. **A `fault` carries its whole `account`**, which is
+the reporting part's own words (`weaver-types-Spec` section 4) and no closed shape, so no list
+of its members stands here. Until that date only the `account` of `state_answer_past_bound`
+crossed, with its `ask`, `bytes` and `bound`. **A `refusal` carries its `name`, `code` and
+`detail`** where its seam has them, beside its `seam`, `asked`, `refusal` and `case`. The
+numbers that name its place in the agent (`assembly_id`, `input_id`, `source_id`) say nothing
+of what went wrong and do not cross. `--text` has each of them under its sentence, and tells
+`state_answer_past_bound` and `state_lost` in words. **A sentence of its own hides no member**:
+what it does not tell stands below it by its name and its value, such as the `memory` that
+WeaverAgent adds where the state ended for want of it. `weaver-analysis-web-contract` section 2.5
+says which may hold a path of the operator's machine.
 
 **What was added is told from what was typed by place.** On a `message.user` step of a
 turn that says its `request`, `around` lists the places in `content` of the blocks that
@@ -6806,7 +6828,9 @@ the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 plays on from another, as `run_plays_on` (section 4). As of 2026-12-31 it stands also on every
 turn of a run that began while another was open and does not say what it is, as `runs_overlap`
 (section 4). As of the same day it stands on each turn that the model was asked in, or that
-came later, after a context that the record does not tell, as `context_not_known` (section 15).
+came later, after a context that the record does not tell, as `context_not_known` (section 15),
+and, as of 2027-01-01, on the first turn in which a further model was asked and each after it, as
+`further_model` (section 15).
 Each has the `words` for a person beside its reason. An absent `no_replay` is no
 promise: section 15 judges a replay.
 
@@ -7200,7 +7224,7 @@ refuses of a record: a request and a measurement that do not pair, a member the 
 feeds again that is missing or is not of the type it is read as, an edit of the context
 inside a generation or without its counts, a flush met by a request with no recall
 between them where the run records recalls and is not `independent` (but for the loss of
-state, section 16), an open whose prompt
+state, section 16, and for a loop that asked for no recall, below), an open whose prompt
 went unrecorded, a prompt that is not the one `seated` names by digest, and
 a prompt of another run where the recall has no `seated`. Where the run holds a prompt
 of its own beside another run's, its own is the one compared, as the replay does. An input with
@@ -7217,7 +7241,13 @@ Until that date the preload passed what the plan refused. A preload with no cut 
 where any run of the record is. It goes before the other grounds of this section that a
 record may hold too. There are two such cases:
 
-- **A flush met by a request with no recall between them**, as above.
+- **A flush met by a request with no recall between them**, as above. **Where the record holds
+  the loop's asks (`loop.ask`), a flush owes a recall only if the loop asked for one after it**,
+  as of 2027-01-01 on this repository's issue #178: a loop that asked for none put nothing
+  back, so the record says what the model was shown. Section 3 said so and elects `loop.ask`
+  for it, WeaverAgent's replay reads it so, and this check did not. A record with no
+  `loop.ask` is read as before. **An ask that got no recall stands past a second flush**, since
+  WeaverAgent's replay forgets it at the `recall` alone and would refuse what was offered here.
 - **A fork that took the model's context and says no `flush`.** A replay would feed the turns
   after it onto the context from before it, which is gone, and `transcript` would count the
   context's tokens from the wrong place. WeaverAgent writes a `flush` between `fork.opened` and
@@ -7228,6 +7258,15 @@ record may hold too. There are two such cases:
   unloaded or dead, asks nothing after it, so nothing is refused. An `outcome` of a word this
   crate does not know is taken for one that emptied the context. **A lost state excuses the
   recall and not this.**
+
+**A run that asked a further model is refused as `further_model`**, as of 2027-01-01, by the
+same check: in `replay-plan`, in `preload --diagnostic` and in `no_replay`, from the turn
+that holds its first `consult.request` or `consult.output` on. WeaverAgent replays no agent
+that has a further model, and refuses a stream that holds either line. **It refuses by the
+agent's declaration and for any turn**, so an earlier turn without the word is not promised a
+replay: what this check says is what the record holds. The election of
+section 3 names neither, so the stream never holds one, and its refusal could not be met. It
+goes before `context_not_known`.
 
 ```graph
 node: analysis-a-context-not-told-is-refused

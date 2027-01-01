@@ -21,6 +21,8 @@ pub const RECORD_IS_REPLAY: &str = "record_is_replay";
 pub const OTHER_RUN: &str = "other_run";
 /// A replay's record names another turn of the run as the last it goes through.
 pub const OTHER_TURN: &str = "other_turn";
+/// A file that was given holds no `end` for its run.
+pub const RECORD_OPEN: &str = "record_open";
 /// Any ground that has no word of its own.
 pub const OTHER: &str = "other";
 

@@ -1522,11 +1522,11 @@ fn a_record_with_no_session_refuses_by_what_it_holds() {
     }
 }
 
-/// **What a cut recall and an answer past its bound say is known**, by every
-/// verb, and a diagnostic preload carries the recall's `omitted`.
+/// **What a cut recall, a fault and a refusal say is known**, by every verb,
+/// and a diagnostic preload carries the recall's `omitted`.
 ///
-/// Perturbations: take `omitted` or one of the account's three from the known
-/// members and this fails; take `omitted` from the election and it does.
+/// Perturbations: take `omitted`, the account or one of a refusal's three from the
+/// known members and this fails; take `omitted` from the election and it does.
 #[test]
 fn a_cut_recall_and_an_answer_past_its_bound_are_known() {
     let scratch = Scratch::new("omitted");
@@ -1537,6 +1537,16 @@ fn a_cut_recall_and_an_answer_past_its_bound_are_known() {
         ("t-1", "turn.started", r#"{"request":"q"}"#),
         ("t-1", "recall", recall),
         ("t-1", "fault", fault),
+        (
+            "t-1",
+            "fault",
+            r#"{"case":"loop_broken","account":{"reason":"r","new":{"a":1}}}"#,
+        ),
+        (
+            "t-1",
+            "refusal",
+            r#"{"seam":"placement","code":"c","detail":"d","name":"n"}"#,
+        ),
         ("t-1", "turn.closed", r#"{"close":"clean"}"#),
         ("", "unload", "{}"),
     ]);
