@@ -3550,7 +3550,9 @@ in its `reset`**, whose `prior_run` names the run that ended with no clean unloa
 the files nor their `started` is taken for proof, since a run still being written looks the
 same as a crashed one, and a clock may be set back. Admin names the run from a mark that it
 keeps on its own drive, so no clock decides it. Where the next run's file is not among the
-inputs, the open file is refused. **The refusal then names the run that is missing**, as of
+inputs, the open file is refused, with the `reason` `record_open` as of 2027-01-01 on this
+repository's issue #180, the word that `replay-plan` has for it. It was `not_ended`, which is
+the cut's turn with no close. **The refusal then names the run that is missing**, as of
 2026-12-30, where a `load` after the open run names in its `reset` a run that no input
 holds, the first such `load` being read: ". The `load` of run {run} names run {prior} in its
 `reset`, and no input holds that run: where this input's run is over, the file of run
