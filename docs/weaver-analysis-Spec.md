@@ -6716,10 +6716,18 @@ seam `world` says why a line that came in opened no turn.
 **A `recall` carries `omitted` where the record has it**, as of 2027-01-01
 (`weaver-trace-Spec` section 3): the older turns that did not fit in the answer, and their
 events, as counts. `--text` tells such a recall, and how many turns were left out, and no
-other, and one with a `count` of 0 as a newest turn too large. **A `fault` of the case
-`state_answer_past_bound` carries an `account`** of the `ask`, its `bytes` and the `bound`
-(`weaver-types-Spec` section 4), each as the record spelled it, and the page tells all three.
-No other fault's `account` is shown, since it may hold any text.
+other, and one with a `count` of 0 as a newest turn too large.
+
+**What went wrong crosses as it was recorded**, as of 2027-01-01 on this repository's issue
+#185, since a page shows the recorded error. **A `fault` carries its whole `account`**, which is
+the reporting part's own words (`weaver-types-Spec` section 4) and no closed shape, so no list
+of its members stands here. Until that date only the `account` of `state_answer_past_bound`
+crossed, with its `ask`, `bytes` and `bound`. **A `refusal` carries its `name`, `code` and
+`detail`** where its seam has them, beside its `seam`, `asked`, `refusal` and `case`. The
+numbers that name its place in the agent (`assembly_id`, `input_id`, `source_id`) say nothing
+of what went wrong and do not cross. `--text` has each of them under its sentence, and tells
+`state_answer_past_bound` and `state_lost` in words. `weaver-analysis-web-contract` section 2.5
+says which may hold a path of the operator's machine.
 
 **What was added is told from what was typed by place.** On a `message.user` step of a
 turn that says its `request`, `around` lists the places in `content` of the blocks that

@@ -593,10 +593,30 @@ record are spliced as the record spelled them.
   turn too large and not an empty conversation. **Absent, nothing was left out**: an agent
   from before the member gave the whole answer or none. A page that shows what the loop was given says so,
   since a cut history otherwise looks like a short one.
-- **A `fault` step of the `case` `state_answer_past_bound` has an `account`, added 2027-01-01**:
-  `ask`, what the agent's state was asked for, `bytes`, the size of the answer, and `bound`, the
-  most that fits. That ask had no answer, and the fault is not that state was lost. Each
-  is absent where the record does not hold it. No other fault's `account` crosses.
+- **A `fault` step has the `account` that the record holds, whole, added 2027-01-01.** It is
+  what the part of the agent that met the fault said of it. Its members differ by `case` and by
+  agent, so a page shows one that it does not know by its name and its value. The ones to look
+  for, each absent where the record does not hold it:
+
+  | Member | What it says |
+  | --- | --- |
+  | `organ`, `name` | the part that failed, and which one where there are several |
+  | `reason`, `why`, `death`, `service-ended`, `failure`, `detail` | what went wrong, in the agent's words |
+  | `last_word` | the last line that a part wrote before it ended: a text, or an object |
+  | `ask`, `bytes`, `bound` | on `state_answer_past_bound`: what the agent's state was asked for, the size of the answer and the most that fits. That ask had no answer, and the fault is not that state was lost |
+  | `lost`, `first_missing` | on `state_lost`, as `state_lost` on the `run` line |
+
+- **A `refusal` step has `name`, `code` and `detail` too, added 2027-01-01**: `name` is the
+  further model that refused, on the seam `consult`; `code` is the word of a refused
+  `placement`; `detail` is the agent's sentence on the seams `placement`, `input`,
+  `recall_request`, `protocol_repair` and `instruction`. On the other seams the reason is in
+  `refusal`, which a page reads as it did.
+- **Which of them can hold a path of the operator's machine.** On a fault, any text in `account`
+  can, and `last_word` and `reason` are the likely ones, since a program that broke often names
+  its own file. The `account` of `state_answer_past_bound` and of `state_lost` cannot. On a
+  refusal, `detail` can, and so can a text inside `refusal` on the seam `lifecycle`. `case`,
+  `seam`, `code` and `name` cannot. The program takes no path out. A page that others than the
+  operator read hides these texts from them.
 - **What was typed is `request`**, by a person where the line carries no `turn_kind`. The
   steps' `added`, `around` and `part` say which blocks of a user message are not it.
 - **An absent `text` in `prompt` means the inputs do not hold the words**, and not that
