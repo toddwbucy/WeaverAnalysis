@@ -509,8 +509,6 @@ struct Told {
     tool: Option<String>,
     /// Whether the agent's state was short in this turn, as its line says.
     short: Option<String>,
-    /// The run lost state, and the record says from where on.
-    since: bool,
     /// The sequences of the changes told so far.
     changes: Vec<String>,
     /// Whether the model was asked anything after the step at hand.
@@ -753,18 +751,19 @@ impl Told {
                 }
             }
             "fault" if step["case"] == "state_lost" => {
-                let said = if self.since {
-                    "The agent's program found here that the agent's memory had stopped taking \
-                     in what this record holds."
-                } else {
+                let account = &step["account"];
+                // The place is the record's to say, so its account picks the
+                // sentence, and no sentence says what was lost, or the place.
+                let said = if account["first_missing"].is_null() {
                     "The agent's memory lost some of what this record holds, and from where on \
                      is not known. It may have been short in any exchange above."
+                } else {
+                    "The agent's program found here that the agent's memory had stopped taking \
+                     in what this record holds."
                 };
-                // The two sentences are the two ways a state is lost.
-                faulted(page, said, &step["account"], |name, value| match name {
+                faulted(page, said, account, |name, value| match name {
                     "organ" => value == "state",
-                    "lost" => value == "tee" || value == "seam",
-                    "first_missing" => value.is_null() || value.is_string(),
+                    "first_missing" => value.is_null(),
                     _ => false,
                 });
             }
@@ -833,7 +832,7 @@ impl Told {
                     account,
                     |name, value| match name {
                         "organ" => value == "state",
-                        "ask" => true,
+                        "ask" => !value.is_null(),
                         "bytes" | "bound" => sized,
                         _ => false,
                     },
@@ -867,7 +866,7 @@ impl Told {
     }
 }
 
-fn exchange(page: &mut String, line: &Value, since: bool) {
+fn exchange(page: &mut String, line: &Value) {
     let steps = line["steps"].as_array().map_or(&[][..], Vec::as_slice);
     page.push_str(RULE);
     page.push('\n');
@@ -892,7 +891,6 @@ fn exchange(page: &mut String, line: &Value, since: bool) {
         typed: request.is_some(),
         answer: answer["output"].as_str().map(str::to_owned),
         short: line["state_short"].as_str().map(str::to_owned),
-        since,
         ..Told::default()
     };
     // A line past the close is none of the turn's asks.
@@ -1011,8 +1009,8 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
     let mut runs = 0;
     // The prompt texts the conversation's heading has given.
     let mut given: Vec<String> = Vec::new();
-    // The run's loss of state, and whether the page has said that it began.
-    let (mut since, mut said) = (false, false);
+    // Whether the page has said that the run's state was short from here on.
+    let mut said = false;
     for line in lines {
         let line = serde_json::to_string(line).expect("a line serializes");
         let line = lenient(&line, DEPTH).unwrap_or_default();
@@ -1068,7 +1066,6 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     );
                 }
                 given.clear();
-                since = line["state_lost"]["first_missing"].is_string();
                 said = false;
                 for prompt in line["prompt"].as_array().into_iter().flatten() {
                     given.extend(prompt["text"].as_str().map(str::to_owned));
@@ -1095,7 +1092,7 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                          It may not have found things that are written above.",
                     );
                 }
-                exchange(&mut page, &line, since);
+                exchange(&mut page, &line);
             }
             "between" => {
                 let held = &line["step"];
@@ -1105,10 +1102,7 @@ pub fn page(lines: &[crate::chat::Line]) -> String {
                     given.contains(&text)
                 };
                 if !prompt {
-                    let mut told = Told {
-                        since,
-                        ..Told::default()
-                    };
+                    let mut told = Told::default();
                     told.step(&mut page, held);
                     told.settle(&mut page);
                 }

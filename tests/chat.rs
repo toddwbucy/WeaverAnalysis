@@ -2744,9 +2744,10 @@ fn an_answer_past_its_bound_is_told_with_its_ask_and_sizes() {
 /// one that it tells does not stand there again. So does a member whose value the
 /// sentence cannot tell, and a refused line's `detail`.
 ///
-/// Perturbations: give any of the three sentences alone and this fails; take a
-/// size or the organ as told whatever its value is and it does; show the members
-/// that the sentence tells and it does.
+/// Perturbations: give any of the three sentences alone and this fails; take any
+/// member as told whatever its value is and it does; say of a place that the
+/// record holds that it is not known and it does; show the members that the
+/// sentence tells and it does.
 #[test]
 fn a_fault_with_its_own_sentence_hides_no_member() {
     let told = |kind: &'static str, payload: Value| {
@@ -2760,20 +2761,27 @@ fn a_fault_with_its_own_sentence_hides_no_member() {
     let lost = |account: Value| told("fault", json!({"case": "state_lost", "account": account}));
     let sentence = "The agent's memory lost some of what this record holds, and from where on is \
                     not known. It may have been short in any exchange above.";
-    let known = json!({"organ": "state", "lost": "seam", "first_missing": null});
-    let said = lost(known.clone());
-    assert!(said.contains(&format!("{sentence}\n")), "{said}");
-    assert!(!said.contains("The record says of it"), "{said}");
-    let mut more = known;
-    more["memory"] = json!("the box had none left");
-    more["name"] = json!("state-2");
-    let said = lost(more);
-    let rest = " The record says of it:\n    memory: the box had none left\n    name: state-2\n";
+    // Neither sentence says which of the two was lost.
+    let said = lost(
+        json!({"organ": "state", "lost": "seam", "first_missing": null,
+        "memory": "the box had none left", "name": "state-2"}),
+    );
+    let rest = " The record says of it:\n    lost: seam\n    memory: the box had none left\n    \
+                name: state-2\n\n";
     assert!(said.contains(&format!("{sentence}{rest}")), "{said}");
+    // A place that the record holds is shown, and is not said to be unknown.
+    let said = lost(json!({"organ": "state", "lost": "tee", "first_missing": "41"}));
+    let rest = "had stopped taking in what this record holds. The record says of it:\n    \
+                first_missing: 41\n    lost: tee\n\n";
+    assert!(said.contains(rest), "{said}");
+    assert!(!said.contains("is not known"), "{said}");
+    let said = told("fault", json!({"case": "state_lost"}));
+    assert!(said.contains(&format!("{sentence}\n")), "{said}");
     let odd = lost(json!({"organ": "other", "lost": "half", "first_missing": 7}));
     for member in ["organ: other", "lost: half", "first_missing: 7"] {
         assert!(odd.contains(&format!("    {member}\n")), "{odd}");
     }
+    assert!(!odd.contains("is not known"), "{odd}");
     let bare = lost(json!("a text"));
     assert!(bare.contains("    account: a text\n"), "{bare}");
 
@@ -2790,6 +2798,11 @@ fn a_fault_with_its_own_sentence_hides_no_member() {
     assert!(said.contains(rest), "{said}");
     let said = past(json!({"organ": "state", "ask": "shape", "bytes": 9}));
     let rest = "to the ask shape. The record says of it:\n    bytes: 9\n";
+    assert!(said.contains(rest), "{said}");
+
+    let said = past(json!({"organ": "other", "ask": null, "bytes": 9, "bound": "8"}));
+    let rest = "too large to give. The record says of it:\n    ask: null\n    bound: 8\n    \
+                bytes: 9\n    organ: other\n";
     assert!(said.contains(rest), "{said}");
 
     let line = json!({"seam": "world", "case": "unreadable", "detail": "no such word"});
