@@ -3773,7 +3773,13 @@ crate depending on this one, read from cargo's declared dependencies of every me
   --diagnostic` with and without a cut, and `chat`
   (`a_context_that_is_not_told_is_refused_by_every_verb`, `tests/replay.rs`), as of 2026-12-31,
   watched to fail when any of them leaves the check out, when a fork with no `flush` passes, and
-  when one is asked of a fork that kept the context or that had nothing to empty.
+  when one is asked of a fork that kept the context or that had nothing to empty. As of
+  2027-01-01 it holds what the loop's asks say of a flush too, watched to fail when they are not
+  read, and when an ask from before the flush is taken for one after it.
+- A turn that a further model was asked in, and each after it, is refused as `further_model` by
+  the same three (`a_further_model_is_refused_by_every_verb`, `tests/replay.rs`), as of
+  2027-01-01, watched to fail when either kind is left out and when `context_not_known` goes
+  before it.
 - The summary reports the record's identity as spelled: a measurement carrying the
   sentinel crosses as the empty string and one carrying no member crosses absent,
   watched to fail when the reader folds the sentinel into absence, and an absent
@@ -6806,7 +6812,9 @@ the `reason` `not_ended` or `not_whole`. `no_replay` stands there too, and where
 plays on from another, as `run_plays_on` (section 4). As of 2026-12-31 it stands also on every
 turn of a run that began while another was open and does not say what it is, as `runs_overlap`
 (section 4). As of the same day it stands on each turn that the model was asked in, or that
-came later, after a context that the record does not tell, as `context_not_known` (section 15).
+came later, after a context that the record does not tell, as `context_not_known` (section 15),
+and, as of 2027-01-01, on the first turn in which a further model was asked and each after it, as
+`further_model` (section 15).
 Each has the `words` for a person beside its reason. An absent `no_replay` is no
 promise: section 15 judges a replay.
 
@@ -7200,7 +7208,7 @@ refuses of a record: a request and a measurement that do not pair, a member the 
 feeds again that is missing or is not of the type it is read as, an edit of the context
 inside a generation or without its counts, a flush met by a request with no recall
 between them where the run records recalls and is not `independent` (but for the loss of
-state, section 16), an open whose prompt
+state, section 16, and for a loop that asked for no recall, below), an open whose prompt
 went unrecorded, a prompt that is not the one `seated` names by digest, and
 a prompt of another run where the recall has no `seated`. Where the run holds a prompt
 of its own beside another run's, its own is the one compared, as the replay does. An input with
@@ -7217,7 +7225,12 @@ Until that date the preload passed what the plan refused. A preload with no cut 
 where any run of the record is. It goes before the other grounds of this section that a
 record may hold too. There are two such cases:
 
-- **A flush met by a request with no recall between them**, as above.
+- **A flush met by a request with no recall between them**, as above. **Where the record holds
+  the loop's asks (`loop.ask`), a flush owes a recall only if the loop asked for one after it**,
+  as of 2027-01-01 on this repository's issue #178: a loop that asked for none put nothing
+  back, so the record says what the model was shown. Section 3 said so and elects `loop.ask`
+  for it, WeaverAgent's replay reads it so, and this check did not. A record with no
+  `loop.ask` is read as before.
 - **A fork that took the model's context and says no `flush`.** A replay would feed the turns
   after it onto the context from before it, which is gone, and `transcript` would count the
   context's tokens from the wrong place. WeaverAgent writes a `flush` between `fork.opened` and
@@ -7228,6 +7241,13 @@ record may hold too. There are two such cases:
   unloaded or dead, asks nothing after it, so nothing is refused. An `outcome` of a word this
   crate does not know is taken for one that emptied the context. **A lost state excuses the
   recall and not this.**
+
+**A run that asked a further model is refused as `further_model`**, as of 2027-01-01, by the
+same check: in `replay-plan`, in `preload --diagnostic` and in `no_replay`, from the turn
+that holds its first `consult.request` or `consult.output` on. WeaverAgent replays no agent
+that has a further model, and refuses a stream that holds either line. The election of
+section 3 names neither, so the stream never holds one, and its refusal could not be met. It
+goes before `context_not_known`.
 
 ```graph
 node: analysis-a-context-not-told-is-refused

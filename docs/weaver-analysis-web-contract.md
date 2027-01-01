@@ -590,8 +590,8 @@ record are spliced as the record spelled them.
 - **`omitted` on a `recall` step, added 2027-01-01, says that the loop was not given all of the
   conversation**: `{"turns":n,"events":n}`, the older turns that did not fit and their events.
   `count` and `returned` tell of what came. A `count` of 0 with `omitted` beside it is a newest
-  turn too large and not an empty conversation. **Absent, the record names nothing left out**,
-  or the emitter is older than the member. A page that shows what the loop was given says so,
+  turn too large and not an empty conversation. **Absent, nothing was left out**: an agent
+  from before the member gave the whole answer or none. A page that shows what the loop was given says so,
   since a cut history otherwise looks like a short one.
 - **A `fault` step of the `case` `state_answer_past_bound` has an `account`, added 2027-01-01**:
   `ask`, what the agent's state was asked for, `bytes`, the size of the answer, and `bound`, the
@@ -693,7 +693,7 @@ record are spliced as the record spelled them.
 - **`no_mark` and `no_replay` on an exchange, added 2026-12-29**, say why a turn takes no
   mark, and where the turn itself shows that it cannot be replayed. Each holds a `reason`
   (`not_ended`, `not_whole` or, for a replay alone, `run_plays_on`, `not_asked` or, as of
-  2026-12-31, `runs_overlap` or `context_not_known`) and the `words` for a person. `no_mark` stands exactly where
+  2026-12-31, `runs_overlap` or `context_not_known`, or, as of 2027-01-01, `further_model`) and the `words` for a person. `no_mark` stands exactly where
   `turn_sha256` does not. Both absent, nothing on the turn speaks against either, or the emitter is older than the members.
 - **`--run`, `--turn` and `--brief`, added 2026-12-29**, ask for one run, for one turn of it,
   and for a list: with `--brief` an exchange carries no `steps` and no `ran_on`, and its
@@ -755,7 +755,8 @@ refused, with its lines written.
 - **It refuses a context that the record does not tell, as of 2026-12-31**, with the `reason`
   `context_not_known`, as `replay-plan` does and by the same check (section 2.8). With no
   `--through` one such turn in any run of the record refuses the whole. An emitter from before
-  writes the stream and answers 0.
+  writes the stream and answers 0. **So it does a run that asked a further model, as of
+  2027-01-01**, with the `reason` `further_model`.
 - **`derive` takes `--through <run>:<turn>`**, added.
 - **`derive` and `preload` take `--run <run>`, added 2026-12-30**, in place of `--through`, for a
   run whole out of a record that holds many. `replay-plan` answers with `--through` as before.
@@ -930,6 +931,7 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `run_plays_on` | `no_replay` | This conversation was cut from another, and it is not yet possible to go back in it. |
 | `runs_overlap` | `no_replay` | This conversation began while another was still open, and the record does not say whether it was cut from it, so it is not possible to go back in it. |
 | `context_not_known` | `no_replay` | The agent's working memory was emptied, and the record does not say what the model was shown after that, so it is not possible to go back here. |
+| `further_model` | `no_replay` | The agent asked a second model by this point, and it is not yet possible to go back in such a conversation from there. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
 **An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
@@ -1050,7 +1052,8 @@ below for a refused mark, and else it is one of these:
 | `run_plays_on` | the run plays on from a turn of another, as in `no_replay`, added 2026-12-30: no further record mends it, and the run it was cut from can be replayed | |
 | `runs_overlap` | the run began while another was still open and its `load` does not say that it plays on, as in `no_replay`, added 2026-12-31: no further record mends it, and the other run can be replayed. A page that gives each run's file by itself never meets it | |
 | `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
-| `context_not_known` | the record does not say what the model was shown after its context was emptied, as in `no_replay` as of 2026-12-31. A side talk that emptied it and left no `flush` is such a case as of the same date. No further record mends it, and a turn before the place can be replayed | |
+| `context_not_known` | the record does not say what the model was shown after its context was emptied, as in `no_replay` as of 2026-12-31. A side talk that emptied it and left no `flush` is such a case as of the same date. No further record mends it, and a turn before the place can be replayed. As of 2027-01-01 a loop that emptied the context and asked for no recall is no such case, where the record holds the loop's asks | |
+| `further_model` | the agent asked a further model in this turn or before it, as in `no_replay`, added 2027-01-01. No further record mends it, and a turn before the first such ask can be replayed | |
 | `too_long` | a replay up to this turn is past the bound | `last_turn` |
 | `record_open` | a file that the replay needs has no `end` | |
 | `record_broken` | a file that the replay needs holds a break | |

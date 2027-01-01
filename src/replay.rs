@@ -119,6 +119,9 @@ pub fn fed_whole<'a>(events: &'a [Event], run: &str) -> Result<Vec<&'a Event>, R
 /// shown after that.
 pub const CONTEXT_NOT_KNOWN: &str = "context_not_known";
 
+/// The run asked a further model, and WeaverAgent replays no agent that has one.
+pub const FURTHER_MODEL: &str = "further_model";
+
 /// A fork that stands open in the run it was taken beside.
 #[derive(Debug, Default)]
 struct Fork {
@@ -134,12 +137,18 @@ struct Fork {
 /// alike. Two things take it away:
 ///
 /// - **a flush that no recall follows** before the next ask, where the run
-///   records recalls and is not `independent`;
+///   records recalls and is not `independent`. **Where the record holds the
+///   loop's asks, a flush owes a recall only if the loop asked for one after
+///   it**, as of 2027-01-01 and as WeaverAgent's replay reads it: one that
+///   asked for none put nothing back;
 /// - **a fork that took the context and says no flush** (`weaver-trace-Spec`
 ///   section 3). A replay feeds the turns after it onto the context from before
 ///   it, which is gone. **None is owed** where the fork's `outcome` is
 ///   `context_kept`, or where the run had asked nothing before it. A run that
 ///   ended with its fork asks nothing after it, so nothing is judged of it.
+///
+/// **It knows of a further model too**, as of 2027-01-01. A replay is not fed
+/// those lines, so WeaverAgent, which refuses them, would never meet one.
 #[derive(Debug, Default)]
 pub struct Context {
     independent: bool,
@@ -151,6 +160,14 @@ pub struct Context {
     /// A flush no recall has followed yet, and the first a request met.
     flushed: Option<String>,
     unrecalled: Option<(String, String)>,
+    /// The record holds the loop's asks, and they say what a flush owes.
+    asks: bool,
+    /// The loop asked for a recall after the flush that stands open, and the
+    /// first such flush a request met.
+    recall_asked: bool,
+    unanswered: Option<(String, String)>,
+    /// The first line of a further model, by its kind and its sequence.
+    further: Option<(String, String)>,
     fork: Option<Fork>,
     /// The fork that emptied the context and said no flush, and the first turn
     /// that asked after it.
@@ -179,8 +196,11 @@ impl Context {
             "model.request" => {
                 let turn = turn.unwrap_or_default();
                 if let Some(flush) = self.flushed.take() {
-                    self.unrecalled
-                        .get_or_insert_with(|| (flush, turn.to_owned()));
+                    let owed = (flush, turn.to_owned());
+                    if std::mem::take(&mut self.recall_asked) {
+                        self.unanswered.get_or_insert_with(|| owed.clone());
+                    }
+                    self.unrecalled.get_or_insert(owed);
                 }
                 // One that asks inside an open fork was written by no agent we
                 // know, and says as little.
@@ -205,11 +225,21 @@ impl Context {
                     fork.flushed = true;
                 }
             }
+            "loop.ask" => {
+                self.asks = true;
+                self.recall_asked |=
+                    self.flushed.is_some() && word("ask").is_some_and(|ask| ask == "recall");
+            }
             "recall" => {
                 self.recalls = true;
                 if word("ask.verb").is_some_and(|verb| verb == "recall") {
                     self.flushed = None;
+                    self.recall_asked = false;
                 }
+            }
+            "consult.request" | "consult.output" => {
+                self.further
+                    .get_or_insert_with(|| (kind.to_owned(), sequence.to_owned()));
             }
             "fork.opened" => {
                 self.fork = Some(Fork {
@@ -234,9 +264,10 @@ impl Context {
             "fault" if is_loss(kind, payload) => {
                 self.state_lost = true;
                 self.flushed = None;
-                let met = self.unrecalled.as_ref().map(|(_, turn)| turn);
-                if met == self.named.as_ref() {
-                    self.unrecalled = None;
+                for owed in [&mut self.unrecalled, &mut self.unanswered] {
+                    if owed.as_ref().map(|(_, turn)| turn) == self.named.as_ref() {
+                        *owed = None;
+                    }
                 }
             }
             _ => {}
@@ -248,15 +279,32 @@ impl Context {
         self.named.as_deref()
     }
 
+    /// Why no replay goes up to here, by its word and in a sentence.
+    pub fn refused(&self) -> Option<(&'static str, String)> {
+        if let Some((kind, at)) = &self.further {
+            let why = format!(
+                "the run holds a {kind} at sequence {at}, and an agent that asks a further model \
+                 is not replayed yet"
+            );
+            return Some((FURTHER_MODEL, why));
+        }
+        self.not_known().map(|why| (CONTEXT_NOT_KNOWN, why))
+    }
+
     /// Why what the model was shown up to here is not known, where it is not.
-    pub fn not_known(&self) -> Option<String> {
+    fn not_known(&self) -> Option<String> {
         if let Some((fork, turn)) = &self.unsaid {
             return Some(format!(
                 "the fork at sequence {fork} took the model's context and no flush says so, and \
                  turn {turn} asked after it, so the record does not say what that turn was shown"
             ));
         }
-        let (flush, turn) = self.unrecalled.as_ref()?;
+        let owed = if self.asks {
+            &self.unanswered
+        } else {
+            &self.unrecalled
+        };
+        let (flush, turn) = owed.as_ref()?;
         (self.recalls && !self.independent).then(|| {
             format!(
                 "the context was emptied at sequence {flush} and turn {turn} asked with no \
@@ -267,7 +315,7 @@ impl Context {
 }
 
 /// Refuses events of one run of which the record does not say what the model
-/// was shown.
+/// was shown, and those of one that asked a further model.
 pub fn context_known(fed: &[&Event]) -> Result<(), Refused> {
     let mut context = Context::default();
     for event in fed {
@@ -275,8 +323,8 @@ pub fn context_known(fed: &[&Event]) -> Result<(), Refused> {
         let turn = of.turn.as_deref();
         context.observe(&of.kind, turn, &of.sequence, event.payload.as_deref());
     }
-    match context.not_known() {
-        Some(why) => Err(Refused::of(CONTEXT_NOT_KNOWN, why)),
+    match context.refused() {
+        Some((reason, why)) => Err(Refused::of(reason, why)),
         None => Ok(()),
     }
 }

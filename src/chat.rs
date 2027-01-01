@@ -292,6 +292,11 @@ const CONTEXT_NOT_KNOWN: Why = Why {
     words: "The agent's working memory was emptied, and the record does not say what the model \
             was shown after that, so it is not possible to go back here.",
 };
+const FURTHER_MODEL: Why = Why {
+    reason: crate::replay::FURTHER_MODEL,
+    words: "The agent asked a second model by this point, and it is not yet possible to go back \
+            in such a conversation from there.",
+};
 const NOT_MEASURED: Why = Why {
     reason: "not_measured",
     words: "The record does not say how unsure the model was here.",
@@ -341,7 +346,7 @@ pub struct Exchange {
     no_way_back: Option<Why>,
     /// Up to its close the record does not say what the model was shown.
     #[serde(skip)]
-    context_lost: bool,
+    context_lost: Option<Why>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Box<RawValue>>,
     #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
@@ -686,7 +691,7 @@ impl Run {
                         no_mark: None,
                         no_replay: None,
                         no_way_back: None,
-                        context_lost: false,
+                        context_lost: None,
                         source: None,
                         loop_name: None,
                         conversation: None,
@@ -727,7 +732,10 @@ impl Run {
             .observe(&line.kind, turn, &line.sequence, payload);
         // What a replay up to a turn is fed ends at its close, but for the loss
         // that follows it (`replay::fed`).
-        let unknown = self.context.not_known().is_some();
+        let unknown = self.context.refused().map(|(reason, _)| match reason {
+            crate::replay::FURTHER_MODEL => FURTHER_MODEL,
+            _ => CONTEXT_NOT_KNOWN,
+        });
         if let Some(at) = lost {
             self.exchange(at).context_lost = unknown;
         } else if let Some(held) = at.map(|at| self.exchange(at))
@@ -1023,9 +1031,8 @@ impl Exchange {
             (None, false) => Some(NOT_WHOLE),
         };
         let unasked = (self.model_asked == Some(false)).then_some(NOT_ASKED);
-        let context = self.context_lost.then_some(CONTEXT_NOT_KNOWN);
         let ground = self.no_mark.or(self.no_way_back);
-        self.no_replay = ground.or(context).or(unasked);
+        self.no_replay = ground.or(self.context_lost).or(unasked);
     }
 
     /// What the close says the reply was, with its text where the turn holds
