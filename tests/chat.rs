@@ -2663,3 +2663,85 @@ fn the_page_says_what_became_of_the_answer() {
         assert!(page.contains(said) && !page.contains(not), "{page}");
     }
 }
+
+/// **A history that was cut says so, and how much of it**: on the line as the
+/// record spelled it and on the page in words. A recall that left nothing out
+/// reads as before, with no member and no word.
+///
+/// Perturbations: leave `omitted` off the line and this fails; tell every
+/// recall on the page and it does; tell an empty answer as a cut one and it
+/// does.
+#[test]
+fn a_recall_that_was_cut_says_how_many_turns_were_left_out() {
+    let whole = json!({"ask": "recall", "returned": [{"run": "r", "sequence": "1"}], "count": 1});
+    let mut cut = whole.clone();
+    cut["omitted"] = json!({"turns": 3, "events": 6});
+    let none = json!({"ask": "recall", "returned": [], "count": 0,
+        "omitted": {"turns": 4, "events": 8}});
+    let told = |recall: &Value| {
+        let close = json!({"close": "clean", "reply": null});
+        let record = turn("q", &[("recall", recall.clone())], close);
+        let step = exchanges(&read(&record))[0]["steps"][0].clone();
+        (step["omitted"].clone(), page(&record))
+    };
+
+    let (omitted, said) = told(&whole);
+    assert_eq!(omitted, Value::Null);
+    assert!(!said.contains("conversation so far"), "{said}");
+
+    let (omitted, said) = told(&cut);
+    assert_eq!(omitted, json!({"turns": 3, "events": 6}));
+    assert!(
+        said.contains(
+            "for the conversation so far, and was not given all of it, since the whole was \
+             too large. The oldest turns were left out. Turns left out: 3.\n"
+        ),
+        "{said}"
+    );
+
+    let (omitted, said) = told(&none);
+    assert_eq!(omitted, json!({"turns": 4, "events": 8}));
+    assert!(
+        said.contains(
+            "and was given none of it, since its newest turn alone was too large. Turns left \
+             out: 4.\n"
+        ),
+        "{said}"
+    );
+}
+
+/// **An answer too large to give is told with its ask and both sizes**, in a
+/// turn and in none, and no other fault's account is shown.
+///
+/// Perturbations: show the account of every fault and this fails; leave out
+/// one of the three and it does; show `organ` and it does.
+#[test]
+fn an_answer_past_its_bound_is_told_with_its_ask_and_sizes() {
+    let account = json!({"organ": "state", "ask": "shape", "bytes": 1_048_577, "bound": 1_048_576});
+    let fault = |case: &str| ("fault", json!({"case": case, "account": account}));
+    let mut record = turn(
+        "q",
+        &[fault("state_answer_past_bound"), fault("loop_broken")],
+        json!({"close": "clean", "reply": null}),
+    );
+    let (kind, payload) = fault("state_answer_past_bound");
+    let more = json!({"session": "s", "run": "r", "turn": null, "sequence": "5", "kind": kind,
+        "payload": payload});
+    record.push_str(&format!("{more}\n"));
+    let lines = read(&record);
+    let shown = json!({"ask": "shape", "bytes": 1_048_577, "bound": 1_048_576});
+    let steps = &exchanges(&lines)[0]["steps"];
+    assert_eq!(steps[0]["account"], shown);
+    assert_eq!(
+        steps[1],
+        json!({"kind": "fault", "sequence": "3", "wall_ms": 3000, "case": "loop_broken"})
+    );
+    assert_eq!(lines[2]["line"], "between");
+    assert_eq!(lines[2]["step"]["account"], shown);
+    let page = page(&record);
+    let said = "Something went wrong here (state_answer_past_bound). The agent's memory had an \
+                answer too large to give, to the ask shape. It was 1048577 bytes long, and \
+                1048576 is the most that fits.\n";
+    assert_eq!(page.matches(said).count(), 2, "{page}");
+    assert!(page.contains("Something went wrong here (loop_broken).\n"));
+}

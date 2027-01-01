@@ -1688,3 +1688,46 @@ fn a_conversation_shows_where_it_was_set() {
         );
     }
 }
+
+/// **A loop's own write is left out though its line stands twice** (#176), and
+/// of a write that a match names, one line stands, under the match, wherever
+/// the copy fell.
+///
+/// Perturbation: know a write by its sequence and not by its kind, and each
+/// case fails.
+#[test]
+fn a_write_whose_line_stands_twice_is_left_out() {
+    let write = full(
+        "r",
+        2,
+        "state.write",
+        Some("t-1"),
+        None,
+        "2",
+        r#"{"key":"k","value":1}"#,
+    );
+    let acted = full(
+        "r",
+        3,
+        "match",
+        Some("t-1"),
+        Some(2),
+        "3",
+        r#"{"state":"acted","action_kind":"save"}"#,
+    );
+    let shown = |middle: &[&String]| -> Vec<String> {
+        let mut text = full("r", 0, "load", None, None, "0", "{}");
+        text += &full("r", 1, "turn.started", Some("t-1"), None, "1", "{}");
+        middle.iter().for_each(|line| text += line);
+        text += &full("r", 4, "turn.closed", Some("t-1"), None, "4", "{}");
+        let (list, _) = lines(&verb(&["transcript", "-", "--run", "r"], &text));
+        let kinds = list.iter().map(|l| l["kind"].as_str().unwrap().to_owned());
+        kinds.collect()
+    };
+    let loops = ["turn.started", "turn.closed"];
+    assert_eq!(shown(&[&write]), loops);
+    assert_eq!(shown(&[&write, &write]), loops);
+    let named = ["turn.started", "match", "state.write", "turn.closed"];
+    assert_eq!(shown(&[&write, &write, &acted]), named);
+    assert_eq!(shown(&[&write, &acted, &write]), named);
+}

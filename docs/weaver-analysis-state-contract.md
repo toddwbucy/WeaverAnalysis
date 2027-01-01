@@ -7,7 +7,7 @@
 **Editorial:** Per the Working Rules.
 **Landing PR:** #650
 **Copies:** WeaverAgent's copy is the source, as settled on 2026-12-30, since the door is
-its state member's, and this one follows it. This is its text at WeaverAgent f9ef243.
+its state member's, and this one follows it. This is its text at WeaverAgent 250b8b8.
 
 ---
 
@@ -89,7 +89,11 @@ distilled event, envelope whole and elected pairs beside it.
 section 2.3, and its envelope fields, spelled as that crate's canonical form
 spells them. The driver reads the record itself, outside the agent, and its
 distillates are projections of canonical events exactly as the tee's are:
-the source facts crossing this seam are facts the record carries. An explicit
+the source facts crossing this seam are facts the record carries. **A `recall` of the
+`recall` verb may carry `omitted`**, `{"turns":n,"events":n}` (`weaver-trace-Spec`
+section 3): the older turns that did not fit in its answer. A reader that shows what a
+loop was given reads it, since without it a cut history looks like a short one. Its
+absence says that nothing was left out. An explicit
 destination rewrite changes the session name alone, as section 2 governs.
 
 **From `weaver-types`.** Nothing crosses. The binding kind conditions this

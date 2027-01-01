@@ -220,7 +220,7 @@ pub const KNOWN: &[(&str, &[&str])] = &[
         "elision",
         &["from", "to", "resident_before", "resident_after", "scale"],
     ),
-    ("recall", &["ask", "returned", "count", "seated"]),
+    ("recall", &["ask", "returned", "count", "omitted", "seated"]),
     ("refusal", &["seam", "asked", "refusal", "case", "exchange"]),
     // `account.organ` is unread.
     (
@@ -228,6 +228,9 @@ pub const KNOWN: &[(&str, &[&str])] = &[
         &[
             "case",
             "account.organ",
+            "account.ask",
+            "account.bytes",
+            "account.bound",
             "account.lost",
             "account.first_missing",
         ],

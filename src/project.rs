@@ -109,10 +109,11 @@ pub const ELECTION: &[ElectedKind] = &[
     // **The recall's account**, identities only and bounded, so the
     // destination carries what the source's post-flush input was drawn from
     // for a reader, and the cross-check the loop document names as owed has
-    // its evidence the day it lands.
+    // its evidence the day it lands. `omitted`, as of 2027-01-01, says that
+    // older turns did not fit, without which a cut history looks short.
     ElectedKind {
         kind: "recall",
-        paths: &["ask", "returned", "count", "seated"],
+        paths: &["ask", "returned", "count", "seated", "omitted"],
     },
     // **A turn's close, its envelope alone** (#79): the replay excuses a
     // flush in the turn a `state_lost` fault follows, and that turn may have
