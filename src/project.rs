@@ -330,8 +330,12 @@ pub fn distill(
     // restore holds. **Nor does an admin act**, by the same refusal and
     // the same section as of WeaverAgent #771 (2026-12-12): it is admin's
     // record of the agent, which the agent's loop must never read back
-    // through a holding.
-    if event.envelope.kind == "save_point" || event.envelope.kind == "admin.act" {
+    // through a holding. **Nor does a `tool.files`**, by section 3 there: the
+    // files a call changed are for the trace alone (2027-01-01).
+    if matches!(
+        event.envelope.kind.as_str(),
+        "save_point" | "admin.act" | "tool.files"
+    ) {
         return None;
     }
     let mut selected = std::collections::BTreeMap::new();
