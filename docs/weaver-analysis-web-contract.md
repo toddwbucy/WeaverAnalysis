@@ -956,7 +956,7 @@ replayed. Each holds a `reason`, a fixed word, and `words`, the sentence for a p
 | `run_plays_on` | `no_replay` | This conversation was cut from another, and it is not yet possible to go back in it. |
 | `runs_overlap` | `no_replay` | This conversation began while another was still open, and the record does not say whether it was cut from it, so it is not possible to go back in it. |
 | `context_not_known` | `no_replay` | The agent's working memory was emptied, and the record does not say what the model was shown after that, so it is not possible to go back here. |
-| `further_model` | `no_replay` | The agent asked a second model by this point, and it is not yet possible to go back in such a conversation from there. |
+| `further_model` | `no_replay` | The agent asked a second model, and it is not yet possible to go back in the conversation of an agent that has one. |
 | `not_asked` | `no_replay` | The model was not asked anything here. |
 
 **An exchange says who sent the message**, added 2026-12-29: `person` is the name that the
@@ -1079,7 +1079,7 @@ below for a refused mark, and else it is one of these:
 | `runs_overlap` | the run began while another was still open and its `load` does not say that it plays on, as in `no_replay`, added 2026-12-31: no further record mends it, and the other run can be replayed. A page that gives each run's file by itself never meets it | |
 | `not_asked` | the model was not asked anything in this turn, as in `no_replay` | |
 | `context_not_known` | the record does not say what the model was shown after its context was emptied, as in `no_replay` as of 2026-12-31. A side talk that emptied it and left no `flush` is such a case as of the same date. No further record mends it, and a turn before the place can be replayed. As of 2027-01-01 a loop that emptied the context and asked for no recall is no such case, where the record holds the loop's asks | |
-| `further_model` | the agent asked a further model in this turn or before it, as in `no_replay`, added 2027-01-01. No further record mends it, and a turn before the first such ask can be replayed | |
+| `further_model` | the agent asked a further model in this turn or before it, as in `no_replay`, added 2027-01-01. No further record mends it. **A turn before the first such ask does not have this word, and that is no promise**: the record alone does not stand in the way there, and WeaverAgent refuses every replay, of any turn, as long as the agent's declaration names a further model (`weaver-admin-operator-contract`, `ConfigInvalid` naming `spu-instruction.consults`) | |
 | `too_long` | a replay up to this turn is past the bound | `last_turn` |
 | `record_open` | a file that the replay needs has no `end` | |
 | `record_broken` | a file that the replay needs holds a break | |

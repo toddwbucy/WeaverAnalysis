@@ -1836,6 +1836,12 @@ fn a_further_model_is_refused_by_every_verb() {
             let held: Value = serde_json::from_str(held.unwrap()).unwrap();
             let why = &held["no_replay"]["reason"];
             assert_eq!(why.as_str(), word, "{kind}, {turn}: {held}");
+            if refused {
+                // The sentence promises no earlier turn.
+                let words = "The agent asked a second model, and it is not yet possible to go \
+                             back in the conversation of an agent that has one.";
+                assert_eq!(held["no_replay"]["words"], words);
+            }
         }
         let whole = verb(&[
             "preload",
