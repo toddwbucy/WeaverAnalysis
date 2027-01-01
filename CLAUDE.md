@@ -74,9 +74,8 @@ through `WEAVER_ANALYSIS_DIR`, else a sibling `../WeaverAnalysis` checkout. Chan
 changes that test too. WeaverAgent keeps its own copy and reads nothing from here, on
 the operator's ruling of 2026-10-05.
 
-**Another tree finds the built binary the same way**: `target/debug/weaver-analysis` or
-`target/release/weaver-analysis` under `WEAVER_ANALYSIS_DIR`, else under the sibling
-checkout. It is built there with `cargo build --locked`, and nothing here installs it.
+**Weaver Web builds its own binary** from a commit of main that its
+`install/weaver-analysis.sh` pins. No other tree looks for a built binary here.
 
 To exercise the binary rather than its tests, `target/debug/weaver-analysis` with no
 arguments prints the usage line; `read tests/fixtures/diagnostic-certified.ndjson`
@@ -87,6 +86,8 @@ refused by `read` (not a diagnostic-trace) and, when it holds several runs, by `
 each names its ground.
 `compare-runs tests/fixtures/two-loads.ndjson` answers `identical`: it is WeaverAgent's
 real two-load record, copied byte for byte and held by its sha256 in `tests/runs.rs`.
+The two `chat-lines-*.ndjson` fixtures are WeaverAgent's, a made-up run of Chat and what
+its tee wrote of it, copied byte for byte and held by their sha256 in `tests/carried.rs`.
 The two `recording-*.ndjson` fixtures are socket recordings of WeaverAgent's trace
 contract test, copied byte for byte and held by their sha256 in `tests/recordings.rs`,
 which decodes each to a run's file; a recording is not itself a run's file, and every
