@@ -2711,17 +2711,16 @@ fn a_recall_that_was_cut_says_how_many_turns_were_left_out() {
 }
 
 /// **An answer too large to give is told with its ask and both sizes**, in a
-/// turn and in none, and no other fault's account is shown.
+/// turn and in none.
 ///
-/// Perturbations: show the account of every fault and this fails; leave out
-/// one of the three and it does; show `organ` and it does.
+/// Perturbation: leave out one of the three and this fails.
 #[test]
 fn an_answer_past_its_bound_is_told_with_its_ask_and_sizes() {
     let account = json!({"organ": "state", "ask": "shape", "bytes": 1_048_577, "bound": 1_048_576});
     let fault = |case: &str| ("fault", json!({"case": case, "account": account}));
     let mut record = turn(
         "q",
-        &[fault("state_answer_past_bound"), fault("loop_broken")],
+        &[fault("state_answer_past_bound")],
         json!({"close": "clean", "reply": null}),
     );
     let (kind, payload) = fault("state_answer_past_bound");
@@ -2729,19 +2728,63 @@ fn an_answer_past_its_bound_is_told_with_its_ask_and_sizes() {
         "payload": payload});
     record.push_str(&format!("{more}\n"));
     let lines = read(&record);
-    let shown = json!({"ask": "shape", "bytes": 1_048_577, "bound": 1_048_576});
     let steps = &exchanges(&lines)[0]["steps"];
-    assert_eq!(steps[0]["account"], shown);
-    assert_eq!(
-        steps[1],
-        json!({"kind": "fault", "sequence": "3", "wall_ms": 3000, "case": "loop_broken"})
-    );
+    assert_eq!(steps[0]["account"], account);
     assert_eq!(lines[2]["line"], "between");
-    assert_eq!(lines[2]["step"]["account"], shown);
+    assert_eq!(lines[2]["step"]["account"], account);
     let page = page(&record);
     let said = "Something went wrong here (state_answer_past_bound). The agent's memory had an \
                 answer too large to give, to the ask shape. It was 1048577 bytes long, and \
                 1048576 is the most that fits.\n";
     assert_eq!(page.matches(said).count(), 2, "{page}");
-    assert!(page.contains("Something went wrong here (loop_broken).\n"));
+}
+
+/// **What the record says went wrong crosses as it was recorded**: the whole
+/// `account` of a fault, and of a refusal its `name`, `code` and `detail`, in a
+/// turn and in none. The text has each of them, and the turn's digest is of the
+/// record's own lines.
+///
+/// Perturbations: take any of the four from what is shown and this fails; spell
+/// the account anew and it does; leave either out of the text and it does.
+#[test]
+fn the_recorded_error_crosses_as_it_was_recorded() {
+    let broke = json!({"case": "loop_broken",
+        "account": {"reason": "ValueError: no such row", "last_word": {"at": 7}}});
+    let consult = json!({"seam": "consult", "name": "second", "asked": {"ask": "open"},
+        "refusal": {"kind": "not_open"}});
+    let placed = json!({"seam": "placement", "assembly_id": "4", "code": "invalid_cut",
+        "detail": "the cut is past the end"});
+    let middle = [
+        ("fault", broke.clone()),
+        ("refusal", consult),
+        ("refusal", placed),
+        ("fault", json!({"case": "listener_lost"})),
+    ];
+    let spelled = turn("q", &middle, json!({"close": "clean", "reply": null}))
+        .replace(r#""at":7"#, r#""at":7.0e0"#)
+        + &turnless(9, "fault", broke);
+    let lines = read(&spelled);
+    let steps = &exchanges(&lines)[0]["steps"];
+    assert_eq!(steps[0]["account"]["reason"], "ValueError: no such row");
+    assert_eq!(steps[1]["name"], "second");
+    assert_eq!(steps[1]["refusal"]["kind"], "not_open");
+    assert_eq!(steps[2]["code"], "invalid_cut");
+    assert_eq!(steps[2]["detail"], "the cut is past the end");
+    assert_eq!(steps[3].get("account"), None);
+    assert_eq!(lines[2]["step"]["account"]["last_word"]["at"], 7);
+    let raw = String::from_utf8(chat(&["-"], &spelled).stdout).unwrap();
+    assert!(raw.contains(r#""last_word":{"at":7.0e0}"#), "{raw}");
+
+    let page = page(&spelled);
+    for said in [
+        "Something went wrong here (loop_broken). The record says of it:\n",
+        "    reason: ValueError: no such row\n",
+        "A step was refused here ({\"kind\":\"not_open\"}). The record says of it:\n",
+        "    name: second\n",
+        "A step was refused here (placement). The record says of it:\n",
+        "    code: invalid_cut\n    detail: the cut is past the end\n",
+        "Something went wrong here (listener_lost).\n",
+    ] {
+        assert!(page.contains(said), "{said}: {page}");
+    }
 }

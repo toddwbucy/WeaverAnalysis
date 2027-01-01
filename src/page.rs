@@ -134,6 +134,23 @@ fn say(page: &mut String, sentence: &str) {
     page.push_str("\n\n");
 }
 
+/// A sentence, and under it what the record says of it, a line for each
+/// member, or the sentence alone where it says nothing.
+fn recorded<'a>(
+    page: &mut String,
+    said: &str,
+    members: impl IntoIterator<Item = (&'a String, &'a Value)>,
+) {
+    let line = |(name, value): (&String, &Value)| format!("{name}: {}", words(value));
+    let lines: Vec<String> = members.into_iter().map(line).collect();
+    if lines.is_empty() {
+        say(page, said);
+    } else {
+        let heading = format!("{said} The record says of it:");
+        under(page, &heading, PLAIN, &lines.join("\n"));
+    }
+}
+
 const PLAIN: &str = "    ";
 const SHOWN: &str = "  | ";
 
@@ -787,10 +804,14 @@ impl Told {
                     ),
                 );
             }
-            "fault" => say(
-                page,
-                &format!("Something went wrong here{}.", aside(&step["case"])),
-            ),
+            "fault" => {
+                let said = format!("Something went wrong here{}.", aside(&step["case"]));
+                match &step["account"] {
+                    Value::Null => say(page, &said),
+                    Value::Object(account) => recorded(page, &said, account.iter()),
+                    other => recorded(page, &said, [(&"account".to_owned(), other)]),
+                }
+            }
             // Of a line that came in and opened no turn, so no step.
             // **A report of a reply is no message**, and past the record's
             // bound nothing says which of the two a line was.
@@ -805,13 +826,17 @@ impl Told {
                     &format!("{what} was refused here{}.", aside(&step["case"])),
                 );
             }
-            "refusal" => say(
-                page,
-                &format!(
+            "refusal" => {
+                let said = format!(
                     "A step was refused here{}.",
                     aside(step.get("refusal").unwrap_or(&step["seam"]))
-                ),
-            ),
+                );
+                let members = step.as_object().into_iter().flatten();
+                let told = |(name, _): &(&String, &Value)| {
+                    ["name", "code", "detail"].contains(&name.as_str())
+                };
+                recorded(page, &said, members.filter(told));
+            }
             _ => {}
         }
     }
