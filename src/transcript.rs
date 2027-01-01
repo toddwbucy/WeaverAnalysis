@@ -398,7 +398,6 @@ impl Transcript {
             let turn = line.turn.as_deref();
             line.state_short = turn.and_then(|turn| self.losses.short(turn));
         }
-        let landing: HashMap<usize, bool> = self.landings.values().copied().collect();
         let mut under: HashMap<usize, usize> = HashMap::new();
         for (&landed, &by) in &self.named {
             under.insert(by, landed);
@@ -409,9 +408,10 @@ impl Transcript {
             .collect();
         let mut out = Vec::with_capacity(lines.len());
         for index in 0..lines.len() {
-            if let Some(&write) = landing.get(&index)
-                && (self.named.contains_key(&index) || write)
-            {
+            // By its own kind and not by its sequence, which a line that
+            // stands twice shares with its copy (#176).
+            let write = |line: &Line| line.kind == "state.write";
+            if self.named.contains_key(&index) || lines[index].as_ref().is_some_and(write) {
                 continue;
             }
             if let Some(line) = lines[index].take() {

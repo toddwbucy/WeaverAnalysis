@@ -5323,7 +5323,8 @@ but this section names no refusal for it:
 - a `state.clear` with no `admin.act` before it in its run, directly after its `load`.
   It is carried;
 - two `state.write` or `state.append` records sharing a sequence in one run. The
-  transcript ties a match's `causal_parent` to the later of them.
+  transcript ties a match's `causal_parent` to the later of them, and leaves out every
+  write that no match names, a line that stands twice among them (#176, 2027-01-01).
 
 ```graph
 node: analysis-spec-15-records-are-read
