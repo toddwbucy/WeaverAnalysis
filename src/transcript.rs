@@ -43,7 +43,7 @@
 //! is held: an end with no `held`, a second end, or any record but a `fault`
 //! between a `held` and its end refuses, naming the run and the sequence.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -346,6 +346,12 @@ pub struct Transcript {
     holds: HashMap<String, Hold>,
     /// The turn and sequence of the run's `held` with no end yet.
     open_hold: Option<(String, String)>,
+    /// The number that the run's next event has where none is lost, and nothing
+    /// after one that is no number; and whether a break stood since the last.
+    next: Option<u64>,
+    broke: bool,
+    /// The turns that began after an event of the run was lost, where one was.
+    began: Option<HashSet<String>>,
     /// Each `state.write` and `state.append` line, by its sequence, with
     /// whether it is a write.
     landings: HashMap<String, (usize, bool)>,
@@ -372,6 +378,9 @@ impl Transcript {
             seen: false,
             holds: HashMap::new(),
             open_hold: None,
+            next: Some(0),
+            broke: false,
+            began: None,
             landings: HashMap::new(),
             named: HashMap::new(),
             turns: Turns::default(),
@@ -781,6 +790,20 @@ impl Transcript {
         self.unplaced = None;
     }
 
+    /// Whether an event of the run was lost before this one: **a break stands
+    /// there, and the numbers of the events have a hole there**. The agent
+    /// numbers them with none (`weaver-trace-Spec` section 5), so a break with no
+    /// hole took something else, and a hole with no break is the record's own.
+    /// **A hole is a number past the next one.** A number that is no number, that
+    /// stands already or that goes back leaves none, and the record is at fault.
+    fn lost(&mut self, envelope: &Envelope) -> bool {
+        let here = envelope.sequence.parse::<u64>().ok();
+        let hole = matches!((here, self.next), (Some(here), Some(next)) if here > next);
+        let after = here.and_then(|here| here.checked_add(1));
+        self.next = after.map(|after| self.next.map_or(after, |next| after.max(next)));
+        std::mem::take(&mut self.broke) && hole
+    }
+
     /// The hold's state table, per Spec section 8.1 and
     /// `weaver-admin-operator-contract` section 8.17: what the record cannot
     /// hold refuses.
@@ -790,7 +813,21 @@ impl Transcript {
     /// Until that date the raw text was matched, so a hold spelled with an
     /// escape was not held and nothing after it was refused. A `state` that
     /// is no string is no state of a hold, as before.
+    ///
+    /// **Where the file shows that an event was lost, the table reads on**, as
+    /// of 2026-12-31 ([`Transcript::lost`]): the `held` or the end that is
+    /// wanting may be the one. A turn that began after it is whole again.
     fn hold(&mut self, envelope: &Envelope) -> Result<(), String> {
+        if self.lost(envelope) {
+            self.holds.clear();
+            self.open_hold = None;
+            self.began = Some(HashSet::new());
+        }
+        if envelope.kind == "turn.started"
+            && let (Some(began), Some(turn)) = (&mut self.began, &envelope.turn)
+        {
+            began.insert(turn.clone());
+        }
         let state = (envelope.kind == "turn.path")
             .then_some(envelope.payload.as_deref())
             .flatten()
@@ -821,7 +858,17 @@ impl Transcript {
             }
         } else if end {
             let hold = envelope.turn.as_ref().and_then(|turn| self.holds.get(turn));
+            // Its `held` may be what was lost, where its turn had begun by then.
+            let begun = |turn: &&String| {
+                let began = self.began.as_ref();
+                began.is_some_and(|began| !began.contains(*turn))
+            };
             match hold {
+                None if envelope.turn.as_ref().is_some_and(|turn| begun(&turn)) => {
+                    let turn = envelope.turn.clone().expect("an end in a turn");
+                    self.holds
+                        .insert(turn, Hold::Ended(envelope.sequence.clone()));
+                }
                 Some(Hold::Open) => {
                     let turn = envelope.turn.clone().expect("held in a turn");
                     self.holds
@@ -901,6 +948,7 @@ impl Reader for Transcript {
             _ => {}
         }
         self.open = None;
+        self.broke = true;
         self.forget();
         let mut line = Line::new("break", None, String::new());
         line.sequence = None;

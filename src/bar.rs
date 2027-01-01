@@ -91,11 +91,6 @@ pub fn exact(lost: u64, gained: u64) -> Exact {
     Exact { p, log10_p }
 }
 
-/// The p alone.
-pub fn mcnemar(lost: u64, gained: u64) -> f64 {
-    exact(lost, gained).p
-}
-
 /// The manifest the scoring step writes. Paths that are not absolute stand
 /// beside the manifest.
 #[derive(Deserialize)]
@@ -183,10 +178,12 @@ fn ours(row: &Map<String, Value>) -> Result<(String, Map<String, Value>), String
     Ok((task_of(row)?, row.clone()))
 }
 
+/// A task is named by a string alone, as `compare-cells` reads it: by its
+/// spelling a `null` would be the task named "null".
 fn task_of(row: &Map<String, Value>) -> Result<String, String> {
     match row.get("task_id") {
         Some(Value::String(task)) => Ok(task.clone()),
-        Some(other) => Ok(other.to_string()),
+        Some(other) => Err(format!("`task_id` is no string: {other}")),
         None => Err("the line carries no `task_id`".to_string()),
     }
 }
@@ -215,6 +212,20 @@ fn lines<T>(
         if rows.insert(task.clone(), row).is_some() {
             return Err(format!("{}: task {task} stands twice", at()));
         }
+    }
+    Ok(rows)
+}
+
+/// A scorer's file. **One with no line refuses**, as an empty cell does in
+/// `compare-cells`: it is what a scoring step that did not run leaves, and
+/// where all three are such, every task would stand as the scorer's exclusion.
+fn scores(path: &Path, shown: &Path) -> Result<BTreeMap<String, Scored>, String> {
+    let rows = lines(path, shown, scored)?;
+    if rows.is_empty() {
+        return Err(format!(
+            "{}: the file holds no scored task, so nothing was scored",
+            shown.display()
+        ));
     }
     Ok(rows)
 }
@@ -388,11 +399,11 @@ fn judge_one(base: &Path, c: &Configuration) -> Result<Judged, String> {
     let mut scored_passes = Vec::new();
     for path in &c.scored {
         let (path, as_named) = open(path);
-        scored_passes.push(lines(&path, &as_named, scored)?);
+        scored_passes.push(scores(&path, &as_named)?);
     }
     let baseline = {
         let (path, as_named) = open(&c.baseline_scored);
-        lines(&path, &as_named, scored)?
+        scores(&path, &as_named)?
     };
     let baseline_replies = match &c.baseline_replies {
         Some(path) => {

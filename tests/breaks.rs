@@ -11,7 +11,7 @@
 
 use std::process::{Command, Output, Stdio};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const SERVING: &str = include_str!("fixtures/serving-source.ndjson");
@@ -626,4 +626,186 @@ fn chat_says_an_early_break_and_trusts_no_close_the_chain_denies() {
     assert_eq!(turns[0]["whole"], false);
     assert!(turns[0].get("turn_sha256").is_none());
     assert!(turns[1]["turn_sha256"].is_string());
+}
+
+/// A run of the lines given, each its kind, its turn and its payload, numbered
+/// from 0 as the agent numbers them.
+fn run_with(events: &[(&str, Option<&str>, &str)]) -> Vec<String> {
+    let line = |(sequence, (kind, turn, payload)): (usize, &(&str, Option<&str>, &str))| {
+        let turn = turn.map_or(String::new(), |turn| format!(r#""turn":"{turn}","#));
+        format!(
+            r#"{{"session":"s","run":"r",{turn}"sequence":"{sequence}","kind":"{kind}","payload":{payload}}}"#
+        )
+    };
+    events.iter().enumerate().map(line).collect()
+}
+
+/// A run's file of these events, the ones named lost with a `gap` in the place
+/// of each, or with nothing there where `said` is false.
+fn without(events: &[String], lost: &[usize], said: bool) -> String {
+    let mut puts = vec![Put::Body("run", RUN_LINE)];
+    for (at, event) in events.iter().enumerate() {
+        if !lost.contains(&at) {
+            puts.push(Put::Event(event));
+        } else if said {
+            puts.push(Put::Body("gap", GAP));
+        }
+    }
+    puts.push(Put::Body("end", r#"{"reason":"closed"}"#));
+    file(&puts)
+}
+
+const HELD: &str = r#"{"state":"held","by":"hold"}"#;
+const RELEASED: &str = r#"{"state":"released","line":"release-turn","uid":0}"#;
+
+/// A turn held and released, and one after it that is held and released too.
+fn two_holds() -> Vec<String> {
+    run_with(&[
+        ("load", None, "{}"),
+        ("turn.started", Some("t-1"), "{}"),
+        ("turn.path", Some("t-1"), HELD),
+        ("turn.path", Some("t-1"), RELEASED),
+        ("turn.closed", Some("t-1"), "{}"),
+        ("turn.started", Some("t-2"), "{}"),
+        ("turn.path", Some("t-2"), HELD),
+        ("turn.path", Some("t-2"), RELEASED),
+        ("turn.closed", Some("t-2"), "{}"),
+    ])
+}
+
+/// **`transcript` reads on past a hold whose `held` or end was lost**, where the
+/// file shows the loss: a break, and the events' own numbers with a hole there.
+/// The `break` line stands in the place, and every other line as it was.
+///
+/// Perturbations: refuse as for a whole file; clear the open hold alone, or the
+/// ended ones alone. Each fails here.
+#[test]
+fn transcript_reads_on_past_a_hold_that_lost_a_line() {
+    let scratch = Scratch::new();
+    let events = two_holds();
+    let kinds = |text: &str| -> Vec<Value> {
+        let file = scratch.write("run.feed", text);
+        lines(&verb(&["transcript", &file]))
+            .into_iter()
+            .map(|line| json!([line["kind"], line["sequence"], line["record"]["state"]]))
+            .collect()
+    };
+    let whole = kinds(&without(&events, &[], true));
+    let paths = |lines: &[Value]| -> Vec<Value> {
+        let path = |line: &&Value| line[0] == "turn.path";
+        lines.iter().filter(path).cloned().collect()
+    };
+    assert_eq!(paths(&whole).len(), 4);
+    // The `held` lost, its end, both, and the end of one with the `held` of the
+    // next, by which a second end would stand in one turn.
+    for lost in [&[2][..], &[3], &[2, 3], &[3, 4, 5, 6], &[2, 7]] {
+        let said = kinds(&without(&events, lost, true));
+        let gone = |line: &Value| lost.iter().any(|at| line[1] == json!(at.to_string()));
+        let mut left = paths(&whole);
+        left.retain(|line| !gone(line));
+        assert_eq!(paths(&said), left, "{lost:?}");
+        let breaks = said.iter().filter(|line| line[0] == "break").count();
+        assert_eq!(breaks, lost.len(), "{lost:?}");
+    }
+
+    // One turn held twice, the second `held` lost.
+    let mut twice = two_holds();
+    for line in &mut twice[5..] {
+        *line = line.replace("t-2", "t-1");
+    }
+    let said = kinds(&without(&twice, &[6], true));
+    assert_eq!(paths(&said).len(), 3);
+}
+
+/// **Where the file shows no loss, the hold's table refuses as before**: with no
+/// break, with a break where the events' numbers have no hole, and where the loss
+/// stands before the turn began or after the hold's own fault.
+///
+/// Perturbations: read on over every break, over every hole, over a number that
+/// is not the next one and leaves no hole, over a hole after an
+/// earlier break, over a hold of a turn that began after the loss, or over any
+/// number of ends. Each fails here.
+#[test]
+fn a_hold_with_no_partner_refuses_where_nothing_was_lost_there() {
+    let scratch = Scratch::new();
+    let events = two_holds();
+    let refused = |text: &str, why: &str| {
+        let file = scratch.write("run.feed", text);
+        let said = refusal(&verb(&["transcript", &file]));
+        assert!(said.contains(why), "{why}: {said}");
+    };
+    let (no_held, inside) = ("with no held before it", "stands between the held");
+    // Nothing says that a line was lost, though the numbers have a hole.
+    refused(&without(&events, &[2], false), no_held);
+    refused(&without(&events, &[3], false), inside);
+    // The agent numbered the lines so, and the gap took no event of the run.
+    let numbered = |mut events: Vec<String>, out: usize| {
+        events.remove(out);
+        for (at, event) in events.iter_mut().enumerate().skip(out) {
+            *event = event.replace(
+                &format!(r#""sequence":"{}""#, at + 1),
+                &format!(r#""sequence":"{at}""#),
+            );
+        }
+        events
+    };
+    for (out, why) in [(2, no_held), (3, inside)] {
+        let events = numbered(two_holds(), out);
+        let events: Vec<&str> = events.iter().map(String::as_str).collect();
+        let gap = [Put::Body("gap", GAP)];
+        refused(&wrapped(&events, Some(out - 1), &gap, true), why);
+    }
+    // The first turn's own `held` is not there, and no line of it was lost: the
+    // loss came before it began, or after its end.
+    let bad = numbered(two_holds(), 6);
+    refused(&without(&bad, &[4], true), no_held);
+    refused(&without(&bad, &[7], true), no_held);
+    // A break that took nothing lends nothing to a hole further on.
+    let mut puts = vec![Put::Body("run", RUN_LINE), Put::Event(&events[0])];
+    puts.push(Put::Body("gap", GAP));
+    puts.extend([1, 3, 4].map(|at| Put::Event(&events[at])));
+    puts.push(Put::Body("end", r#"{"reason":"closed"}"#));
+    refused(&file(&puts), no_held);
+    // One `held` was lost, and two ends stand for it.
+    let ends = run_with(&[
+        ("load", None, "{}"),
+        ("turn.started", Some("t-1"), "{}"),
+        ("turn.path", Some("t-1"), HELD),
+        ("turn.path", Some("t-1"), RELEASED),
+        ("turn.path", Some("t-1"), RELEASED),
+    ]);
+    refused(&without(&ends, &[2], true), "a second end of the hold");
+    // A number that is no number, one that stands already and one that goes back
+    // are no hole, and neither is the next number after one of them.
+    let end = |sequence: &str| {
+        events[3].replace(r#""sequence":"3""#, &format!(r#""sequence":"{sequence}""#))
+    };
+    let fault = |sequence: &str| {
+        format!(
+            r#"{{"session":"s","run":"r","sequence":"{sequence}","kind":"fault","payload":{{}}}}"#
+        )
+    };
+    for (before, sequence) in [
+        (None, "bad"),
+        (None, "1"),
+        (None, "0"),
+        (None, "18446744073709551616"),
+        (Some("bad"), "3"),
+        (Some("0"), "2"),
+    ] {
+        let (before, end) = (before.map(&fault), end(sequence));
+        let mut puts = vec![Put::Body("run", RUN_LINE)];
+        puts.extend(
+            events[..2]
+                .iter()
+                .chain(&before)
+                .map(|event| Put::Event(event)),
+        );
+        puts.extend([Put::Body("gap", GAP), Put::Event(&end)]);
+        puts.push(Put::Body("end", r#"{"reason":"closed"}"#));
+        refused(&file(&puts), no_held);
+    }
+    // A bare record has no line for a break, so it refuses over its hole.
+    let bare: String = [0, 1, 3, 4].map(|at| events[at].clone() + "\n").concat();
+    refused(&bare, no_held);
 }

@@ -126,38 +126,6 @@ pub enum Drained {
     Refused(String),
 }
 
-/// Drain a record's lines through a reader. **A malformed line is passed over
-/// rather than fatal**, per section 2's reader rules: what a reader does
-/// not know it does not read, and a line that is not an event is exactly
-/// that. It is counted by no one here: a verb drains through `input.rs`,
-/// which counts it.
-pub fn drain<R: BufRead>(mut source: R, reader: &mut dyn Reader) -> Drained {
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match source.read_line(&mut line) {
-            Ok(0) => {
-                return match reader.end() {
-                    Step::Refuse(why) => Drained::Refused(why),
-                    _ => Drained::Exhausted,
-                };
-            }
-            Ok(_) => {}
-            Err(error) => return Drained::Refused(format!("the stream failed: {error}")),
-        }
-        match reader.line(&line) {
-            Step::Continue | Step::NotRead => {}
-            Step::Done => {
-                return match reader.end() {
-                    Step::Refuse(why) => Drained::Refused(why),
-                    _ => Drained::Stopped,
-                };
-            }
-            Step::Refuse(why) => return Drained::Refused(why),
-        }
-    }
-}
-
 /// Open a record for draining: a path, or `-` for the standard input. A
 /// FIFO opens here exactly as a file does, the blocking open being what
 /// pairs the reader with the writer.

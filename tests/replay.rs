@@ -1042,8 +1042,8 @@ fn derive_through_a_turn_declares_the_run_as_it_stood() {
 /// run decides nothing.
 ///
 /// Perturbations: leave the other runs' events in either, leave the prompt out,
-/// end the run at its first event, or take a second cut in silence, and this
-/// fails.
+/// end the run at its first event, take a second cut in silence, or let `derive`
+/// not ask whether the run began inside another, and this fails.
 #[test]
 fn one_run_is_picked_out_of_a_record_that_holds_many() {
     let scratch = Scratch::new();
@@ -1077,7 +1077,13 @@ fn one_run_is_picked_out_of_a_record_that_holds_many() {
     let picked = derive(&many, &["--run", CHAT]);
     assert_eq!(picked, derive(&alone, &[]));
     assert!(picked.contains("seed = 7"));
-    assert!(derive(&many, &["--run", "r-other"]).contains("seed = 8"));
+    // The other began while the first was open, and does not say what it is.
+    let inside = ["derive", &many, "--devices", "0", "--as", "again"];
+    for cut in [["--run", "r-other"], ["--through", "r-other:1"]] {
+        let said = refusal(&verb(&[&inside[..], &cut].concat()));
+        assert!(said.contains(r#""reason":"runs_overlap""#), "{said}");
+    }
+    assert!(derive(&last, &["--run", "r-other"]).contains("seed = 8"));
 
     let replay = ["-", "--diagnostic", "--as", "again"];
     let fed =

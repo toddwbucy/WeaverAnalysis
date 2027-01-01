@@ -11,7 +11,12 @@
 //! The fixtures are shaped like the real records the live run drained.
 
 use weaver_analysis::capture::{Key, Streaming};
-use weaver_analysis::{Drained, Signals, drain};
+use weaver_analysis::{Drained, Signals};
+
+/// `record` drained through `reader` as a verb drains an input.
+fn drain(record: impl std::io::BufRead, reader: &mut dyn weaver_analysis::Reader) -> Drained {
+    weaver_analysis::input::drain_opened(&["record"], vec![Box::new(record)], reader).0
+}
 
 fn record(closed: Option<&str>, trailing: &str) -> String {
     let mut lines = vec![
@@ -53,7 +58,7 @@ fn the_close_ends_the_drain_and_the_stream_does_not() {
     let mut reader = Streaming::new(vec![10], &mut pair);
     let ended = drain(std::io::Cursor::new(text.as_bytes()), &mut reader);
     assert_eq!(ended, Drained::Stopped, "the close stops the drain");
-    assert!(reader.certified());
+    assert_eq!(reader.outcome.as_deref(), Some("certified"));
     assert!(
         !reader.kept.keys().any(|(_, p)| *p == 99),
         "nothing past the close was read: {:?}",
@@ -108,7 +113,6 @@ fn the_outcome_is_read_from_the_close() {
         let mut reader = Streaming::new(vec![], &mut pair);
         drain(std::io::Cursor::new(text.as_bytes()), &mut reader);
         assert_eq!(reader.outcome.as_deref(), want, "closed {closed:?}");
-        assert_eq!(reader.certified(), want == Some("certified"));
     }
     for other in ["7", r#"["certified"]"#, r#"{"certified":1}"#] {
         let text = record(Some("certified"), "")
@@ -118,7 +122,11 @@ fn the_outcome_is_read_from_the_close() {
         let mut reader = Streaming::new(vec![], &mut pair);
         drain(std::io::Cursor::new(text.as_bytes()), &mut reader);
         assert_eq!(reader.outcome.as_deref(), Some(other));
-        assert!(!reader.certified(), "{other} certifies nothing");
+        assert_ne!(
+            reader.outcome.as_deref(),
+            Some("certified"),
+            "{other} certifies nothing"
+        );
     }
 }
 
@@ -358,7 +366,10 @@ fn a_close_from_another_run_certifies_nothing() {
     let mut reader = Streaming::new(vec![], &mut pair);
     let ended = drain(std::io::Cursor::new(text.as_bytes()), &mut reader);
     assert_eq!(ended, Drained::Exhausted, "no close of this run arrived");
-    assert!(!reader.certified(), "another run's close certifies nothing");
+    assert_eq!(
+        reader.outcome, None,
+        "another run's close certifies nothing"
+    );
     assert_eq!(reader.outcome, None);
 }
 

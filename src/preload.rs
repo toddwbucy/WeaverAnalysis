@@ -17,7 +17,7 @@
 //! nothing about the instrument obliged that placement over a pin written
 //! here.
 //!
-//! **The sink is any writer and this module dials nothing.** [`open`]
+//! **The sink is any writer and this module dials nothing.** [`open_with`]
 //! takes a `W: Write` and never names a socket. The composition root hands
 //! it the standard output, which Weaver Web carries toward the door, and
 //! mints no identity: the credential's rightness is judged at the far end.
@@ -64,16 +64,10 @@ impl<W: Write> Write for Told<W> {
 }
 
 /// The standing preload: the opener has crossed and distillates may follow.
-/// Constructed only by [`open`], which consumes the sink, and consumed by
+/// Constructed only by [`open_with`], which consumes the sink, and consumed by
 /// [`Sender::seal`].
 pub struct Sender<W: Write> {
     sink: W,
-}
-
-/// Open with the diagnostic election. The CLI uses `open_with` after
-/// validating the destination and effective rule.
-pub fn open<W: Write>(sink: W, session: &str) -> std::io::Result<Sender<W>> {
-    open_with(sink, session, &crate::selection::Election::diagnostic())
 }
 
 /// Open with the preflight's effective rule, for either mode.

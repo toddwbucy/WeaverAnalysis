@@ -27,9 +27,9 @@
 //! order. No `prev` is judged across a skip. Lines after the run's `end` are
 //! one `after_end` break, and a second `run` line stops the reading.
 //!
-//! **Nothing here is wired into a verb yet.** That is sub-act C of
-//! `act/trace-store`. The checker takes one line at a time, so the drain and
-//! the whole-record parse can each put it in front of what they read.
+//! **Every verb that reads a record reads a run's file through this**, since
+//! `input.rs` puts the checker in front of the drain and of the whole-record
+//! parse. The checker takes one line at a time, so one serves both.
 
 use std::collections::HashSet;
 use std::fmt;

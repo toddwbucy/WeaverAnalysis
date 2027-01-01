@@ -18,30 +18,6 @@
 use crate::record::{Event, value_at};
 use crate::stream::{Reader, Step};
 
-/// Which record this crate holds, answered by the record: a bracket opening
-/// with `replay.opened` is a diagnostic-trace and one opening with `load`
-/// is a serving record, per `weaver-diagnostic-Spec` section 4, and a
-/// record that answers neither is refused as neither.
-#[derive(Debug, Clone, PartialEq)]
-pub enum RecordKind {
-    Diagnostic,
-    Serving,
-    Neither,
-}
-
-pub fn record_kind(events: &[Event]) -> RecordKind {
-    events.first().map_or(RecordKind::Neither, opened_by)
-}
-
-/// What a record whose first event this is says it is.
-fn opened_by(first: &Event) -> RecordKind {
-    match first.envelope.kind.as_str() {
-        "replay.opened" => RecordKind::Diagnostic,
-        "load" => RecordKind::Serving,
-        _ => RecordKind::Neither,
-    }
-}
-
 /// One pass's bracket as the record states it: the run it rode, whether its
 /// opening declared a reader, and the outcome its close carried - `None`
 /// where no `replay.closed` stands, the not-ended answer that is one answer
@@ -49,7 +25,9 @@ fn opened_by(first: &Event) -> RecordKind {
 #[derive(Debug, Clone)]
 pub struct Bracket {
     pub run: String,
-    pub reader_elected: bool,
+    /// `None` where the opening does not say it as a boolean, which is no null
+    /// pass.
+    pub reader_elected: Option<bool>,
     pub outcome: Option<Outcome>,
 }
 
@@ -62,41 +40,27 @@ pub enum Outcome {
     Abandoned { detail: String },
 }
 
-/// The record's brackets, one per `replay.opened`, in landing order.
-pub fn brackets(events: &[Event]) -> Vec<Bracket> {
-    Gate::of(events).brackets
-}
-
 /// What the gate keeps of a drain: what the first event says the record is,
 /// and the brackets. **No other event is held**, so a record of any size is
 /// gated in the memory of its brackets.
 #[derive(Debug, Clone, Default)]
 pub struct Gate {
     /// None until the first event.
-    kind: Option<RecordKind>,
+    diagnostic: Option<bool>,
     brackets: Vec<Bracket>,
-}
-
-impl Gate {
-    fn of(events: &[Event]) -> Self {
-        let mut gate = Self::default();
-        for event in events {
-            gate.event(event);
-        }
-        gate
-    }
 }
 
 impl Reader for Gate {
     fn event(&mut self, event: &Event) -> Step {
-        self.kind.get_or_insert_with(|| opened_by(event));
+        self.diagnostic
+            .get_or_insert(event.envelope.kind == "replay.opened");
         match event.envelope.kind.as_str() {
             "replay.opened" => {
                 let reader_elected = event
                     .payload
                     .as_deref()
                     .and_then(|p| value_at(p, "reader_elected"))
-                    .is_some_and(|v| v.get() == "true");
+                    .and_then(|v| serde_json::from_str(v.get()).ok());
                 self.brackets.push(Bracket {
                     run: event.envelope.run.clone(),
                     reader_elected,
@@ -150,7 +114,7 @@ pub enum Gated {
     /// listed: readings downstream are licensed. An unclosed bracket
     /// contributes nothing here - the gate produces nothing for it, per
     /// the Spec's own sentence, so the licensed list carries closed
-    /// brackets alone and a not-ended pass is read from [`brackets`]
+    /// brackets alone and a not-ended pass is read from the record
     /// where an account wants it.
     Produces { passes: Vec<Bracket> },
     /// Nothing is produced, and the account says why: no certified null
@@ -159,26 +123,22 @@ pub enum Gated {
     Nothing { why: String },
 }
 
-/// The gate: this crate reads a null pass's outcome first and gates every
-/// reading downstream on it. Where no certified null pass stands, nothing
-/// is produced regardless of what a reader pass reported - a readout from
-/// an uncertified replay is a picture of an unknown run.
-pub fn gate(events: &[Event]) -> Gated {
-    Gate::of(events).gated()
-}
-
 impl Gate {
-    /// [`gate`]'s answer for the events this reader was handed.
+    /// The gate's answer for the events this reader was handed: this crate reads
+    /// a null pass's outcome first and gates every reading downstream on it. Where
+    /// no certified null pass stands, nothing is produced regardless of what a
+    /// reader pass reported - a readout from an uncertified replay is a picture of
+    /// an unknown run.
     pub fn gated(self) -> Gated {
-        if self.kind != Some(RecordKind::Diagnostic) {
+        if self.diagnostic != Some(true) {
             return Gated::Nothing {
                 why: "the record is not a diagnostic-trace".to_string(),
             };
         }
         let passes = self.brackets;
-        let null_certified = passes
-            .iter()
-            .any(|b| !b.reader_elected && matches!(b.outcome, Some(Outcome::Certified)));
+        let null_certified = passes.iter().any(|b| {
+            b.reader_elected == Some(false) && matches!(b.outcome, Some(Outcome::Certified))
+        });
         if !null_certified {
             return Gated::Nothing {
                 why: "no certified null pass stands in the record".to_string(),

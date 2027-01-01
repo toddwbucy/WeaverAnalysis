@@ -21,14 +21,12 @@ is the operator's to say.
 - **`weaver-web`, the reader and the only receiver.** It reaches each agent
   over admin-con, and on the ruling of 2026-12-02 it starts the emitter on its
   own host; it lands what crosses in its own store and draws from the store
-  rather than from the wire. (The citation of `weaver-web-PRD` section 5 below
-  placed it on the agents' own box, before the suite split.) The
-  browser is a display engine and holds no end of this seam. Since 2026-09-26 the
-  crate and its charter live outside this repository, at
-  `WeaverTools_Project/weaver-web/` beside it, on the operator's ruling of that
-  date, and this page stays with its sender. **Every `weaver-web-PRD` and
-  `weaver-web-Spec` citation on this page reads against `112bc65`**, the last
-  `main` commit holding them, per Working Process section 1:
+  rather than from the wire. The browser is a display engine and holds no end of this
+  seam. Since 2026-09-26 the crate and its charter live in a repository of their own,
+  `toddwbucy/WeaverWeb`, on the operator's ruling of that date, and this page stays with
+  its sender. **Every `weaver-web-PRD` and `weaver-web-Spec` citation on this page reads
+  against `112bc65`**, the last `main` commit of `toddwbucy/WeaverTools-old2` holding them,
+  per Working Process section 1:
   `git show 112bc65:docs/crates/weaver-web/weaver-web-Spec.md`, and
   `weaver-web-PRD.md` beside it.
 
@@ -255,7 +253,9 @@ entries holds across a `gap` as it stands. A generation whose `model.measurement
 `gap` took has no entry, and its line no `generation`, as for any measurement that never
 landed. One whose `model.request` a `gap` took keeps its entry, with the request's
 members absent. So `generation` still joins the two readings. Its absence means a copy
-with no break, a bare record, or an emitter older than 2026-12-21.
+with no break, a bare record, or an emitter older than 2026-12-21. **After one, a held
+turn's `released` or `refused` line may stand with no `held` line before it, or a `held` with
+no end**, as of 2026-12-31: that line was lost. Until that date the run was refused.
 
 ### 2.2 The summary
 
@@ -762,6 +762,12 @@ refused, with its lines written.
   a word. **After a play-on the end of the last kept reply is not known**: `reply.ended`
   stands behind the close that the stream ends with, so a table of what crossed the gate has
   no row for that one end.
+- **`preload --diagnostic` with a cut has three more words.** With `--run` or `--through` it
+  reads the run by the check that `replay-plan` reads it by (section 2.8), and says
+  `prompt_run_not_held`, `prompt_not_known` or `not_replayable` as that verb does. **It names the
+  run of the prompt in `analysis_refusal` alone**: `runs_not_held` is a member of `replay-plan`'s
+  line, and a page that wants the run's name asks there. A run or a turn that no file given
+  holds is `not_replayable` too, and not `run_not_held`.
 - **Every refusal of `preload` has a `reason`, as of 2026-12-31.** Beside the words above, a file
   with no `end` for its run is `not_ended`, a line lost in a file is `other`, and a cut or an option
   that this program does not know is `ask_not_known`. Until that date these three gave the
@@ -800,7 +806,8 @@ refused, with its lines written.
   **Files are refused by their sizes, before one of them is read. A pipe has no size to ask**, so
   it is refused once it has given more, and a file named before it may have been read by then.
   Both refusals have the `reason` `record_past_bound`. An input of either that does not open or
-  read has `record_not_read`. No other verb refuses a record for its size.
+  read has `record_not_read`. `replay-plan` refuses what `preload` would refuse for its size,
+  with the same word (section 2.8). No other verb refuses a record for its size.
 - **`replay-plan` takes `--run`, and `--turn` with it, added 2026-12-29**, and plans the
   marks of that run or turn alone. `total` then counts the others as `elsewhere`, and the
   one replay of a `--turn` has the `--as` session as its own.

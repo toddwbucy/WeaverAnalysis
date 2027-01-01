@@ -5,40 +5,35 @@
 //! against the real diagnostic-traces of 2026-08-31: the certified null
 //! replay and the abandoned first run, carried verbatim.
 
-use weaver_analysis::{Gated, Outcome, RecordKind, parse_record};
+use weaver_analysis::reading::Gate;
+use weaver_analysis::{Gated, Outcome, Reader, parse_record};
 
 const CERTIFIED: &str = include_str!("fixtures/diagnostic-certified.ndjson");
 const ABANDONED: &str = include_str!("fixtures/diagnostic-abandoned.ndjson");
 const SERVING: &str = include_str!("fixtures/serving-source.ndjson");
 
-/// **Which record this crate holds is answered by the record**, never by
-/// the invocation: a diagnostic-trace opens with `replay.opened`, a
-/// serving record with `load`, and a record answering neither is neither.
-#[test]
-fn the_record_answers_which_record_it_is() {
-    assert_eq!(
-        weaver_analysis::record_kind(&parse_record(CERTIFIED)),
-        RecordKind::Diagnostic
-    );
-    assert_eq!(
-        weaver_analysis::record_kind(&parse_record(SERVING)),
-        RecordKind::Serving
-    );
-    assert_eq!(
-        weaver_analysis::record_kind(&parse_record("{\"x\":1}")),
-        RecordKind::Neither
-    );
+/// What `read` answers of a record: the gate's own reader, drained.
+fn gate(record: &str) -> Gated {
+    let mut gate = Gate::default();
+    for event in &parse_record(record) {
+        gate.event(event);
+    }
+    gate.gated()
 }
 
 /// **A certified null pass licenses the reading**, read from the real
 /// record the null replay closed.
 #[test]
 fn a_certified_null_pass_produces() {
-    let Gated::Produces { passes } = weaver_analysis::gate(&parse_record(CERTIFIED)) else {
+    let Gated::Produces { passes } = gate(CERTIFIED) else {
         panic!("the certified record produces");
     };
     assert_eq!(passes.len(), 1);
-    assert!(!passes[0].reader_elected, "the null pass elected no reader");
+    assert_eq!(
+        passes[0].reader_elected,
+        Some(false),
+        "the null pass elected no reader"
+    );
     assert!(matches!(passes[0].outcome, Some(Outcome::Certified)));
 }
 
@@ -46,7 +41,7 @@ fn a_certified_null_pass_produces() {
 /// record: the real first run, whose replay ask went unanswered.
 #[test]
 fn an_abandoned_pass_produces_nothing() {
-    let Gated::Nothing { why } = weaver_analysis::gate(&parse_record(ABANDONED)) else {
+    let Gated::Nothing { why } = gate(ABANDONED) else {
         panic!("an abandoned record licenses nothing");
     };
     assert!(why.contains("no certified null pass"), "{why}");
@@ -67,16 +62,31 @@ fn an_unclosed_bracket_produces_nothing() {
         .filter(|l| !l.contains("replay.closed"))
         .collect::<Vec<_>>()
         .join("\n");
-    let Gated::Nothing { why } = weaver_analysis::gate(&parse_record(&truncated)) else {
+    let Gated::Nothing { why } = gate(&truncated) else {
         panic!("an unclosed bracket licenses nothing");
     };
     assert!(why.contains("no certified null pass"), "{why}");
-    let passes = weaver_analysis::brackets(&parse_record(&truncated));
-    assert_eq!(passes.len(), 1);
-    assert!(
-        passes[0].outcome.is_none(),
-        "the not-ended answer is one answer and not two"
-    );
+}
+
+/// **Which record this is, its first event answers**, never the invocation: a
+/// diagnostic-trace opens with `replay.opened`. A serving record is none, nor
+/// is one that says neither, nor one that opens with a `load` and holds a
+/// certified null pass after it.
+///
+/// Perturbation: take every record for a diagnostic-trace, or ask the last
+/// event, and this fails.
+#[test]
+fn the_first_event_says_which_record_it_is() {
+    let load = SERVING.lines().next().expect("a load");
+    let after = format!("{load}\n{CERTIFIED}");
+    let before = format!("{CERTIFIED}\n{load}");
+    for record in [SERVING, "{\"x\":1}", "", &after] {
+        let Gated::Nothing { why } = gate(record) else {
+            panic!("no diagnostic-trace licenses nothing");
+        };
+        assert_eq!(why, "the record is not a diagnostic-trace");
+    }
+    assert!(matches!(gate(&before), Gated::Produces { .. }));
 }
 
 /// **The outcome is read as the string the close holds, and not as its
@@ -92,22 +102,28 @@ fn an_unclosed_bracket_produces_nothing() {
 /// holding `certified` certifies. Each watched.
 #[test]
 fn an_outcome_is_read_as_the_string_it_holds() {
+    // A pass is listed beside a certified null pass, where it states an outcome.
     let closed = |kind: &str| {
-        let text = [
-            r#"{"session":"s","run":"r","sequence":"0","kind":"replay.opened","payload":{"reader_elected":false}}"#.to_string(),
-            format!(
-                r#"{{"session":"s","run":"r","sequence":"1","kind":"replay.closed","payload":{{"outcome":{{"kind":{kind},"at":4}}}}}}"#
-            ),
-        ]
-        .join("\n");
-        let mut passes = weaver_analysis::brackets(&parse_record(&text));
-        assert_eq!(passes.len(), 1, "{kind}");
+        let pass = |run: &str, kind: &str| {
+            [
+                format!(
+                    r#"{{"session":"s","run":"{run}","sequence":"0","kind":"replay.opened","payload":{{"reader_elected":false}}}}"#
+                ),
+                format!(
+                    r#"{{"session":"s","run":"{run}","sequence":"1","kind":"replay.closed","payload":{{"outcome":{{"kind":{kind},"at":4}}}}}}"#
+                ),
+            ]
+            .join("\n")
+        };
+        let alone = pass("r", kind);
+        let beside = format!("{}\n{alone}", pass("null", r#""certified""#));
+        let Gated::Produces { passes } = gate(&beside) else {
+            panic!("the null pass beside it is certified");
+        };
+        let listed = passes.into_iter().find(|pass| pass.run == "r");
         (
-            passes.remove(0).outcome,
-            matches!(
-                weaver_analysis::gate(&parse_record(&text)),
-                Gated::Produces { .. }
-            ),
+            listed.and_then(|pass| pass.outcome),
+            matches!(gate(&alone), Gated::Produces { .. }),
         )
     };
     for kind in [
@@ -161,8 +177,7 @@ fn an_unclosed_sibling_is_not_in_the_licensed_list() {
         CERTIFIED.trim_end(),
         r#"{"session":"s-karl-1","run":"r-later","sequence":"0","kind":"replay.opened","subsystem":"harness","payload":{"reader_elected":true}}"#,
     );
-    let Gated::Produces { passes } = weaver_analysis::gate(&parse_record(&with_open_sibling))
-    else {
+    let Gated::Produces { passes } = gate(&with_open_sibling) else {
         panic!("the certified null pass licenses the closed outcomes");
     };
     assert_eq!(passes.len(), 1, "the unclosed sibling is not produced");
@@ -182,8 +197,34 @@ fn a_reader_pass_alone_licenses_nothing() {
         r#""payload":{"reader_elected":true}"#,
     );
     assert_ne!(reader_only, CERTIFIED, "the fixture moved");
-    let Gated::Nothing { why } = weaver_analysis::gate(&parse_record(&reader_only)) else {
+    let Gated::Nothing { why } = gate(&reader_only) else {
         panic!("a reader pass alone licenses nothing");
     };
     assert!(why.contains("no certified null pass"), "{why}");
+}
+
+/// **A pass that does not say whether a reader was elected is no null pass**, as
+/// of 2026-12-31: absent, `null` or no boolean, the record does not show that
+/// the replay ran bare.
+///
+/// Perturbation: take any opening that does not say `true` for the null pass,
+/// and this fails.
+#[test]
+fn a_pass_that_does_not_say_is_no_null_pass() {
+    for payload in [
+        "{}",
+        r#"{"reader_elected":null}"#,
+        r#"{"reader_elected":"false"}"#,
+        r#"{"reader_elected":0}"#,
+    ] {
+        let unsaid = CERTIFIED.replace(
+            r#""payload":{"reader_elected":false}"#,
+            &format!(r#""payload":{payload}"#),
+        );
+        assert_ne!(unsaid, CERTIFIED, "the fixture moved");
+        let Gated::Nothing { why } = gate(&unsaid) else {
+            panic!("{payload} was the null pass");
+        };
+        assert!(why.contains("null pass"), "{why}");
+    }
 }

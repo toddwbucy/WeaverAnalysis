@@ -88,17 +88,22 @@ const READ: &[(&str, &[&str])] = &[
     ("model.measurement", &["model"]),
     ("model.request", &["sampling.seed", "stop.max_tokens"]),
     ("model.output", &["capacity"]),
+    // Whether the run plays on from another, which no replay goes back into.
+    ("load", &["lineage.built_from"]),
 ];
 
 /// The events that decide a derivation, gathered from a drain: **of each run
 /// the first event, and the first to hold each value that is read**, with that
-/// value alone for its payload, and each event of the turn a cut names. An
+/// value alone for its payload, each event of the turn a cut names, and the first
+/// after an event of another run. An
 /// event left out says nothing that one before it did not, so [`derive`] and
 /// the cut answer over these as over the whole record.
 #[derive(Default)]
 pub struct Gathered {
     /// The run and the turn's name of a cut.
     turn: Option<(String, String)>,
+    /// The run of the event before.
+    last: Option<String>,
     seen: std::collections::HashSet<(String, String, String)>,
     pub events: Vec<Event>,
 }
@@ -120,6 +125,13 @@ impl crate::stream::Reader for Gathered {
             self.seen.insert(of)
         };
         let mut kept = new(String::new());
+        // **Where the lines go from one run to another is kept**, by the first of
+        // each stretch: it shows a run that began inside another
+        // ([`crate::lineage::does_not_say`]).
+        if self.last.as_ref() != Some(&envelope.run) {
+            self.last = Some(envelope.run.clone());
+            kept = true;
+        }
         let mut members = Vec::new();
         let read = READ.iter().find(|(kind, _)| *kind == envelope.kind);
         for path in read.map_or(&[][..], |(_, paths)| paths) {

@@ -495,7 +495,8 @@ impl Unembedding {
     }
 
     /// The logits for one residual: normalize, then project. Returns
-    /// `None` where the residual is not this model's width.
+    /// `None` where the residual is not this model's width, **and where a score
+    /// is no finite number**, as of 2026-12-31, since nothing ranks beside one.
     pub fn logits(&self, residual: &[f32]) -> Option<Vec<f32>> {
         let workers = std::thread::available_parallelism()
             .map(|n| n.get())
@@ -510,8 +511,8 @@ impl Unembedding {
     /// Spec section 5: every row's sum still runs in one thread in one
     /// order, so the logits are the single-thread reading's to the bit, and
     /// the exactness the compare rests on is untouched. The standard
-    /// library's scoped threads, because the dependency set is four crates
-    /// and this is not a reason to make it five.
+    /// library's scoped threads, because the dependency set is five crates
+    /// and this is not a reason to make it six.
     pub fn logits_with_workers(&self, residual: &[f32], workers: usize) -> Option<Vec<f32>> {
         let normalized = self.normalized(residual)?;
         let mut logits = vec![0.0f32; self.vocabulary];
@@ -529,7 +530,10 @@ impl Unembedding {
                 });
             }
         });
-        Some(logits)
+        logits
+            .iter()
+            .all(|score| score.is_finite())
+            .then_some(logits)
     }
 
     /// The logits for the rows `first..first + out.len()`, each row's dot
@@ -555,12 +559,17 @@ impl Unembedding {
 
     /// The normalized residual the head is applied to: the family's RMS
     /// form, exposed so a watch can take the single-thread reading through
-    /// `logits_rows` and hold the threaded one to it.
+    /// `logits_rows` and hold the threaded one to it. `None` too where the
+    /// square of the residual is past what an `f32` holds: the scale is then 0,
+    /// and every score with it.
     pub fn normalized(&self, residual: &[f32]) -> Option<Vec<f32>> {
         if residual.len() != self.width {
             return None;
         }
         let mean_square = residual.iter().map(|x| x * x).sum::<f32>() / self.width as f32;
+        if !mean_square.is_finite() {
+            return None;
+        }
         let scale = 1.0 / (mean_square + self.epsilon).sqrt();
         Some(
             residual
@@ -571,11 +580,14 @@ impl Unembedding {
         )
     }
 
-    /// How many tokens outrank this one: the rank the control reads, taken
-    /// without sorting the whole vocabulary.
+    /// How many other tokens score as high as this one or higher: the rank the
+    /// control reads, taken without sorting the whole vocabulary. **A tie counts
+    /// against the token**, as of 2026-12-31: where every score is one, as of a
+    /// column of zeros, each token drawn would be the first.
     pub fn rank_of(logits: &[f32], token: usize) -> Option<usize> {
         let held = *logits.get(token)?;
-        Some(logits.iter().filter(|value| **value > held).count())
+        let others = logits.iter().enumerate().filter(|(at, _)| *at != token);
+        Some(others.filter(|(_, value)| **value >= held).count())
     }
 
     /// The top `k` token identifiers, most likely first.
@@ -584,20 +596,6 @@ impl Unembedding {
         ordered.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
         ordered.into_iter().take(k).map(|(t, _)| t as u32).collect()
     }
-}
-
-/// The digest a manifest names, recomputed against bytes in hand. Lowercase
-/// hex, which is the only spelling a manifest may carry, per Spec section
-/// 3.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 /// The RMS norm's epsilon, parsed and judged. **A value that parses is not

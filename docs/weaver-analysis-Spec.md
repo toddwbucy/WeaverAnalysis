@@ -1327,6 +1327,14 @@ table is written**: the agent's trace streams out of its admin service to Weaver
 the declaration grammar dropped the table, and admin refuses a declaration naming it
 (WeaverAgent act S, on its main since 2026-12-19). `derive` takes no sink argument
 and refuses `--sink` by name.
+
+**Two more refuse as of 2026-12-31:**
+- `--out` naming the record itself, by its path, by another path to it, by a link of either
+  kind, or as the file on standard input. The declaration was written over the record;
+- a run that no replay goes back into, whole or cut, by the check of section 4 and its words,
+  since `preload --diagnostic` refuses to feed it: `run_plays_on`, and `runs_overlap` for one
+  that began inside another run and does not say what it is.
+
 `binding-kind` is
 `diagnostic` by construction and `tool-set` takes the empty list - the fixed values
 for members the record does not carry and a run under this binding never reads,
@@ -1870,7 +1878,10 @@ per apex section 8, so what this crate elects is the order it consumes outcomes 
 `read` takes a null pass's outcome first, and where no certified null pass stands in the
 record it produces nothing regardless of what a reader pass beside it reported. **`signals`
 and `lens` gate on the close of the bracket they read alone**, and do not ask that a null pass
-stands. So whoever wants the rule whole runs `read` first. **A readout from an uncertified replay is a
+stands. So whoever wants the rule whole runs `read` first. **A null pass is one whose opening
+says `reader_elected` is `false`**, as of 2026-12-31. One that leaves the member out, or holds
+no boolean there, was taken for the null pass until that date. It is none, and `read` gives it
+as `null` beside a null pass that stands. **A readout from an uncertified replay is a
 picture of an unknown run**, per `weaver-diagnostic-PRD` section 4, and the gate is
 this crate's half of that rule.
 
@@ -1919,8 +1930,8 @@ thousand rows against one normalized residual, and each row's sum runs in
 one thread in index order, so the logits are the single-thread reading's
 to the bit and the exactness section 6's compare rests on is untouched by
 the parallelism. The threads are the standard library's, scoped, because
-section 2's dependency set is four crates and speed is not a reason to
-make it five.
+section 1's dependency set is five crates and speed is not a reason to
+make it six.
 
 ```graph
 node: analysis-threaded-head-is-bit-identical
@@ -1940,6 +1951,15 @@ convention, and the numerics are what the control establishes, and a
 trajectory printed over an unestablished pairing is a picture of an
 unknown alignment. This is the no-reading-from-an-uncertified-replay rule
 one level down, and it is the crate's own bar rather than the record's.
+
+**The control passes only on scores that tell the tokens apart**, as of 2026-12-31:
+- **a tie counts against the drawn token.** It ranks behind each other token that scores as
+  it does. A final column of zeros scores all alike, and every token drawn was the first;
+- **a column that gives a score that is no finite number is not read.** The control refuses
+  and names the position, and a layer of it is under `skipped_layers`. Each comparison with
+  such a score is false, so there too every token was the first. A value of `1e30` is enough,
+  since its square is past an `f32`;
+- **`--min-top5` is a rate from 0 to 1.** `nan` was taken, and no rate is below it.
 
 ```graph
 node: analysis-control-gates-the-reading
@@ -1997,6 +2017,33 @@ tag: perturbation
 edge: asserts
 from: weaver-analysis
 to: analysis-captures-compare-exactly
+```
+
+**`compare` gives no verdict over what is no capture, as of 2026-12-31**, since an identical
+one licenses the discard. The refusal is `incomparable`, names the left or the right capture,
+and stands before the loop, the member and every value:
+- **a replay that did not close certified**: one that closed abandoned or diverged, or with an
+  outcome that does not read, one that never closed, and one whose opening the record does not
+  hold. The refusal says which. Until that date `compare` read no close, against section 3,
+  by which a record is a capture only where its bracket closed certified, and against the
+  gate above;
+- **the columns of two runs.** A column is kept by its turn and position, so a second run's
+  took the place of the first's, and two files whose first runs differed were identical;
+- **two columns at one position of one turn**, for the same reason, in one run too.
+
+Where the capture's source is given, the tie is asked first (below), so an outcome that this
+program does not know is `source_differs` there. **A record that holds no part of a replay has
+no close to ask**, and is compared as before by its own `load`: an older record of columns, and
+none that a replay writes today.
+
+```graph
+node: analysis-only-a-capture-is-compared
+kind: assertion
+tag: perturbation
+
+edge: asserts
+from: weaver-analysis
+to: analysis-only-a-capture-is-compared
 ```
 
 **What composed a capture is read from the run it replayed, as of 2026-12-31**, in
@@ -2420,7 +2467,7 @@ already has this crate read the device model from a deposit to bound a licence.
   by the record and needs no loop (section 1).
 - **Before this act** every reader passed the member over, since none reads a member it
   does not name (section 2).
-- **Its later name is `shell_con`**, as of 2026-12-30: WeaverAgent #1044, not yet merged,
+- **Its later name is `shell_con`**, as of 2026-12-30: WeaverAgent #1044, merged that day,
   renames the program and writes the same two facts under that name. Old records keep
   `runner`. Either is read, `shell_con` where both stand, and a `null` as none. It crosses
   as `runner` under both names, so no reader of the summary has two members to look for.
@@ -2555,7 +2602,7 @@ first. Runs whose paired generations all agree and whose counts differ refuse, n
 both counts and the agreeing prefix. A
 generation measured with entropies on one side only refuses, as do runs that measured
 no entropy at all, and a run with a late or second `load`. A diagnostic record refuses: it
-compares under `compare`, which reads no bracket's close. `read` says that. `compare-runs` answers as `compare` does: identical on the standard
+compares under `compare`, where its replay closed certified. `read` says that. `compare-runs` answers as `compare` does: identical on the standard
 output with status 0, a divergence on the standard output with status 1, and a
 refusal on the standard error with status 1.
 
@@ -3402,7 +3449,7 @@ order, or per run drained where it names none, each carrying `run`, `opening` an
 - `bracket` is the `outcome.kind` the run's first `replay.closed` stating a recognized
   one carried, `certified`, `diverged` or `abandoned`, and is absent where no drained
   close for the run stated one. A later close neither replaces nor clears it. That is
-  the rule `brackets` fills a reading by, and `signals` and `lens` stop at the run's
+  the rule the gate fills a reading by, and `signals` and `lens` stop at the run's
   first close and refuse any but `certified`, so where a header is written the fact
   and the reading name one close. A `replay.opened` run with no `bracket` either never
   closed or closed stating no recognized outcome, and reads as not certified either way.
@@ -3460,7 +3507,7 @@ So no break a reading drained is left unsaid.
   - The join made by place is not made across it: an output before a break is closed
     by no measurement after it, which stands as a measurement with no output before
     it. A join the record names, a match's `causal_parent`, stands, and the hold's
-    table reads on.
+    table reads on, where the break took an event of the run (section 8.1).
   - A break in another run's file is not this run's, and a break in a file whose
     events named no run stands in no transcript: the header's `feeds` says it.
 - **`signals` and `runs`:** the run is not whole, so its digest is absent (above).
@@ -3703,7 +3750,8 @@ crate depending on this one, read from cargo's declared dependencies of every me
   kind that is no string is read otherwise than before.
 - The null replay gates the rest: a reader pass's outcome produces nothing where no
   certified null pass stands in the record, watched to fail when the ordering is
-  removed.
+  removed, and when an opening that does not say `reader_elected` as a boolean is taken
+  for the null pass (as of 2026-12-31).
 - The summary reports the residency: a generation's resident count is the one
   `model.output` carried, watched to fail when the reader derives it from the
   previous closing count and the delta, which the first generation refutes.
@@ -4120,10 +4168,24 @@ trace dependency, rather than through a new link from this crate.
   accepting a source-named cut must fail the preservation check.
 - Diagnostic destination: missing, empty, or source-equal destinations refuse before
   the opener. Removing any of those checks must fail the refusal fixture.
+- The control tells the tokens apart (`tests/lens.rs`, section 5), as of 2026-12-31, watched
+  to fail when a tie is no rank, when the token counts itself, when a column's square or its
+  scores are not asked to be finite, when an infinite score passes, and when any number is a
+  bar.
+- The options that no test asked for until 2026-12-31: `lens --topk` and `--rms-epsilon`
+  (`tests/lens.rs`), and `derive --readout`, `--surprisal` and `--field-depth`
+  (`tests/driver.rs`). Each is watched to fail when it is read and not obeyed.
 - Declaration destination: `derive --as` writes the requested distinct destination
   while keeping source evidence unchanged. Dropping the rename or accepting an invalid
   destination must fail. A comparison of derive and preload destinations remains
   owed: the derive test reads its stdout alone.
+- What `derive` and `preload` refuse as of 2026-12-31 (`tests/driver.rs`): `--out` over the
+  record, watched to fail when the paths are compared as given, when the device and the
+  inode are left out, and when standard input is not asked; a run that plays on, watched to
+  fail when it is not asked, when it is asked of a cut or of a whole run alone, and when a
+  `null` is taken for a run; a run that began inside another (`tests/replay.rs`), watched to
+  fail when it is not asked and when the drain keeps no line that shows it; and an option as the session of `preload --as`, watched to fail
+  when any word is taken.
 - Selection report: mode, source and destination, effective rule, count, and seal
   match the invocation and sent projection. Removing or falsifying any member must
   fail its report comparison. The report rides standard error since 2026-12-03.
@@ -4249,6 +4311,13 @@ trace dependency, rather than through a new link from this crate.
   watched to fail when the gap takes an index. No resident count crosses a break: a gap
   between two turns leaves the second turn's generation with no `resident_before`,
   watched to fail when the chain is kept across the break.
+- The transcript reads on past a hold that lost a line, and refuses where nothing was lost
+  there (`tests/breaks.rs`, section 8.1), as of 2026-12-31: the `held` lost, its end, or
+  both, over one turn or two, watched to fail when the open hold or the ended ones stand on;
+  and a break with no hole in the numbers, a hole with no break, a turn begun after the
+  loss, a second end, and a bare record, watched to fail when either sign alone is enough,
+  when a break counts for a hole further on, when no turn is told to have begun since, and
+  when an end after the loss is not kept.
 - A bare record held whole is held once (`tests/held_once.rs`, which counts the
   allocator's bytes): unwrapping 8 MiB grows the heap by less than a quarter of it,
   watched to fail when the bytes are copied into the text.
@@ -4326,6 +4395,10 @@ trace dependency, rather than through a new link from this crate.
   - a task twice in a file, and a `--json` naming an input by its path or by a hard
     link, refuse with status 2, and the input is not written over, watched to fail when
     the file's device and inode are not compared;
+  - a scored file with no line refuses, each of the three by itself and all together, and
+    so does a `task_id` that is no string, in a reply and in a scored line, as of
+    2026-12-31, watched to fail when one of the three is not asked, when a blank line
+    counts as one, and when a value is read by its spelling;
   - the exact p matches the table values 0.021484375, 0.0625 and 0.03125, and the tail
     computed exactly in integers to n = 120 within 1e-12, and stays finite at 1,116
     pairs, watched to fail when the tail is taken at the larger count and when the
@@ -4684,6 +4757,7 @@ others the claim's own section and the comments of its tests do.
 | `analysis-captures-compare-exactly` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-compare-refuses-across-loops-and-members` | perturbation: `src/capture.rs`, `tests/lens.rs` |
 | `analysis-a-capture-is-tied-to-its-source` | perturbation: `src/source.rs`, `src/main.rs`, `tests/sources.rs` |
+| `analysis-only-a-capture-is-compared` | perturbation: `src/capture.rs`, `tests/sources.rs` |
 | `analysis-reading-drains-within-a-turn` | perturbation: `src/stream.rs`, `src/capture.rs`, `src/reading.rs`, `src/declare.rs`, `src/input.rs`, `tests/stream.rs`, `tests/drained.rs` |
 | `analysis-signals-keep-absence` | perturbation: `src/signals.rs`, `tests/stream.rs` |
 | `analysis-summary-reports-residency` | perturbation: `src/signals.rs`, `tests/stream.rs` |
@@ -4872,6 +4946,24 @@ the record cannot hold it:
   `refused` that names `stop` is its record, and admin's `admin.act` for it comes at the
   next load. So a record of a later turn of the run after a `held` with no end is
   refused by this rule too.
+
+**Where the file shows that a line of the run was lost, the table reads on**, as of
+2026-12-31. Until that date a hold whose `held` or whose end was lost refused the whole run,
+against section 5, by which the hold's table reads on past a break. A loss is shown by two
+signs together:
+- **a break stands there** (section 5), whatever its kind; and
+- **the events' `sequence` has a hole there.** The agent numbers a run's events from 0 with no
+  hole (`weaver-trace-Spec` section 5).
+
+After such a place no hold is open, and one end with no `held` before it is taken for each
+turn that had begun by then. The `break` line stands in the place, and every other line as the
+record spelled it. **Everywhere else the record itself is at fault, and it is refused as
+above:**
+- a break with no hole beside it took no event of the run;
+- a hole with no break is the record's own;
+- a `sequence` that is no number, that stands already or that goes back is no hole;
+- a turn that began after the loss has its whole hold in the file;
+- a bare record has no line for a break, so it is refused over a hole too.
 
 **The `state` is read as the string it holds, as of 2026-12-24** (this repository's
 issue #54). The hold's rule decodes a `turn.path`'s `state` as a JSON string before it
@@ -5499,6 +5591,13 @@ two of one name, or a member it does not know. It refuses a file it cannot read,
 that is no JSON object or names no `task_id`, a scored line with no `status`, and a task
 standing twice in one file.
 Each refusal names the file and the line.
+
+**Two more refuse as of 2026-12-31**, both as `compare-cells` refuses them (section 11):
+- **a scored file with no line**, ours or `s121`'s, which is what a scoring step that did
+  not run leaves. Until that date three such files made every task an excluded one, and
+  the bar held over nothing;
+- **a `task_id` that is no string.** Until that date it was read by its spelling, so a
+  `null` was paired with a task named `"null"`.
 
 **A reply** is one JSON line per task per pass, as the bare baseline's driver writes it
 (WeaverAgent `tools/bare-baseline/drive.py` at `daa11927`): `answer`, `budget`, `card`,
@@ -6324,7 +6423,7 @@ decides.
 - **The outcome `result` alone is no success.** It says the program ran to its own end,
   and a program that failed did.
 - **`killed` by `memory` is a failure whose end is not told**, as of 2026-12-30. WeaverAgent
-  #1052, not yet merged, writes the word where a process of the program was killed for
+  #1052, merged that day, writes the word where a process of the program was killed for
   passing the limit on its memory, or for the machine's own shortage. **The program itself
   may have gone on after a child of it was killed**, and may have exited 0. The answer gives
   no exit, so the count cannot tell the two apart. It is `failed` because a process of the
@@ -7330,8 +7429,8 @@ stands in a file of its own and nothing else reads it. `weaver-analysis-web-cont
 **Each form of a fact line stands in this table**, as of 2026-12-31, and the lines before the
 block on how to reply have these forms and no other. The rows stand in the order of a message.
 The driver writes them (`facts()` and `last_line()` of its `play.py`), this verb reads them, and
-the driver's check of a changed message refuses an added line that has the form of any, in its next
-version (#137). **A test holds the verb to the table and the table to the driver's own messages**: it reads
+the driver's check of a changed message refuses an added line that has the form of any, as of
+2026-12-31 (#137). **A test holds the verb to the table and the table to the driver's own messages**: it reads
 the two tables here, so a form is changed in both or the test fails.
 
 | Line | Form | How often | Read as |

@@ -624,12 +624,6 @@ impl Dropped {
         }
     }
 
-    /// How many events the reader passed over for want of a `session`, of a
-    /// kind known or not.
-    pub fn no_session(&self) -> u64 {
-        self.no_session
-    }
-
     /// **The refusal of a verb that read no event because none holds a
     /// `session`**, per `weaver-analysis-Spec` section 2 as of 2026-12-24, or
     /// nothing where no event was passed over for want of one. A refusal
@@ -1459,7 +1453,6 @@ mod tests {
                 r"unload \(no session) 1",
             ]
         );
-        assert_eq!(asked.no_session(), 6, "the event of a kind not known too");
         let unasked = counted(Dropped::default());
         assert_eq!(
             rows(&unasked),
@@ -1469,7 +1462,6 @@ mod tests {
                 r"unload \(no session) 1",
             ]
         );
-        assert_eq!(unasked.no_session(), 0);
         assert_eq!(unasked.none_read("acts"), None);
 
         let mut joined = Dropped::default();

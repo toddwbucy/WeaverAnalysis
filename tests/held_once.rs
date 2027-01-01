@@ -105,7 +105,8 @@ fn a_bare_record_held_whole_is_held_once() {
     let size = bytes.len();
     let before = HELD.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
-    let whole = weaver_analysis::input::unwrap("record.ndjson", bytes).expect("a bare record");
+    let whole =
+        weaver_analysis::input::unwrap_uncounted("record.ndjson", bytes).expect("a bare record");
     let grown = PEAK.load(Ordering::SeqCst) - before;
     assert_eq!(whole.text.len(), size);
     assert_eq!(whole.record.bytes, size as u64);
