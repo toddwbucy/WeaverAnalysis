@@ -151,6 +151,27 @@ fn recorded<'a>(
     }
 }
 
+/// A sentence on a fault, and below it each member of the `account` that the
+/// sentence does not tell.
+fn faulted(page: &mut String, said: &str, account: &Value, told: impl Fn(&str, &Value) -> bool) {
+    match account {
+        Value::Null => say(page, said),
+        Value::Object(account) => {
+            let rest = account.iter().filter(|(name, value)| !told(name, value));
+            recorded(page, said, rest);
+        }
+        other => recorded(page, said, [(&"account".to_owned(), other)]),
+    }
+}
+
+/// The members of a refusal that stand below its sentence.
+fn refused<'a>(page: &mut String, said: &str, step: &'a Value) {
+    let members = step.as_object().into_iter().flatten();
+    let told =
+        |(name, _): &(&'a String, &'a Value)| ["name", "code", "detail"].contains(&name.as_str());
+    recorded(page, said, members.filter(told));
+}
+
 const PLAIN: &str = "    ";
 const SHOWN: &str = "  | ";
 
@@ -731,16 +752,22 @@ impl Told {
                     under(page, &format!("{heading}:"), SHOWN, &said.join("\n"));
                 }
             }
-            "fault" if step["case"] == "state_lost" => say(
-                page,
-                if self.since {
+            "fault" if step["case"] == "state_lost" => {
+                let said = if self.since {
                     "The agent's program found here that the agent's memory had stopped taking \
                      in what this record holds."
                 } else {
                     "The agent's memory lost some of what this record holds, and from where on \
                      is not known. It may have been short in any exchange above."
-                },
-            ),
+                };
+                // The two sentences are the two ways a state is lost.
+                faulted(page, said, &step["account"], |name, value| match name {
+                    "organ" => value == "state",
+                    "lost" => value == "tee" || value == "seam",
+                    "first_missing" => value.is_null() || value.is_string(),
+                    _ => false,
+                });
+            }
             "score" => {
                 let passed = match step["passed"].as_bool() {
                     Some(true) => "passed",
@@ -791,7 +818,8 @@ impl Told {
                     }
                     _ => String::new(),
                 };
-                say(
+                let sized = !sizes.is_empty();
+                faulted(
                     page,
                     &format!(
                         "Something went wrong here{}. The agent's memory had an answer too \
@@ -802,15 +830,18 @@ impl Told {
                             ask => format!(", to the ask {}", words(ask)),
                         }
                     ),
+                    account,
+                    |name, value| match name {
+                        "organ" => value == "state",
+                        "ask" => true,
+                        "bytes" | "bound" => sized,
+                        _ => false,
+                    },
                 );
             }
             "fault" => {
                 let said = format!("Something went wrong here{}.", aside(&step["case"]));
-                match &step["account"] {
-                    Value::Null => say(page, &said),
-                    Value::Object(account) => recorded(page, &said, account.iter()),
-                    other => recorded(page, &said, [(&"account".to_owned(), other)]),
-                }
+                faulted(page, &said, &step["account"], |_, _| false);
             }
             // Of a line that came in and opened no turn, so no step.
             // **A report of a reply is no message**, and past the record's
@@ -821,21 +852,15 @@ impl Told {
                     Some("more") => "More than the record keeps",
                     _ => "A message",
                 };
-                say(
-                    page,
-                    &format!("{what} was refused here{}.", aside(&step["case"])),
-                );
+                let said = format!("{what} was refused here{}.", aside(&step["case"]));
+                refused(page, &said, step);
             }
             "refusal" => {
                 let said = format!(
                     "A step was refused here{}.",
                     aside(step.get("refusal").unwrap_or(&step["seam"]))
                 );
-                let members = step.as_object().into_iter().flatten();
-                let told = |(name, _): &(&String, &Value)| {
-                    ["name", "code", "detail"].contains(&name.as_str())
-                };
-                recorded(page, &said, members.filter(told));
+                refused(page, &said, step);
             }
             _ => {}
         }
