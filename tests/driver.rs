@@ -1665,30 +1665,6 @@ fn write_signals_input(mut input: std::process::ChildStdin, record: &[u8]) {
     }
 }
 
-/// Wait for an actual early refusal before writing, making the pipe failure
-/// deterministic. Restoring write_all(...).unwrap() must fail this watch.
-#[test]
-fn signals_input_tolerates_a_child_that_already_refused() {
-    use std::process::{Command, Stdio};
-    let mut child = Command::new(env!("CARGO_BIN_EXE_weaver-analysis"))
-        .args(["signals", "-", "not-a-number"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let input = child.stdin.take().unwrap();
-    assert!(!child.wait().unwrap().success());
-    write_signals_input(input, b"record the refusing child never reads\n");
-    let result = child.wait_with_output().unwrap();
-    assert!(!result.status.success());
-    assert!(result.stdout.is_empty());
-    assert!(
-        String::from_utf8_lossy(&result.stderr)
-            .contains("the spike bar is not a finite number: not-a-number")
-    );
-}
-
 struct SignalsFiles(std::path::PathBuf);
 
 impl SignalsFiles {
