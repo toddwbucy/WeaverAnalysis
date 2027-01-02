@@ -3952,7 +3952,11 @@ crate depending on this one, read from cargo's declared dependencies of every me
     do not say compare.
 - Every loop a load laid is compared, as of 2026-12-24, under `compare-runs`
   (`tests/runs.rs`) and `compare` (`tests/lens.rs`), on records built in the test with
-  invented names, sums and paths, each refusal held as its whole sentence:
+  invented names, sums and paths, each refusal held as its whole sentence. **The two
+  verbs ask one function (`capture::same_laid`) and one reading (`capture::Laid`)**, so
+  from 2027-01-02 every case below is watched under `compare-runs`, and under `compare`
+  the cases that hold its own part: a loop of other bytes, a list this crate does not
+  read, one that does not read as a value, one loop at two paths, and the order:
   - two loads that laid one set of loops compare, and no line names `loops` as dropped,
     watched to fail when every pair naming a laid loop refuses and when the member is
     taken from the known members of a `load`; two loads that name none compare, an absent
